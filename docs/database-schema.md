@@ -14,7 +14,7 @@ live, paused, completed - `starts_at` - `ends_at` - `active_round_id` -
 ### `teams`
 
 Stores participating teams. - `id` - `team_code_hash` - `team_name` -
-`status` - `created_at` - `last_seen_at`
+`status` - `created_at` 
 
 Do not log raw team codes.
 
