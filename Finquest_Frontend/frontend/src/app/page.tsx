@@ -1,68 +1,258 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+/**
+ * Main application page — orchestrates the complete Round 1 player journey.
+ *
+ * Journey: Join → Opening Video → Gringotts Arrival → Dashboard → Complaints
+ *          → Dataset Archives → Investigation Workspace → Round 1 Results
+ *
+ * State is persisted in localStorage so a browser refresh restores the current
+ * step (prototype-only; the real game restores state from the backend).
+ */
+
+import React, { useState, useEffect, useCallback } from 'react';
+
+// Shell
+import { TopBar } from '@/components/shell/TopBar';
+import { JourneyStepper } from '@/components/shell/JourneyStepper';
+import { LaptopNotice } from '@/components/shell/LaptopNotice';
+
+// Story / Onboarding
+import { JoinScreen } from '@/components/story/JoinScreen';
+import { OpeningVideoScene } from '@/components/story/OpeningVideoScene';
+import { ArrivalScene } from '@/components/story/ArrivalScene';
+
+// Dashboard & Complaints
+import { DashboardView } from '@/components/dashboard/DashboardView';
+import { DashboardTour } from '@/components/dashboard/DashboardTour';
+import { CustomerComplaintsView } from '@/components/dashboard/CustomerComplaintsView';
+
+// Dataset Explorer
+import { DatasetExplorer } from '@/components/data/DatasetExplorer';
+
+// Workspace
+import { InvestigationWorkspace } from '@/components/workspace/InvestigationWorkspace';
+
+// Results
+import { RoundResultsView } from '@/components/result/RoundResultsView';
+
+// Game State
+import {
+  PrototypeState,
+  GameJourneyStep,
+  FindingSubmission,
+  loadSavedState,
+  saveState,
+  resetPrototypeState,
+  evaluateMockSubmission
+} from '@/lib/mock/gameState';
+
+export default function HollowLedgerApp() {
+  // ── State ──────────────────────────────────────────────────────────────────
+  const [state, setState] = useState<PrototypeState | null>(null);
+
+  // Load from localStorage on mount (client-only)
+  useEffect(() => {
+    setState(loadSavedState());
+  }, []);
+
+  // Persist every state change
+  const updateState = useCallback((patch: Partial<PrototypeState>) => {
+    setState(prev => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      saveState(next);
+      return next;
+    });
+  }, []);
+
+  // ── Handlers ───────────────────────────────────────────────────────────────
+
+  const handleJoinSuccess = (teamCode: string, teamName: string) => {
+    updateState({ teamCode, teamName, currentStep: 'opening' });
+  };
+
+  const handleOpeningComplete = () => {
+    updateState({ currentStep: 'arrival', hasSeenOpening: true });
+  };
+
+  const handleArrivalContinue = () => {
+    updateState({
+      currentStep: 'dashboard',
+      hasSeenArrival: true,
+      isTourActive: true,
+      currentTourIndex: 0
+    });
+  };
+
+  const handleStartTour = () => {
+    updateState({ isTourActive: true, currentTourIndex: 0 });
+  };
+
+  const handleTourNext = () => {
+    updateState(state
+      ? { currentTourIndex: Math.min(state.currentTourIndex + 1, 5) }
+      : {}
+    );
+  };
+
+  const handleTourPrev = () => {
+    updateState(state
+      ? { currentTourIndex: Math.max(state.currentTourIndex - 1, 0) }
+      : {}
+    );
+  };
+
+  const handleTourClose = () => {
+    updateState({ isTourActive: false, hasCompletedTour: true });
+  };
+
+  const handleNavigateTo = (step: GameJourneyStep) => {
+    updateState({ currentStep: step });
+  };
+
+  const handleSubmitFindings = (submission: FindingSubmission) => {
+    const simulationResult = evaluateMockSubmission(submission);
+    updateState({
+      submission,
+      isSubmitted: true,
+      simulationResult,
+      currentStep: 'results'
+    });
+  };
+
+  const handleResetDemo = () => {
+    setState(resetPrototypeState());
+  };
+
+  // ── Guard: wait for client hydration ──────────────────────────────────────
+  if (!state) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--hl-bg)]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-[var(--hl-gold)] border-t-transparent rounded-full animate-spin" />
+          <span className="font-mono text-xs text-[var(--hl-text-muted)]">
+            Connecting to Gringotts Sub-Level 7…
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  const showShell = state.currentStep !== 'join' &&
+    state.currentStep !== 'opening' &&
+    state.currentStep !== 'arrival';
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="min-h-screen flex flex-col bg-[var(--hl-bg)] text-[var(--hl-text-primary)]">
+      {/* Small-viewport notice (< 768px) */}
+      <LaptopNotice />
+
+      {/* Top Application Bar — hidden on raw story screens */}
+      {showShell && (
+        <TopBar
+          teamCode={state.teamCode}
+          teamName={state.teamName}
+          onResetDemo={handleResetDemo}
+          onStartTour={handleStartTour}
+          isTourActive={state.isTourActive}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+      )}
+
+      {/* Journey Progress Stepper */}
+      {showShell && (
+        <JourneyStepper
+          currentStep={state.currentStep}
+          onSelectStep={handleNavigateTo}
+        />
+      )}
+
+      {/* Main Content */}
+      <main className="flex-1 py-6">
+        {/* ── JOIN ────────────────────────────────────────────────────────── */}
+        {state.currentStep === 'join' && (
+          <JoinScreen
+            initialCode={state.teamCode || 'AUROR-709'}
+            onJoinSuccess={handleJoinSuccess}
+          />
+        )}
+
+        {/* ── OPENING VIDEO ────────────────────────────────────────────────── */}
+        {state.currentStep === 'opening' && (
+          <OpeningVideoScene onComplete={handleOpeningComplete} />
+        )}
+
+        {/* ── GRINGOTTS ARRIVAL ────────────────────────────────────────────── */}
+        {state.currentStep === 'arrival' && (
+          <ArrivalScene onContinue={handleArrivalContinue} />
+        )}
+
+        {/* ── DASHBOARD ─────────────────────────────────────────────────────  */}
+        {state.currentStep === 'dashboard' && (
+          <>
+            <DashboardView
+              onNavigateToComplaints={() => handleNavigateTo('complaints')}
+              onNavigateToArchives={() => handleNavigateTo('archives')}
+              onNavigateToWorkspace={() => handleNavigateTo('workspace')}
+              onTriggerTour={handleStartTour}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+            {state.isTourActive && (
+              <DashboardTour
+                currentStepIndex={state.currentTourIndex}
+                onNext={handleTourNext}
+                onPrev={handleTourPrev}
+                onClose={handleTourClose}
+              />
+            )}
+          </>
+        )}
+
+        {/* ── CUSTOMER COMPLAINTS ───────────────────────────────────────────  */}
+        {state.currentStep === 'complaints' && (
+          <CustomerComplaintsView
+            onContinueToArchives={() => handleNavigateTo('archives')}
+          />
+        )}
+
+        {/* ── DATASET ARCHIVES ──────────────────────────────────────────────  */}
+        {state.currentStep === 'archives' && (
+          <DatasetExplorer
+            onNavigateToWorkspace={() => handleNavigateTo('workspace')}
+          />
+        )}
+
+        {/* ── INVESTIGATION WORKSPACE ───────────────────────────────────────  */}
+        {state.currentStep === 'workspace' && (
+          <InvestigationWorkspace
+            onSubmitFindings={handleSubmitFindings}
+            onNavigateToArchives={() => handleNavigateTo('archives')}
+          />
+        )}
+
+        {/* ── ROUND 1 RESULTS ───────────────────────────────────────────────  */}
+        {state.currentStep === 'results' && state.simulationResult && (
+          <RoundResultsView
+            result={state.simulationResult}
+            onBackToDashboard={() => handleNavigateTo('dashboard')}
+            onResetDemo={handleResetDemo}
+          />
+        )}
+
+        {/* Fallback if results requested but no simulation run yet */}
+        {state.currentStep === 'results' && !state.simulationResult && (
+          <div className="max-w-xl mx-auto p-8 text-center space-y-4">
+            <p className="text-[var(--hl-text-secondary)] text-sm">
+              No submission found. Complete the Investigation Workspace first.
+            </p>
+            <button
+              onClick={() => handleNavigateTo('workspace')}
+              className="font-mono text-xs text-[var(--hl-gold)] underline"
+            >
+              Go to Workspace
+            </button>
+          </div>
+        )}
       </main>
     </div>
   );

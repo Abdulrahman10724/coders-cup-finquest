@@ -1,26 +1,111 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+  /* Foundation and surfaces (UI_UX.md section 3.1) */
+  --hl-void: #090C0A;
+  --hl-bg: #0D110E;
+  --hl-bg-raised: #111712;
+  --hl-surface-1: #141A15;
+  --hl-surface-2: #1B231D;
+  --hl-surface-3: #242E26;
+  --hl-surface-green: #18261D;
+  --hl-border-subtle: #303A31;
+  --hl-border: #465346;
+  --hl-border-strong: #667563;
+  --hl-overlay: #050705;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  /* Text colors on dark surfaces (UI_UX.md section 3.2) */
+  --hl-text-primary: #F1EBDD;
+  --hl-text-secondary: #C2C5B8;
+  --hl-text-muted: #98A092;
+  --hl-text-disabled: #848B81;
+  --hl-text-inverse: #171B16;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* Brand and world-building colors (UI_UX.md section 3.3) */
+  --hl-forest-950: #102319;
+  --hl-forest-900: #173426;
+  --hl-forest-800: #244A36;
+  --hl-forest-700: #305B42;
+  --hl-fern: #7CA98A;
+  --hl-gold: #D8B974;
+  --hl-gold-deep: #C8A45D;
+  --hl-gold-pale: #F2D28A;
+  --hl-bronze: #8A7045;
+
+  /* Parchment and evidence-document colors (UI_UX.md section 3.4) */
+  --hl-paper: #EDE2CB;
+  --hl-paper-light: #F7F0E2;
+  --hl-paper-aged: #D8C8A9;
+  --hl-paper-shadow: #B8A786;
+  --hl-ink: #292A23;
+  --hl-ink-secondary: #45463C;
+  --hl-ink-muted: #59584E;
+
+  /* Semantic states (UI_UX.md section 3.5) */
+  --hl-success: #A3D2AE;
+  --hl-success-bg: #1A2B20;
+  --hl-warning: #F1C27B;
+  --hl-warning-bg: #302719;
+  --hl-danger: #F0A096;
+  --hl-danger-bg: #35211F;
+  --hl-info: #B0D2E1;
+  --hl-info-bg: #1C2A31;
+
+  /* Focus, selection, and interaction states (UI_UX.md section 3.6) */
+  --hl-focus: #F2D28A;
+  --hl-selection-bg: #2B3A2D;
+  --hl-selection-edge: #D8B974;
+  --hl-hover-overlay: rgba(216, 185, 116, 0.07);
+  --hl-pressed-overlay: rgba(216, 185, 116, 0.12);
+  --hl-disabled-bg: #20251F;
+
+  /* Typography fonts */
+  --font-serif: Georgia, 'Times New Roman', Times, serif;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--hl-bg);
+  color: var(--hl-text-primary);
+  font-family: var(--font-sans);
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom Scrollbar for dark theme */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--hl-void);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--hl-border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--hl-border-strong);
+}
+
+/* Parchment style utility */
+.parchment-sheet {
+  background: radial-gradient(circle at 50% 50%, var(--hl-paper-light) 0%, var(--hl-paper) 70%, var(--hl-paper-aged) 100%);
+  color: var(--hl-ink);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4), inset 0 0 40px rgba(184, 167, 134, 0.3);
+  border: 1px solid var(--hl-paper-aged);
+}
+
+/* Focus outline utility */
+.focus-hl:focus-visible {
+  outline: 2px solid var(--hl-focus);
+  outline-offset: 2px;
+}
+
+/* Tabular numbers for financial and code data */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
