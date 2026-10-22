@@ -2,7 +2,8 @@
 do $$
 declare expected_tables text[] := array['teams','team_members','rounds','datasets','challenges',
   'submissions','submission_files','evaluation_jobs','evaluation_results','judge_reviews',
-  'team_decisions','simulation_states','scores','story_events','clues','clue_releases','audit_logs'];
+  'team_decisions','simulation_states','scores','story_events','clues','clue_releases','audit_logs',
+  'profiles','submission_drafts','submission_draft_files','story_event_reads'];
   t text;
 begin
   foreach t in array expected_tables loop
