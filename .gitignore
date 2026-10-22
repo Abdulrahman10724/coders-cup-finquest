@@ -4,5 +4,17 @@
 .env.local
 *.local
 node_modules/
+.env.*
+!.env.example
+!.env.*.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+test-results/
+playwright-report/
+*.log
 Gringotts Chronicles Landing Page/
 

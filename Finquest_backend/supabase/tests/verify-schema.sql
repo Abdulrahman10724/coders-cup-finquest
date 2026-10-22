@@ -1,0 +1,27 @@
+-- Read-only assertions to run after migration, with an authorized SQL connection.
+do $$
+declare expected_tables text[] := array['teams','team_members','rounds','datasets','challenges',
+  'submissions','submission_files','evaluation_jobs','evaluation_results','judge_reviews',
+  'team_decisions','simulation_states','scores','story_events','clues','clue_releases','audit_logs'];
+  t text;
+begin
+  foreach t in array expected_tables loop
+    if not exists(select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relname = t and c.relrowsecurity) then
+      raise exception 'Missing RLS-protected table: %', t;
+    end if;
+    if has_table_privilege('authenticated', format('public.%I', t), 'INSERT')
+       or has_table_privilege('authenticated', format('public.%I', t), 'UPDATE')
+       or has_table_privilege('authenticated', format('public.%I', t), 'DELETE') then
+      raise exception 'Unexpected browser write privilege: %', t;
+    end if;
+  end loop;
+  if (select count(*) from storage.buckets where id in
+    ('finquest-datasets','finquest-submissions','finquest-story') and public = false) <> 3 then
+    raise exception 'Expected three private FinQuest storage buckets';
+  end if;
+  if has_table_privilege('authenticated', 'private.challenge_secrets', 'SELECT') then
+    raise exception 'Participant role can read private answer keys';
+  end if;
+end;
+$$;
