@@ -40,7 +40,8 @@ Sign in to the intended project with an authorized organizer account. Run, in or
 
 1. `migrations/20261022000100_initial_schema.sql`
 2. `migrations/20261022000200_rls_and_storage.sql`
-3. For a development project only, `seed/development.sql`
+3. `migrations/20261022000300_phase3_competition.sql`
+4. For development only, `seed/development.sql` and `seed/phase3_development.sql`
 
 Each file contains its own transaction. Do not run the development seed in a
 live competition. No passwords, auth accounts, memberships, challenge answers or
@@ -54,16 +55,18 @@ and USER with the database user shown by Supabase's Connect dialog:
 ```powershell
 psql "host=HOST port=5432 dbname=postgres user=USER sslmode=require" -W -v ON_ERROR_STOP=1 -f supabase/migrations/20261022000100_initial_schema.sql
 psql "host=HOST port=5432 dbname=postgres user=USER sslmode=require" -W -v ON_ERROR_STOP=1 -f supabase/migrations/20261022000200_rls_and_storage.sql
+psql "host=HOST port=5432 dbname=postgres user=USER sslmode=require" -W -v ON_ERROR_STOP=1 -f supabase/migrations/20261022000300_phase3_competition.sql
 # Development database only:
 psql "host=HOST port=5432 dbname=postgres user=USER sslmode=require" -W -v ON_ERROR_STOP=1 -f supabase/seed/development.sql
+psql "host=HOST port=5432 dbname=postgres user=USER sslmode=require" -W -v ON_ERROR_STOP=1 -f supabase/seed/phase3_development.sql
 ```
 
 ## Verify after applying
 Run `tests/verify-schema.sql` as the database operator. It checks the foundation
 table count, RLS and private bucket settings; it throws on a missing protection.
-Before phase 3 rollout, run full authenticated two-team RLS and storage tests on
-a disposable Supabase instance. Static file preparation is not proof that a
-hosted instance has correct permissions.
+After development seeding, run `python -m scripts.seed_assets` from the backend
+to upload and checksum-verify the tracked sample CSV. SQL metadata alone does not
+create the Storage object.
 
 Local migration and RLS verification is available without server credentials:
 run `npm.cmd run test:db` in `Finquest_Frontend/frontend`. This uses PGlite's
@@ -82,8 +85,10 @@ their authorization, deadline, validation and concurrency tests.
 
 Private datasets are released using the metadata's visibility field and an
 open/closed round. The Storage SELECT policy joins that RLS-filtered metadata;
-knowing a path does not authorize access. Uploads stay closed until a server
-validates size, content signature and team ownership in phase 3.
+knowing a path does not authorize access. Uploads are accepted only through
+FastAPI after team, deadline, size, extension, content signature, and encoding/
+structure validation. Finalization copies file metadata into immutable history
+inside the database transaction.
 
 References: [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security),
 [Storage access control](https://supabase.com/docs/guides/storage/security/access-control),
