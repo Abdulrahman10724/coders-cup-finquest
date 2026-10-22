@@ -1,0 +1,11 @@
+export const scenes = [
+  { chapter: "The bank", heading: "Some doors protect more than gold.", text: "For centuries, Gringotts has guarded the wealth of the wizarding world. Behind these doors, every vault has a keeper. Every Galleon has a record.", voice: "The Gringotts Archives", note: "Until now.", visual: "vault" },
+  { chapter: "The irregularities", heading: "The ledgers have begun to lie.", text: "Balances no longer match their histories. Transfers appear twice. Other records are incomplete. These are not the mistakes of a careless clerk.", voice: "An irregularity in the archives", note: "Something is moving through the books.", visual: "ledger" },
+  { chapter: "The evidence", heading: "A pattern. And a name.", text: "Hermione Granger traces the unusual transfers to a single thread: Morsmordre Holdings. Someone is using the bank’s own records to hide where the gold is going.", voice: "Hermione Granger · Investigation notes", note: "Look for what the numbers are trying to conceal.", visual: "evidence" },
+  { chapter: "The summons", heading: "Gringotts needs investigators.", text: "Dumbledore calls upon your team to find the truth. Reconcile the records, weigh the evidence, and protect the ordinary witches and wizards whose lives depend on this bank.", voice: "Albus Dumbledore · An urgent summons", note: "Sound judgment will matter more than a quick answer.", visual: "letter" },
+  { chapter: "The threat", heading: "He does not need to steal the gold.", text: "Voldemort seeks something more dangerous: control over where it flows. Behind the suspicious accounts, a larger plan is taking shape. Even a guarded vault cannot stop a world from losing trust.", voice: "A warning from the shadows", note: "The ledger is only the beginning.", visual: "threat" },
+  { chapter: "Your investigation", heading: "The next entry is yours.", text: "Your first assignment is The Cursed Ledger. Examine the corrupted records, identify the irregularities, and build an investigation supported by evidence.", voice: "Round I · The Cursed Ledger", note: "Follow the evidence. Protect the bank.", visual: "invitation" },
+] as const;
+
+export type Scene = (typeof scenes)[number];
+export const SCENE_DURATION_MS = 10000;
