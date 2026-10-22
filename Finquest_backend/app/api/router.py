@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from app.api.v1.competition import router as competition_router
 from app.schemas.common import HealthResponse
 
 router = APIRouter(prefix="/api/v1")
@@ -8,3 +9,6 @@ router = APIRouter(prefix="/api/v1")
 def health() -> HealthResponse:
     """Process liveness only; does not assert database or sandbox readiness."""
     return HealthResponse()
+
+
+router.include_router(competition_router)
