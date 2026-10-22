@@ -1,0 +1,13 @@
+"use client";
+import { useState } from "react";
+import { AnimatePresence,motion,useReducedMotion } from "motion/react";
+import { AlertTriangle,BellRing,LockKeyhole,X } from "lucide-react";
+import { apiRequest } from "@/lib/api/client";
+import { useCompetition } from "@/features/competition/competition-provider";
+import type { StoryEvent } from "@/types/api";
+import { PageHeading,formatDate } from "@/components/competition/shared";
+
+const icons={warning:AlertTriangle,announcement:BellRing,clue:LockKeyhole,security_alert:AlertTriangle,round_transition:BellRing};
+export default function MessagesPage(){const{messages,refreshMessages}=useCompetition();const[selected,setSelected]=useState<StoryEvent>();const reduce=useReducedMotion();async function open(message:StoryEvent){setSelected(message);if(!message.read_at){await apiRequest(`/story-events/${message.id}/read`,{method:"POST"});await refreshMessages();}}
+return <><PageHeading title="Owl Dispatch" description="Official instructions, confidential intelligence and emergency banking notices, ordered by publication time."/><div className="message-ledger">{messages.map(message=>{const Icon=icons[message.event_type as keyof typeof icons]??BellRing;return <button key={message.id} className={`${message.read_at?"":"is-unread"} message-${message.speaker.toLowerCase()}`} onClick={()=>void open(message)}><Icon aria-hidden="true"/><div><span>{message.speaker}{message.visibility==="confidential"?<small><LockKeyhole/>Confidential</small>:null}</span><strong>{message.title}</strong><p>{message.content}</p></div><time>{formatDate(message.published_at)}</time></button>})}{messages.length===0?<p className="empty-copy">The dispatch ledger is quiet.</p>:null}</div>
+<AnimatePresence>{selected?<motion.div className="message-overlay" initial={reduce?false:{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={()=>setSelected(undefined)}><motion.article role="dialog" aria-modal="true" aria-labelledby="message-title" className={`message-letter letter-${selected.speaker.toLowerCase()}`} initial={reduce?false:{opacity:0,transform:"translate(-50%, -48%) scale(.98)"}} animate={{opacity:1,transform:"translate(-50%, -50%) scale(1)"}} exit={{opacity:0}} transition={{duration:.2,ease:"easeOut"}} onClick={event=>event.stopPropagation()}><button className="icon-button message-close" aria-label="Close message" onClick={()=>setSelected(undefined)}><X/></button><span>{selected.speaker} · {formatDate(selected.published_at)}</span><h2 id="message-title">{selected.title}</h2><p>{selected.content}</p><footer>Entered in the official Gringotts dispatch ledger</footer></motion.article></motion.div>:null}</AnimatePresence></>}
