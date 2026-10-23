@@ -2,7 +2,6 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
-  turbopack: { root: path.resolve(__dirname) },
   poweredByHeader: false,
   async headers() {
     return [{ source: "/:path*", headers: [

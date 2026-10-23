@@ -6,9 +6,9 @@ import { BankSeal } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 
 const rounds = [
-  { number: "I", title: "The Cursed Ledger", label: "Investigate", icon: BookOpen, description: "Corrupted records. Missing gold. Follow the evidence hidden in the numbers.", className: "round-gold" },
-  { number: "II", title: "The Dark Lord’s Treasury", label: "Decide", icon: ChartNoAxesCombined, description: "Limited gold. Uncertain loyalties. Decide who deserves the bank’s trust.", className: "round-emerald" },
-  { number: "III", title: "The Siege of Gringotts", label: "Defend", icon: ShieldCheck, description: "A bank under siege. A world in panic. Face the consequences of your choices.", className: "round-crimson" },
+  { number: "I", title: "The Cursed Ledger", label: "Investigate", icon: BookOpen, description: "Corrupted records. Missing gold. Follow the evidence hidden in the numbers.", className: "round-gold", href: "/round-1" },
+  { number: "II", title: "The Dark Lord’s Treasury", label: "Decide", icon: ChartNoAxesCombined, description: "Limited gold. Uncertain loyalties. Decide who deserves the bank’s trust.", className: "round-emerald", href: "/round-2" },
+  { number: "III", title: "The Siege of Gringotts", label: "Defend", icon: ShieldCheck, description: "A bank under siege. A world in panic. Face the consequences of your choices.", className: "round-crimson", href: "/round-3" },
 ];
 
 export default function Home() {
@@ -23,8 +23,8 @@ export default function Home() {
             <h1 id="hero-heading">Some secrets<br />are written<br />in gold.</h1>
             <p className="hero-description">Beyond the vault doors of Gringotts, the numbers no longer add up. Follow the evidence. Question every transaction. Protect what comes next.</p>
             <div className="hero-actions">
-              <Button asChild><Link href="/story"><KeyRound size={17} aria-hidden="true" /> Enter Gringotts <ArrowRight size={18} aria-hidden="true" /></Link></Button>
-              <a className="quiet-link" href="#chronicles">Discover the story <ArrowDown size={15} aria-hidden="true" /></a>
+              <Button asChild><Link href="/round-1"><KeyRound size={17} aria-hidden="true" /> Enter Round I <ArrowRight size={18} aria-hidden="true" /></Link></Button>
+              <Button variant="outline" asChild><Link href="/story">Read Story Brief <BookOpen size={16} aria-hidden="true" /></Link></Button>
             </div>
             <p className="hero-footnote">Three rounds. One connected mystery. Your decisions matter.</p>
           </div>
@@ -35,11 +35,16 @@ export default function Home() {
 
       <section id="chronicles" className="chronicles page-width" aria-labelledby="chronicles-heading">
         <div className="section-heading"><div><p className="section-kicker">The investigation unfolds</p><h2 id="chronicles-heading">One bank. Three defining moments.</h2></div><p>Follow the gold from the first discrepancy<br />to the final stand.</p></div>
-        <div className="rounds-grid">{rounds.map(({ number, title, label, icon: Icon, description, className }) =>
-          <article key={number} className={`round-card ${className}`}>
-            <div className="round-card-top"><span className="round-number">{number}</span><Icon size={25} strokeWidth={1.2} aria-hidden="true" /></div>
-            <p className="round-label">{label}</p><h3>{title}</h3><p className="round-description">{description}</p>
-          </article>
+        <div className="rounds-grid">{rounds.map(({ number, title, label, icon: Icon, description, className, href }) =>
+          <Link key={number} href={href} className="block no-underline group">
+            <article className={`round-card ${className} transition-all duration-300 group-hover:-translate-y-1 group-hover:border-[#d4af37]`}>
+              <div className="round-card-top"><span className="round-number">{number}</span><Icon size={25} strokeWidth={1.2} aria-hidden="true" /></div>
+              <p className="round-label">{label}</p><h3>{title}</h3><p className="round-description">{description}</p>
+              <div className="mt-4 text-xs font-mono tracking-wider text-[#d4af37] opacity-80 group-hover:opacity-100 flex items-center gap-1">
+                Enter Chapter <ArrowRight size={12} />
+              </div>
+            </article>
+          </Link>
         )}</div>
       </section>
 
