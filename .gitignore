@@ -4,3 +4,5 @@
 *.local
 node_modules/
 Gringotts Chronicles Landing Page/
+.agents/
+.aider-desk/
