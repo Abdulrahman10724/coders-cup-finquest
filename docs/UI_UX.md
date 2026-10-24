@@ -1,93 +1,118 @@
-# FinQuest — UI/UX Design Plan
+﻿# FinQuest UI/UX — Implemented Design System
 
-## 1. Design Vision
-FinQuest is a **laptop-only**, Gringotts-inspired FinTech + Data Science competition interface. The feel is **premium, cinematic, mysterious and magical**, while the working areas remain clear and professional. The story should feel like an unfolding wizarding-world financial mystery—not a conventional banking dashboard with decorative characters.
+**Updated:** 2026-10-25
+**Scope:** `Finquest_Frontend/frontend/src` (the unrelated visualization directory is excluded)
 
-**Design balance:** ~70% usable fintech workspace, 20% wizarding-bank atmosphere, 10% cinematic storytelling.
+This document records the design currently implemented in FinQuest. The application now uses one Gringotts investigation system across public, authentication, and participant routes. The public landing and briefing establish the story; `/login` handles Supabase credentials; `/story` is a protected, first-entry cinematic; and `CompetitionShell` provides the authenticated workspace.
 
-## 2. Platform & Layout
-- **Target:** laptop/desktop web browsers only. No mobile layout or mobile-specific build in scope.
-- Design primarily for **1366×768 and 1440×900**; test 1920×1080 and smaller laptop browser windows.
-- Fixed/collapsible side navigation, spacious content panels, sticky mission/timer context where helpful.
-- Code editor and data explorer should use available screen space; support resizable code/output panes and paginated or virtualized data tables.
-- Keep essential controls visible and keyboard-accessible. Avoid interactions that rely only on hover.
+## Visual direction
 
-## 3. Color Tokens
-| Role | Hex | Usage |
-|---|---|---|
-| Main background | `#0B0D10` | Global dark base |
-| Secondary surface | `#15191D` | Cards, workspace and navigation |
-| Primary antique gold | `#D4AF37` | Main accents, key CTA, round markers |
-| Muted gold | `#C8A96B` | Borders, ornaments, highlights |
-| Parchment | `#E8DCC2` | Story messages, letters, clue panels |
-| Primary text | `#F5F1E8` | Headlines and main copy |
-| Secondary text | `#B8B1A5` | Labels and supporting copy |
-| Emerald | `#355E52` | Positive states, investigation/round 2 highlights |
-| Dark crimson | `#7A1F1F` | Threats, suspicious alerts and round 3 crisis |
+FinQuest combines a dark financial operations console with restrained Gringotts details. Near-black vault surfaces, antique-gold rules, parchment text, serif display type, and monospace evidence create the identity. Dossiers, ledgers, seals, dispatches, and security language carry the theme without obscuring application state.
 
-Do not make every surface gold or textured. Gold is an accent; tables, code and dense content require solid high-contrast surfaces. Use accessible contrast rather than relying on color alone.
+The login page is part of this direction. It uses the same token system, a Gringotts bank image, institutional wordmark and seal, and a focused credential panel.
 
-## 4. Typography & Components
-- **Display headings:** elegant cinematic serif, Cinzel-style; especially landing, plot chapters and round transitions.
-- **Body, inputs and navigation:** Inter/Manrope-like readable sans-serif.
-- **Code and numeric data:** clear monospaced font with aligned figures.
-- Components: subtle engraved gold borders, restrained vault/seal motifs, clean financial cards, parchment story modals, clear status indicators.
-- Primary actions: antique-gold emphasis; secondary actions: dark surface with restrained gold border. Danger actions/alerts: crimson reserved for meaningful risk.
-- Avoid cartoonish icons, constant glowing borders, ornate data-table backgrounds or visual noise.
+## Authoritative color tokens
 
-## 5. Core Screens
-1. **Landing / Enter Gringotts:** grand bank/vault atmosphere, FinQuest identity, concise premise, clear Enter Gringotts action.
-2. **Pre-Round-1 Story Intro:** initial plot explaining the crisis before participants begin.
-3. **Main Dashboard:** team identity, current mission, round progress/availability, timer, relevant announcements, entry points to workspace, dataset and clues; no leaderboard in current scope.
-4. **Dataset Explorer:** searchable/filterable, paginated or virtualized transaction/loan views; download the supplied CSV/Excel data; clear column labels.
-5. **Python Workspace:** Monaco-style editor, Run Code, Submit Solution, read-only stdout/stderr console; optional future output artifacts (CSV, PNG). No full shell or package-install terminal.
-6. **Clue & Character Messages:** Hermione analysis notes; Snape's sealed hints; Dumbledore mission directives.
-7. **Submissions:** evidence/code upload, validation/status, success confirmation and finalized-submission state.
-8. **Round Transitions:** atmospheric but skippable event scenes; gold → emerald → crimson accents by round.
-9. **Organizer Admin:** operational, readable control panel for rounds, clues, story events, dataset releases, submissions and reviews; use the same design tokens with less ornamentation.
+The palette is defined in `src/styles/tokens.css`. `src/app/globals.css` imports the token sheet and supplies global aliases; components should consume semantic custom properties rather than introduce page-specific hex values.
 
-## 6. Opening Plot: Before Round 1
-Preferred approach: **lightweight motion-story sequence** (animated stills and text), with the option to introduce a short compressed cinematic video later.
+| Role | Token | HEX |
+|---|---|---:|
+| Primary background | `--color-bg-primary` | `#090C10` |
+| Workspace background | `--color-bg-workspace` | `#0D1117` |
+| Navigation background | `--color-bg-navigation` | `#0A0D12` |
+| Primary panel | `--color-surface-primary` | `#0E131A` |
+| Elevated panel | `--color-surface-elevated` | `#11161D` |
+| Interactive surface | `--color-surface-interactive` | `#161C24` |
+| Selected surface | `--color-surface-selected` | `#18202B` |
+| Hover surface | `--color-surface-hover` | `#1F2733` |
+| Antique gold | `--color-gold` | `#C9A24A` |
+| Highlight gold | `--color-gold-light` | `#EBCF86` |
+| Dim gold | `--color-gold-dim` | `#9C7C34` |
+| Primary text | `--color-primary-text` | `#F0EDE6` |
+| Parchment text | `--color-parchment` | `#EADFC4` |
+| Secondary text | `--color-secondary-text` | `#A99F88` |
+| Muted text | `--color-muted-text` | `#7B8794` |
+| Danger | `--color-danger` | `#D64545` |
+| Warning | `--color-warning` | `#D97706` |
+| Success | `--color-success` | `#55C57A` |
 
-Suggested beats:
-1. Establish Gringotts: towering banking hall / secured vault.
-2. Show corrupted ledger entries and missing gold.
-3. Hermione identifies the first unusual transaction pattern.
-4. Dumbledore issues an urgent warning and summons the teams.
-5. A shadowy Dark Mark / mysterious network foreshadows Voldemort's plot.
-6. **Begin Investigation** enters Round 1: *The Cursed Ledger*.
+Parchment artifacts intentionally use ink `#322A20`, muted ink `#655847`, rule `#B9A681`, wax `#682923`, wax edge `#9A4D38`, and wax mark `#D7B986`. These values are for document surfaces.
 
-Use concise on-screen text, subtitles/captions for important exposition, optional sound, visible **Skip Intro**, and a replay option in the mission area. The round must unlock even if media fails to load.
+## Typography
 
-## 7. Round Visual Identities
-- **Round 1 — The Cursed Ledger:** antique gold, dim ledger-room mood, parchment evidence, Hermione's investigation. Priority is transaction/data clarity.
-- **Round 2 — The Dark Lord's Treasury:** restrained deep emerald accent, loan documents, risk indicators and Snape's cryptic messages. Decisions and justifications are visually central.
-- **Round 3 — The Siege of Gringotts:** limited crimson emergency lighting, financial crisis alerts and vault-security imagery. Show liquidity, exposure, actions and calculated consequences clearly.
+- **Cinzel** (`--font-display`) is used for brand, page titles, mission headings, and high-emphasis actions.
+- **Spectral** (`--font-body`) is the default body and narrative face.
+- **Marcellus SC** (`--font-label`) supports short institutional labels.
+- **JetBrains Mono** (`--font-mono`) is reserved for timers, IDs, hashes, code, data, and operational metadata.
 
-Retain the same global layout, typography and surfaces across all rounds. Accent changes should never feel like an entirely different app.
+## Spacing, surfaces, and controls
 
-## 8. Cinematic Interaction & Performance
-- Only trigger major visual effects at story openings, clue reveals, vault unlocks and round transitions.
-- Use lightweight CSS transforms/opacity and optimized still assets for common UI interactions.
-- Optional cinematic clips: compressed MP4/WebM, poster fallback, lazy loading/preloading only when useful, Skip and mute controls.
-- Avoid continuous heavy 3D/particle/video backgrounds in dashboard, tables and Python editor.
-- Media is presentation only; timer, round status and submissions are controlled by the backend, never blocked by animation.
-- Respect reduced-motion preferences and test on typical participant laptops.
+The spacing scale is 4, 8, 12, 16, 20, 24, 32, 40, and 48 px. Corners use 2, 4, 8, and 14 px radii. Participant pages place content in dark panels with thin translucent gold borders and restrained black elevation. Parchment is limited to document metaphors.
 
-## 9. Interaction & UX Rules
-- Clear separation between **Run Code** (debug/output, no official grading) and **Submit Solution** (official submitted version).
-- Provide visible execution states: queued, running, completed, failed/time-out; show understandable errors.
-- Offer evidence attachments and concise submission confirmation; allow edits only under explicit round rules.
-- Autosave drafts where feasible; use server-side deadlines and reliable submission timestamps.
-- Hints can have an explicit score penalty if organizers choose, but essential information should be accessible fairly to every team.
-- Financial states must indicate values, units (Galleons), changed values and reasons—do not rely on green/red alone.
-- Round 2 decisions persist per team and visibly influence Round 3 conditions.
+Primary controls use antique gold with dark text. Secondary controls use transparent or interactive dark surfaces with gold borders. State colors are paired with text or an icon. Async controls disable while pending and report nearby success or error messages.
 
-## 10. Design Guardrails & Out-of-Scope
-- **In scope:** laptop-only Gringotts UI, story intro, rounds, code workspace, dataset viewer, clues, submissions, admin, event-driven cinematic transitions.
-- **Not in current scope:** mobile-specific screens, leaderboard, hidden evaluation dataset, practice round, full bank/payment system, full browser terminal, always-on 3D.
-- **Dataset plan:** small mock dataset during design/dev; final 10K–100K+ sizing to be decided later; UI should be architected for large data without rendering all rows at once.
-- **Rights note:** exact Harry Potter names, character likenesses, logos and movie assets for a public event may require appropriate permission/licensing; use original fantasy-inspired art where necessary.
+Lucide supplies the shared outline icon language. Decorative icons beside visible text are hidden from assistive technology. Icon-only controls require an accessible name.
 
-## 11. Design Handoff / Acceptance Check
-Before frontend implementation, review high-fidelity laptop mockups of the **Landing, Story Intro, Main Dashboard, Dataset Explorer, Python Workspace, Snape Clue Modal, Submission State, Round Transition and Admin**. Verify typography, contrast, 1366×768 usability, readable financial tables, performance fallback and consistent round accents.
+## Navigation and routes
+
+Public navigation contains `/`, `/briefing`, and `/login`. Calls to action enter authentication.
+
+After authentication, the participant follows `/story` on first entry. Story completion is stored on the profile. Returning participants proceed to `/dashboard`.
+
+`src/components/layout/competition-shell.tsx` is the single authenticated navigation shell:
+
+- Dashboard (`/dashboard`)
+- Mission chronology (`/rounds`)
+- Challenges (`/challenges`)
+- Dataset explorer (`/datasets`)
+- Submissions (`/submissions`)
+- Story messages (`/messages`)
+- Team information (`/team`)
+
+The shell shows participant identity, official countdown, unread messages, active route, and sign-out. Canonical aliases `/round-1`, `/round-2`, and `/round-3` are protected within this shell. Former preview and transition URLs redirect to canonical routes.
+
+## Page conventions
+
+- **Landing and briefing:** wide editorial sections, Gringotts imagery, concise competition information, and one clear login action.
+- **Login:** two-column institutional identity and credential panel; authenticated visitors enter `/story`, which resolves first-time or returning state.
+- **Opening story:** protected full-screen cinematic. Skip and completion persist the introduction marker before navigation.
+- **Dashboard and registers:** dossier summaries, status marks, backend loading/error/empty states, and links to official records.
+- **Round 1:** official briefing, released dataset link, structured draft/evidence/finalization workbench, and an explicit unavailable runner state.
+- **Rounds 2 and 3:** backend-controlled access, official challenge links, and a labelled future simulation boundary. No fabricated outcome is shown.
+- **Dataset explorer:** private preview and signed-download actions within the authenticated shell.
+- **Submission workbench:** visible labels, recoverable drafts, private evidence upload, finalization confirmation, and inline feedback.
+
+## Motion
+
+Motion uses `motion/react` for cinematic and overlay state plus CSS transitions for control feedback. Shared durations are 120 ms for immediate feedback, 190 ms for normal state change, and 260 ms for reveals. Transform and opacity are preferred.
+
+| Earlier behavior | Current behavior |
+|---|---|
+| Public story could lead into a mock round | Protected story persists completion and enters the real dashboard |
+| Preview pages implied live competition state | Preview URLs redirect to canonical, backend-backed routes |
+| Round controls simulated success and output | Missing execution/simulation is an explicit disabled boundary |
+| Multiple palettes produced inconsistent transitions | Shared tokens and motion durations provide one rhythm |
+
+Timed story content includes pause/skip/navigation controls, responds to visibility, and respects reduced-motion preferences.
+
+## Desktop and responsive requirements
+
+The competition workspace is desktop-first and intended for 1366, 1440, and 1920 px widths. Content must remain readable beside the persistent navigation rail, with stable maximum widths and no page-level horizontal scrolling. Existing breakpoints reorganize dense grids and reduce the rail at narrower widths. Mobile competition workspaces remain a later requirement; public and login pages provide more flexible small-screen layouts.
+
+## Reusable patterns
+
+- `CompetitionShell`: navigation, countdown, identity, unread state, and sign-out.
+- `PageHeading`, `StatusMark`, and `InlineError`: participant page states.
+- `SubmissionWorkbench`: schema-driven draft, evidence, and finalization flow.
+- `StoryPlayer`: protected opening-story sequencing, controls, and completion behavior.
+- `Brand`, `BankSeal`, `Wordmark`, `RuneLogo`, and `VaultBackdrop`: identity.
+- Shared buttons and Radix Dialog: keyboard-accessible controls and overlays.
+
+## Known limits
+
+- Round 2/3 simulations, execution output, evaluation, judge review, and leaderboard data do not yet have working backend services.
+- The fourth migration, which persists introduction completion, must be applied to the configured Supabase project before the story flow works live.
+- Some cinematic artwork retains local effect colors. Product surfaces and controls use centralized semantic tokens.
+- Browser visual QA at the requested desktop widths could not run because the in-app browser kernel failed to initialize. Build, lint, type, unit, and embedded database checks cover code integrity but do not replace screenshot review.
+
+Page-by-page status is recorded in `UI_IMPLEMENTATION_STATUS.md`.
