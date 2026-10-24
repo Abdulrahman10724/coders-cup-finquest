@@ -32,7 +32,8 @@ class CompetitionRepository:
             return self._participant
         row = self.connection.execute(
             """select tm.team_id, tm.role, t.name as team_name, t.status as team_status,
-                      coalesce(p.display_name, split_part(%s, '@', 1), 'Investigator') as display_name
+                      coalesce(p.display_name, split_part(%s, '@', 1), 'Investigator') as display_name,
+                      p.intro_completed_at
                from public.team_members tm join public.teams t on t.id=tm.team_id
                left join public.profiles p on p.user_id=tm.user_id
                where tm.user_id=%s and t.status='active'""",
@@ -54,12 +55,24 @@ class CompetitionRepository:
         ).fetchall()
         return {
             "profile": {"user_id": self.user.id, "email": self.user.email,
-                        "display_name": participant["display_name"]},
+                        "display_name": participant["display_name"],
+                        "intro_completed_at": participant["intro_completed_at"]},
             "team": {"id": participant["team_id"], "name": participant["team_name"],
                      "status": participant["team_status"], "role": participant["role"],
                      "members": members},
             "server_time": datetime.now(timezone.utc),
         }
+
+    def complete_intro(self) -> dict:
+        participant = self.participant()
+        return self.connection.execute(
+            """insert into public.profiles(user_id,display_name,intro_completed_at)
+               values(%s,%s,now()) on conflict(user_id) do update set
+                 intro_completed_at=coalesce(profiles.intro_completed_at,excluded.intro_completed_at),
+                 updated_at=now()
+               returning intro_completed_at""",
+            (self.user.id, participant["display_name"]),
+        ).fetchone()
 
     def rounds(self) -> list[dict]:
         team_id = self.participant()["team_id"]

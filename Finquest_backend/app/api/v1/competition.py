@@ -9,7 +9,7 @@ from app.core.security import AuthenticatedUser, get_current_user
 from app.repositories.competition import CompetitionRepository
 from app.schemas.competition import (
     ChallengeSummary, DatasetPreview, DatasetSummary, DraftUpdate, FinalizeRequest,
-    MeResponse, ReadReceipt, RoundDetail, RoundSummary, SignedDownload, StoryEvent,
+    IntroStatus, MeResponse, ReadReceipt, RoundDetail, RoundSummary, SignedDownload, StoryEvent,
     SubmissionDraft, SubmissionRecord, SubmissionsResponse, Team, UploadReceipt,
 )
 from app.services.storage import (
@@ -30,6 +30,11 @@ def repository(
 @router.get("/me", response_model=MeResponse)
 def me(repo: CompetitionRepository = Depends(repository)):
     return repo.me()
+
+
+@router.post("/me/intro-complete", response_model=IntroStatus)
+def complete_intro(repo: CompetitionRepository = Depends(repository)):
+    return repo.complete_intro()
 
 
 @router.get("/teams/me", response_model=Team)

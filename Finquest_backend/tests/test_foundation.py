@@ -34,6 +34,7 @@ def test_competition_routes_require_verified_bearer_token():
     response = client.get("/api/v1/me")
     assert response.status_code == 401
     assert response.json()["error"]["message"] == "A valid participant session is required."
+    assert client.post("/api/v1/me/intro-complete").status_code == 401
 
 
 def test_cors_rejects_unknown_origins():

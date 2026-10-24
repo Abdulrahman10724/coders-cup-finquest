@@ -60,7 +60,7 @@ def test_transaction_wrapper_preserves_function_blocks():
 
 def test_real_files_and_checksum_drift():
     migrations = load_migrations()
-    assert len(migrations) == 3
+    assert len(migrations) == 4
     assert pending_migrations(migrations, {}) == migrations
     history = {m.version: m.checksum for m in migrations}
     assert pending_migrations(migrations, history) == []

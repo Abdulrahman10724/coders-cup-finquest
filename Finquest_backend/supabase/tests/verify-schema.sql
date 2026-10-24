@@ -24,5 +24,9 @@ begin
   if has_table_privilege('authenticated', 'private.challenge_secrets', 'SELECT') then
     raise exception 'Participant role can read private answer keys';
   end if;
+  if not exists(select 1 from information_schema.columns where table_schema='public'
+    and table_name='profiles' and column_name='intro_completed_at') then
+    raise exception 'Missing durable participant intro state';
+  end if;
 end;
 $$;

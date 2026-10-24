@@ -12,6 +12,7 @@ class Profile(BaseModel):
     user_id: UUID
     email: str | None = None
     display_name: str
+    intro_completed_at: datetime | None = None
 
 
 class TeamMember(BaseModel):
@@ -171,6 +172,10 @@ class ReadReceipt(BaseModel):
 
 class ApiMessage(BaseModel):
     message: str
+
+
+class IntroStatus(BaseModel):
+    intro_completed_at: datetime
 
 
 class PreviewQuery(BaseModel):
