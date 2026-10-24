@@ -24,9 +24,16 @@ def test_health_is_honest_and_contains_no_configuration():
 
 def test_unimplemented_routes_fail_closed_with_consistent_errors():
     client = TestClient(create_app(settings()))
-    response = client.post("/api/v1/submissions", json={"role": "organizer"})
+    response = client.post("/api/v1/does-not-exist", json={"role": "organizer"})
     assert response.status_code == 404
     assert response.json()["error"]["request_id"] == response.headers["x-request-id"]
+
+
+def test_competition_routes_require_verified_bearer_token():
+    client = TestClient(create_app(settings()))
+    response = client.get("/api/v1/me")
+    assert response.status_code == 401
+    assert response.json()["error"]["message"] == "A valid participant session is required."
 
 
 def test_cors_rejects_unknown_origins():

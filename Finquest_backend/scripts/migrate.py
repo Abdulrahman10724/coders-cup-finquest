@@ -135,8 +135,10 @@ def run(settings: Settings, *, apply: bool, seed: bool = False, root: Path = SQL
                              (migration.version, migration.name, migration.checksum))
                 messages.append(f"Applied {migration.version}_{migration.name}.")
             if seed:
-                conn.execute(transaction_body((root / "seed" / "development.sql").read_text(encoding="utf-8-sig")))
-                messages.append("Development seed applied.")
+                seed_files = sorted((root / "seed").glob("*.sql"))
+                for seed_file in seed_files:
+                    conn.execute(transaction_body(seed_file.read_text(encoding="utf-8-sig")))
+                messages.append(f"Development seed applied ({len(seed_files)} files).")
             conn.execute((root / "tests" / "verify-schema.sql").read_text(encoding="utf-8-sig"))
             messages.append("Schema and security assertions passed; transaction committed.")
     # Only report success after psycopg's context commits successfully.

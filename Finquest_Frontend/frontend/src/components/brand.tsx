@@ -13,3 +13,7 @@ export function Brand() {
     <BankSeal /><span><strong>FinQuest</strong><small>The Gringotts Chronicles</small></span>
   </Link>;
 }
+
+export function Wordmark() {
+  return <span className="wordmark"><strong>FinQuest</strong><small>The Gringotts Chronicles</small></span>;
+}

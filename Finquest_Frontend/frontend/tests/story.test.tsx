@@ -19,15 +19,15 @@ beforeEach(() => { preferences.reduced = false; });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("opening brief", () => {
-  it("allows all six scenes to be read and ends without pretending to unlock a round", async () => {
+  it("allows all six scenes to be read and completes with Round 1 handoff", async () => {
     const user = userEvent.setup();
     render(<StoryPlayer />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Some doors protect more than gold.");
     for (let i = 0; i < 5; i++) await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("The next entry is yours.");
     await user.click(screen.getByRole("button", { name: "Begin investigation" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("No competition progress has been recorded.");
-    expect(screen.getByRole("link", { name: "Return to entrance" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Enter the Cursed Ledger.");
+    expect(screen.getByRole("link", { name: "Enter Round I" })).toHaveAttribute("href", "/round-1");
   });
 
   it("supports skip, Escape focus restoration, and replay", async () => {

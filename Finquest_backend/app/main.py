@@ -14,14 +14,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or get_settings()
     production = config.app_env == "production"
     application = FastAPI(
-        title="FinQuest API", version="0.1.0",
-        description="Phase 1 foundation. Competition endpoints are not yet implemented.",
+        title="FinQuest API", version="0.3.0",
+        description="Authenticated participant competition, datasets, submissions and story API.",
         docs_url=None if production else "/docs", redoc_url=None,
         openapi_url=None if production else "/openapi.json",
     )
     application.add_middleware(
         CORSMiddleware, allow_origins=config.allowed_origins,
-        allow_credentials=False, allow_methods=["GET"],
+        allow_credentials=False, allow_methods=["GET", "POST", "PUT", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
         expose_headers=["X-Request-ID"],
     )
@@ -47,7 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
-        message = "Resource not found." if exc.status_code == 404 else "Request could not be completed."
+        message = exc.detail if isinstance(exc.detail, str) else "Request could not be completed."
         return error(request, exc.status_code, f"http_{exc.status_code}", message)
 
     @application.exception_handler(RequestValidationError)

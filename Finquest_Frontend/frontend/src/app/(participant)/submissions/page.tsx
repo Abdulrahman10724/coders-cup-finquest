@@ -1,0 +1,10 @@
+"use client";
+import { useEffect,useState } from "react";
+import Link from "next/link";
+import { ArrowRight,Clock3,FileCheck2,FileClock } from "lucide-react";
+import { competitionApi } from "@/lib/api/client";
+import type { SubmissionsResponse } from "@/types/api";
+import { InlineError,PageHeading,formatDate } from "@/components/competition/shared";
+
+export default function SubmissionsPage(){const[data,setData]=useState<SubmissionsResponse>();const[error,setError]=useState("");useEffect(()=>{competitionApi.submissions().then(setData).catch(reason=>setError(reason instanceof Error?reason.message:"Submission ledger unavailable."));},[]);
+return <><PageHeading title="Submission ledger" description="Drafts remain recoverable. Every finalized version is preserved as permanent competition evidence."/>{error?<InlineError message={error}/>:!data?<div className="content-skeleton"/>:<div className="submission-columns"><section><header><FileClock aria-hidden="true"/><div><p className="section-kicker">Recoverable work</p><h2>Team drafts</h2></div></header>{data.drafts.length?data.drafts.map(draft=><article key={draft.id}><div><strong>{draft.challenge_title}</strong><span><Clock3/>Saved {formatDate(draft.updated_at)}</span><small>Revision {draft.revision} · {draft.files.length} evidence files</small></div><Link href={`/challenges/${draft.challenge_id}`}>Continue <ArrowRight/></Link></article>):<p className="empty-copy">No saved drafts.</p>}</section><section><header><FileCheck2 aria-hidden="true"/><div><p className="section-kicker">Immutable history</p><h2>Official solutions</h2></div></header>{data.submissions.length?data.submissions.map(item=><article key={item.id}><div><strong>{item.challenge_title}</strong><span>Version {item.version} · {item.status}</span><small>Filed {formatDate(item.submitted_at)} · {item.files.length} evidence files</small></div><span className="submission-seal">Recorded</span></article>):<p className="empty-copy">No official solutions finalized.</p>}</section></div>}</>}

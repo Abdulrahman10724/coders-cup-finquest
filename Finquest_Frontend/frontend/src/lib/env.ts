@@ -5,5 +5,15 @@ export function getPublicConfig() {
   if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) {
     throw new Error("NEXT_PUBLIC_API_BASE_URL must be an HTTP(S) URL without credentials.");
   }
-  return { apiBaseUrl: apiBaseUrl.replace(/\/$/, "") };
+  return {
+    apiBaseUrl: apiBaseUrl.replace(/\/$/, ""),
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    supabasePublishableKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  };
+}
+
+export function requireSupabasePublicConfig() {
+  const { supabaseUrl, supabasePublishableKey } = getPublicConfig();
+  if (!supabaseUrl || !supabasePublishableKey) throw new Error("Supabase public configuration is missing.");
+  return { supabaseUrl, supabasePublishableKey };
 }

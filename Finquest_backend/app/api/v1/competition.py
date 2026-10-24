@@ -1,0 +1,132 @@
+from uuid import UUID
+
+import psycopg
+from fastapi import APIRouter, Depends, File, Query, UploadFile
+
+from app.core.config import Settings, get_settings
+from app.core.database import get_database
+from app.core.security import AuthenticatedUser, get_current_user
+from app.repositories.competition import CompetitionRepository
+from app.schemas.competition import (
+    ChallengeSummary, DatasetPreview, DatasetSummary, DraftUpdate, FinalizeRequest,
+    MeResponse, ReadReceipt, RoundDetail, RoundSummary, SignedDownload, StoryEvent,
+    SubmissionDraft, SubmissionRecord, SubmissionsResponse, Team, UploadReceipt,
+)
+from app.services.storage import (
+    preview_csv, remove_submission_file, signed_download, upload_submission_file,
+    validate_upload,
+)
+
+router = APIRouter(tags=["competition"])
+
+
+def repository(
+    user: AuthenticatedUser = Depends(get_current_user),
+    connection: psycopg.Connection = Depends(get_database),
+) -> CompetitionRepository:
+    return CompetitionRepository(connection, user)
+
+
+@router.get("/me", response_model=MeResponse)
+def me(repo: CompetitionRepository = Depends(repository)):
+    return repo.me()
+
+
+@router.get("/teams/me", response_model=Team)
+def my_team(repo: CompetitionRepository = Depends(repository)):
+    return repo.me()["team"]
+
+
+@router.get("/rounds", response_model=list[RoundSummary])
+def rounds(repo: CompetitionRepository = Depends(repository)):
+    return repo.rounds()
+
+
+@router.get("/rounds/{round_id}", response_model=RoundDetail)
+def round_detail(round_id: UUID, repo: CompetitionRepository = Depends(repository)):
+    return repo.round_detail(round_id)
+
+
+@router.get("/challenges", response_model=list[ChallengeSummary])
+def challenges(round_id: UUID | None = None, repo: CompetitionRepository = Depends(repository)):
+    return repo.challenges(round_id)
+
+
+@router.get("/challenges/{challenge_id}", response_model=ChallengeSummary)
+def challenge(challenge_id: UUID, repo: CompetitionRepository = Depends(repository)):
+    return repo.challenge(challenge_id)
+
+
+@router.get("/datasets", response_model=list[DatasetSummary])
+def datasets(repo: CompetitionRepository = Depends(repository)):
+    return repo.datasets()
+
+
+@router.get("/datasets/{dataset_id}/preview", response_model=DatasetPreview)
+def dataset_preview(
+    dataset_id: UUID, offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100),
+    repo: CompetitionRepository = Depends(repository), settings: Settings = Depends(get_settings),
+):
+    dataset = repo.dataset(dataset_id)
+    if dataset["media_type"] != "text/csv":
+        from fastapi import HTTPException
+        raise HTTPException(415, "Preview is available for CSV datasets; download this file to inspect it.")
+    columns, rows = preview_csv(settings, dataset["storage_path"], offset=offset, limit=limit)
+    public_dataset = {key: value for key, value in dataset.items() if key != "storage_path"}
+    return {"dataset": public_dataset, "columns": columns, "rows": rows, "offset": offset,
+            "limit": limit, "returned": len(rows), "total_rows": dataset["row_count"]}
+
+
+@router.post("/datasets/{dataset_id}/download-url", response_model=SignedDownload)
+def dataset_download(
+    dataset_id: UUID, repo: CompetitionRepository = Depends(repository),
+    settings: Settings = Depends(get_settings),
+):
+    dataset = repo.dataset(dataset_id)
+    return {"url": signed_download(settings, dataset["storage_path"]), "expires_in": 60,
+            "filename": dataset["original_filename"]}
+
+
+@router.get("/submissions", response_model=SubmissionsResponse)
+def submissions(repo: CompetitionRepository = Depends(repository)):
+    return repo.submissions()
+
+
+@router.put("/submissions/{challenge_id}/draft", response_model=SubmissionDraft)
+def save_draft(challenge_id: UUID, payload: DraftUpdate, repo: CompetitionRepository = Depends(repository)):
+    draft = repo.save_draft(challenge_id, payload.structured_answer, payload.code, payload.expected_revision)
+    state = repo.submissions()
+    matching = next((item for item in state["drafts"] if item["id"] == draft["id"]), None)
+    return matching or {**draft, "challenge_title": repo.challenge(challenge_id)["title"], "files": []}
+
+
+@router.post("/submissions/{challenge_id}/files", response_model=UploadReceipt, status_code=201)
+async def upload_evidence(
+    challenge_id: UUID, file: UploadFile = File(...), repo: CompetitionRepository = Depends(repository),
+    settings: Settings = Depends(get_settings),
+):
+    filename, media_type, content, digest = await validate_upload(file)
+    draft = repo.ensure_draft(challenge_id)
+    path = upload_submission_file(settings, team_id=draft["team_id"], challenge_id=challenge_id,
+                                  filename=filename, media_type=media_type, content=content)
+    try:
+        return repo.add_draft_file(draft, path=path, filename=filename, media_type=media_type,
+                                   size=len(content), digest=digest)
+    except Exception:
+        remove_submission_file(settings, path)
+        raise
+
+
+@router.post("/submissions/{challenge_id}/finalize", response_model=SubmissionRecord)
+def finalize(challenge_id: UUID, payload: FinalizeRequest, repo: CompetitionRepository = Depends(repository)):
+    return repo.finalize(challenge_id, payload.idempotency_key)
+
+
+@router.get("/story-events", response_model=list[StoryEvent])
+def story_events(repo: CompetitionRepository = Depends(repository)):
+    return repo.story_events()
+
+
+@router.post("/story-events/{event_id}/read", response_model=ReadReceipt)
+def mark_story_read(event_id: UUID, repo: CompetitionRepository = Depends(repository)):
+    return repo.mark_story_read(event_id)

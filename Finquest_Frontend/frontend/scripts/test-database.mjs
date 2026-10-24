@@ -31,14 +31,16 @@ try {
     alter table storage.objects enable row level security;
     grant select on storage.objects to authenticated;
   `);
-  await check("both migrations apply to PostgreSQL", async () => {
+  await check("all migrations apply to PostgreSQL", async () => {
     await db.exec(await sql("migrations/20261022000100_initial_schema.sql"));
     await db.exec(await sql("migrations/20261022000200_rls_and_storage.sql"));
+    await db.exec(await sql("migrations/20261022000300_phase3_competition.sql"));
   });
   await check("schema security assertions pass", async () => db.exec(await sql("tests/verify-schema.sql")));
   await check("development seed is repeatable", async () => {
     await db.exec(await sql("seed/development.sql")); await db.exec(await sql("seed/development.sql"));
-    assert.equal((await db.query("select count(*)::int as n from public.teams")).rows[0].n, 2);
+    await db.exec(await sql("seed/phase3_development.sql")); await db.exec(await sql("seed/phase3_development.sql"));
+    assert.equal((await db.query("select count(*)::int as n from public.teams")).rows[0].n, 4);
   });
   await db.query("insert into auth.users(id) values ($1),($2),($3)", [alice,bob,staff]);
   await db.query("insert into public.team_members(team_id,user_id) values ($1,$2),($3,$4)", [teamA,alice,teamB,bob]);
@@ -49,21 +51,29 @@ try {
   const challenge = (await db.query("insert into public.challenges(round_id,title,description,published_at) values ($1,'Demo','Demo',now()) returning id", [round])).rows[0].id;
   await db.query("insert into private.challenge_secrets(challenge_id,answer_key) values ($1,'{\"answer\":42}')", [challenge]);
   for (const team of [teamA,teamB]) {
-    await db.query("insert into public.submissions(team_id,challenge_id,submission_type,version,idempotency_key) values ($1,$2,'structured',1,gen_random_uuid())", [team,challenge]);
+    await db.query("insert into public.submissions(team_id,challenge_id,submission_type,version,idempotency_key,finalized_at) values ($1,$2,'structured',1,gen_random_uuid(),now())", [team,challenge]);
     await db.query("insert into public.simulation_states(team_id,round_id,financial_state) values ($1,$2,'{}')", [team,round]);
   }
   await db.query("insert into public.story_events(round_id,event_type,title,content,status,published_at) values ($1,'warning','Released','Hello','published',now()),($1,'clue','Secret','Hidden','draft',null)", [round]);
   await check("two participants see only their own team, submissions and state", async () => {
     for (const [user, team] of [[alice,teamA],[bob,teamB]]) await asUser(user, async () => {
       assert.deepEqual((await db.query("select id from public.teams")).rows, [{ id: team }]);
-      assert.deepEqual((await db.query("select team_id from public.submissions")).rows, [{ team_id: team }]);
+      const submissions = (await db.query("select team_id from public.submissions")).rows;
+      assert.ok(submissions.length >= 1);
+      assert.ok(submissions.every(({ team_id }) => team_id === team));
       assert.deepEqual((await db.query("select team_id from public.simulation_states")).rows, [{ team_id: team }]);
     });
   });
   await check("unreleased datasets, storage objects and story events remain hidden", () => asUser(alice, async () => {
-    assert.deepEqual((await db.query("select name from public.datasets")).rows, [{ name:"Released" }]);
+    const datasets = (await db.query("select name from public.datasets")).rows.map(({ name }) => name);
+    assert.ok(datasets.includes("Corrupted transaction ledger"));
+    assert.ok(datasets.includes("Released"));
+    assert.ok(!datasets.includes("Secret"));
     assert.deepEqual((await db.query("select name from storage.objects")).rows, [{ name:"released.csv" }]);
-    assert.deepEqual((await db.query("select title from public.story_events")).rows, [{ title:"Released" }]);
+    const events = (await db.query("select title from public.story_events")).rows.map(({ title }) => title);
+    assert.ok(events.includes("The ledger is released"));
+    assert.ok(events.includes("Released"));
+    assert.ok(!events.includes("Secret"));
   }));
   await check("participants cannot read answer keys or write roles/submissions", () => asUser(alice, async () => {
     await assert.rejects(db.query("select * from private.challenge_secrets"), /permission denied/);
@@ -71,11 +81,11 @@ try {
     await assert.rejects(db.query("update public.submissions set structured_answer='{}'"), /permission denied/);
   }));
   await check("staff can review both teams without exposing secrets to participants", () => asUser(staff, async () => {
-    assert.equal((await db.query("select count(*)::int as n from public.submissions")).rows[0].n,2);
-    assert.equal((await db.query("select count(*)::int as n from public.datasets")).rows[0].n,2);
+    assert.equal((await db.query("select count(*)::int as n from public.submissions")).rows[0].n,3);
+    assert.equal((await db.query("select count(*)::int as n from public.datasets")).rows[0].n,3);
   }));
   await check("duplicate official versions and invalid deadlines are rejected", async () => {
-    await assert.rejects(db.query("insert into public.submissions(team_id,challenge_id,submission_type,version,idempotency_key) values ($1,$2,'structured',1,gen_random_uuid())",[teamA,challenge]), /unique constraint/);
+    await assert.rejects(db.query("insert into public.submissions(team_id,challenge_id,submission_type,version,idempotency_key,finalized_at) values ($1,$2,'structured',1,gen_random_uuid(),now())",[teamA,challenge]), /unique constraint/);
     await assert.rejects(db.query("update public.rounds set starts_at='2026-10-22T12:00:00Z',ends_at='2026-10-22T11:00:00Z' where id=$1",[round]), /check constraint/);
   });
   await check("original dataset paths cannot be replaced", async () => {
