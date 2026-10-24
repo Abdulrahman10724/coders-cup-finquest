@@ -4,14 +4,14 @@ import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Sidebar } from "@/components/navigation/Sidebar";
+import { RoundVisualStory } from "@/components/cinema/RoundVisualStory";
 import {
   Coins,
   ShieldAlert,
-  AlertTriangle,
   CheckCircle2,
   ArrowRight,
   Sparkles,
-  Info
+  Film
 } from "lucide-react";
 
 interface LoanApplicant {
@@ -105,6 +105,9 @@ const APPLICANTS: LoanApplicant[] = [
 const TOTAL_POOL = 400;
 
 export default function Round2Page() {
+  // Visual Story plays first before entering Round 2
+  const [showVisualStory, setShowVisualStory] = useState(true);
+
   const [allocations, setAllocations] = useState<Record<string, number>>({
     hagrid: 75,
     hermione: 60,
@@ -131,6 +134,15 @@ export default function Round2Page() {
     setFlaggedFront((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  if (showVisualStory) {
+    return (
+      <RoundVisualStory
+        round={2}
+        onComplete={() => setShowVisualStory(false)}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-[#090c10] text-[#f0ede6]">
       {/* Shared Navigation Sidebar */}
@@ -152,19 +164,30 @@ export default function Round2Page() {
             </p>
           </div>
 
-          {/* Budget Status Meter */}
-          <div className="flex items-center gap-4 p-3 rounded-lg bg-[#0e131a] border border-[#c9a24a]/25 shrink-0">
-            <Coins size={22} className="text-[#c9a24a]" />
-            <div>
-              <p className="text-[10px] font-mono uppercase text-[#7b8794]">Pool Status</p>
-              <p className="font-cinzel font-bold text-sm text-[#ebcf86]">
-                {totalAllocated} G / {TOTAL_POOL} G
-              </p>
-            </div>
-            <div className={`px-2.5 py-1 rounded text-xs font-mono font-bold ${
-              remaining < 0 ? "bg-[#d64545]/20 text-[#d64545]" : "bg-[#55c57a]/20 text-[#55c57a]"
-            }`}>
-              {remaining < 0 ? `Over by ${Math.abs(remaining)} G` : `${remaining} G left`}
+          <div className="flex items-center gap-4">
+            {/* Replay Visual Story Button */}
+            <button
+              onClick={() => setShowVisualStory(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded border border-[#c9a24a]/30 bg-[#161c24] hover:bg-[#1f2733] text-[#ebcf86] text-xs font-cinzel transition"
+            >
+              <Film size={13} className="text-[#c9a24a]" />
+              <span>Replay Story</span>
+            </button>
+
+            {/* Budget Status Meter */}
+            <div className="flex items-center gap-4 p-3 rounded-lg bg-[#0e131a] border border-[#c9a24a]/25 shrink-0">
+              <Coins size={22} className="text-[#c9a24a]" />
+              <div>
+                <p className="text-[10px] font-mono uppercase text-[#7b8794]">Pool Status</p>
+                <p className="font-cinzel font-bold text-sm text-[#ebcf86]">
+                  {totalAllocated} G / {TOTAL_POOL} G
+                </p>
+              </div>
+              <div className={`px-2.5 py-1 rounded text-xs font-mono font-bold ${
+                remaining < 0 ? "bg-[#d64545]/20 text-[#d64545]" : "bg-[#55c57a]/20 text-[#55c57a]"
+              }`}>
+                {remaining < 0 ? `Over by ${Math.abs(remaining)} G` : `${remaining} G left`}
+              </div>
             </div>
           </div>
         </div>

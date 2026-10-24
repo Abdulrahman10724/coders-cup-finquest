@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Sidebar } from "@/components/navigation/Sidebar";
+import { RoundVisualStory } from "@/components/cinema/RoundVisualStory";
 import {
   Play,
   Maximize2,
@@ -14,7 +15,8 @@ import {
   CheckCircle2,
   ChevronRight,
   Sparkles,
-  ArrowRight
+  ArrowRight,
+  Film
 } from "lucide-react";
 
 const INITIAL_CODE = `import pandas as pd
@@ -39,6 +41,9 @@ print(suspicious[['tx_id', 'source_account', 'amount', 'destination_account']].h
 `;
 
 export default function Round1WorkspacePage() {
+  // Visual Story plays first before entering the workspace
+  const [showVisualStory, setShowVisualStory] = useState(true);
+
   const [activeFile, setActiveFile] = useState("analysis.py");
   const [activeSubitem, setActiveSubitem] = useState("code");
   const [code, setCode] = useState(INITIAL_CODE);
@@ -79,12 +84,22 @@ export default function Round1WorkspacePage() {
     setTimeout(() => setSaved(false), 2000);
   };
 
+  // If visual story is active, render it first
+  if (showVisualStory) {
+    return (
+      <RoundVisualStory
+        round={1}
+        onComplete={() => setShowVisualStory(false)}
+      />
+    );
+  }
+
   return (
     <div className="flex h-screen bg-[#090c10] text-[#f0ede6] overflow-hidden">
       {/* Shared Sidebar */}
       <Sidebar activeSubitem={activeSubitem} onSubitemClick={setActiveSubitem} />
 
-      {/* Main Workspace Area */}
+      {/* Main Workspace Area (Screen 3) */}
       <main className="flex-1 flex flex-col min-w-0 bg-[#0d1117] overflow-hidden">
         {/* Top Header / Breadcrumb Bar */}
         <header className="h-14 px-6 border-b border-[#c9a24a]/20 bg-[#0a0d12] flex items-center justify-between shrink-0">
@@ -95,6 +110,15 @@ export default function Round1WorkspacePage() {
           </div>
 
           <div className="flex items-center gap-3">
+            {/* Replay Visual Story Button */}
+            <button
+              onClick={() => setShowVisualStory(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#c9a24a]/30 bg-[#161c24] hover:bg-[#1f2733] text-[#ebcf86] text-xs font-cinzel transition"
+            >
+              <Film size={12} className="text-[#c9a24a]" />
+              <span>Replay Visual Story</span>
+            </button>
+
             {/* Run Button */}
             <button
               onClick={handleRun}

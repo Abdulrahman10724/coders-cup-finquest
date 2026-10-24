@@ -1,6 +1,10 @@
 // Generative orchestral-style drone score via Web Audio (no external audio files needed).
 export type ScoreMode = "ledger" | "gambit" | "war";
-export type Score = { setScene: (id: number, intensity: number) => void; stop: () => void };
+export type Score = {
+  setScene: (id: number, intensity: number) => void;
+  setVolume: (vol: number) => void;
+  stop: () => void;
+};
 
 const TUNING: Record<ScoreMode, { voices: number[]; bass: number; choir: number[]; filter: number }> = {
   ledger: { voices: [73.42, 110, 146.83, 174.61, 220], bass: 36.7, choir: [293.66, 349.23, 440], filter: 400 },
@@ -10,14 +14,14 @@ const TUNING: Record<ScoreMode, { voices: number[]; bass: number; choir: number[
 
 export function startScore(mode: ScoreMode = "ledger"): Score {
   if (typeof window === "undefined") {
-    return { setScene: () => {}, stop: () => {} };
+    return { setScene: () => {}, setVolume: () => {}, stop: () => {} };
   }
 
   try {
     const T = TUNING[mode];
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) {
-      return { setScene: () => {}, stop: () => {} };
+      return { setScene: () => {}, setVolume: () => {}, stop: () => {} };
     }
 
     const ctx = new AudioCtx();
@@ -40,51 +44,46 @@ export function startScore(mode: ScoreMode = "ledger"): Score {
     filter.frequency.value = T.filter;
     filter.connect(master);
 
-    // strings: detuned saws
-    const voices = T.voices.map((f, i) => {
+    const voices = T.voices.map((freq) => {
       const o = ctx.createOscillator();
-      o.type = "sawtooth";
-      o.frequency.value = f;
-      o.detune.value = (i - 2) * 6;
       const g = ctx.createGain();
-      g.gain.value = i < 2 ? 0.08 : 0.035;
+      o.type = "triangle";
+      o.frequency.value = freq;
+      g.gain.value = 0.04;
       o.connect(g).connect(filter);
       o.start();
-      return { o, g };
+      return { o, g, base: freq };
     });
 
-    // choir: soft sines
-    const choir = T.choir.map((f) => {
-      const o = ctx.createOscillator();
-      o.type = "sine";
-      o.frequency.value = f;
-      const g = ctx.createGain();
-      g.gain.value = 0;
-      o.connect(g).connect(master);
-      o.start();
-      return g;
-    });
-
-    // bass
     const bass = ctx.createOscillator();
+    const bassGain = ctx.createGain();
     bass.type = "sine";
     bass.frequency.value = T.bass;
-    const bassG = ctx.createGain();
-    bassG.gain.value = 0;
-    bass.connect(bassG).connect(master);
+    bassGain.gain.value = 0.16;
+    bass.connect(bassGain).connect(master);
     bass.start();
 
-    const ramp = (p: AudioParam, v: number, s = 2) => {
-      p.cancelScheduledValues(ctx.currentTime);
-      p.setValueAtTime(p.value, ctx.currentTime);
-      p.linearRampToValueAtTime(v, ctx.currentTime + s);
-    };
-
     return {
-      setScene(_id, intensity) {
-        ramp(filter.frequency, Math.min(2400, T.filter + intensity * 1200));
-        choir.forEach((g) => ramp(g.gain, intensity > 0.4 ? (intensity - 0.4) * 0.08 : 0));
-        ramp(bassG.gain, 0.04 + intensity * 0.08);
+      setScene(_id: number, intensity: number) {
+        try {
+          const clamped = Math.max(0, Math.min(1, intensity));
+          filter.frequency.linearRampToValueAtTime(T.filter + clamped * 500, ctx.currentTime + 1.5);
+          voices.forEach((v, i) => {
+            const shift = (Math.sin(ctx.currentTime * 0.15 + i) * 1.5) * clamped;
+            v.o.frequency.setValueAtTime(v.base + shift, ctx.currentTime);
+          });
+        } catch {
+          // Audio modulation safe fail
+        }
+      },
+      setVolume(vol: number) {
+        try {
+          const clamped = Math.max(0, Math.min(1, vol));
+          master.gain.cancelScheduledValues(ctx.currentTime);
+          master.gain.linearRampToValueAtTime(clamped, ctx.currentTime + 0.3);
+        } catch {
+          // Ignore volume transition error
+        }
       },
       stop() {
         try {
@@ -102,6 +101,6 @@ export function startScore(mode: ScoreMode = "ledger"): Score {
     };
   } catch (e) {
     console.warn("Web Audio score unavailable:", e);
-    return { setScene: () => {}, stop: () => {} };
+    return { setScene: () => {}, setVolume: () => {}, stop: () => {} };
   }
 }

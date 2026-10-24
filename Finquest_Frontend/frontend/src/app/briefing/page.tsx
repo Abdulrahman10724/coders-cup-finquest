@@ -1,15 +1,25 @@
+"use client";
+
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Sidebar } from "@/components/navigation/Sidebar";
-import { Clock, ArrowRight, Target, ClipboardList, Database, Download } from "lucide-react";
+import { RoundVisualStory } from "@/components/cinema/RoundVisualStory";
+import { Clock, ArrowRight, Target, ClipboardList, Database, Download, Film, Sparkles } from "lucide-react";
 
 export default function BriefingPage() {
+  const [showStory, setShowStory] = useState(false);
+
+  if (showStory) {
+    return <RoundVisualStory round={1} onComplete={() => setShowStory(false)} />;
+  }
+
   return (
     <div className="flex min-h-screen bg-[#090c10] text-[#f0ede6]">
       {/* Shared Navigation Sidebar */}
       <Sidebar />
 
-      {/* Main Content */}
+      {/* Main Content (Screen 2) */}
       <main className="flex-1 p-8 lg:p-10 flex flex-col justify-between overflow-y-auto max-w-6xl">
         <div className="space-y-8">
           {/* Top Header Card */}
@@ -37,18 +47,24 @@ export default function BriefingPage() {
                 <span className="font-semibold text-[#f0ede6]">01:58:32</span>
               </div>
 
-              {/* Artwork Card */}
-              <div className="relative w-48 h-28 rounded-md overflow-hidden border border-[#c9a24a]/30 shadow-lg group">
+              {/* Artwork Card with Watch Story Prompt */}
+              <div
+                onClick={() => setShowStory(true)}
+                className="relative w-52 h-32 rounded-md overflow-hidden border border-[#c9a24a]/30 shadow-lg group cursor-pointer"
+              >
                 <Image
                   src="/assets/ledger.jpg"
                   alt="The Cursed Ledger and ancient magnifying glass"
                   fill
                   className="object-cover group-hover:scale-105 transition duration-500"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#090c10]/80 to-transparent" />
-                <span className="absolute bottom-2 left-2 text-[10px] font-cinzel tracking-wider text-[#ebcf86]">
-                  Archival Vault 7
-                </span>
+                <div className="absolute inset-0 bg-gradient-to-t from-[#090c10]/90 via-[#090c10]/40 to-transparent" />
+                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between text-[11px] font-cinzel tracking-wider text-[#ebcf86]">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <Film size={12} className="text-[#c9a24a]" /> Watch Visual Story
+                  </span>
+                  <span className="text-[10px] text-[#c9a24a] group-hover:translate-x-0.5 transition">▶</span>
+                </div>
               </div>
             </div>
           </div>
@@ -133,14 +149,24 @@ export default function BriefingPage() {
           </div>
         </div>
 
-        {/* Bottom Bar: Action Button + Pagination */}
-        <div className="mt-10 pt-6 border-t border-[#c9a24a]/15 flex items-center justify-between">
-          <Link
-            href="/round-1"
-            className="inline-flex items-center gap-3 px-8 py-3 rounded bg-[#c9a24a] hover:bg-[#ebcf86] text-[#090c10] font-cinzel font-semibold text-sm tracking-wider transition shadow-lg shadow-[#c9a24a]/20"
-          >
-            Start Round <ArrowRight size={16} />
-          </Link>
+        {/* Bottom Bar: Action Buttons + Pagination */}
+        <div className="mt-10 pt-6 border-t border-[#c9a24a]/15 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <Link
+              href="/round-1"
+              className="inline-flex items-center gap-3 px-8 py-3 rounded bg-[#c9a24a] hover:bg-[#ebcf86] text-[#090c10] font-cinzel font-semibold text-sm tracking-wider transition shadow-lg shadow-[#c9a24a]/20"
+            >
+              Start Round 1 <ArrowRight size={16} />
+            </Link>
+
+            <button
+              onClick={() => setShowStory(true)}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded border border-[#c9a24a]/40 bg-[#161c24] hover:bg-[#1f2733] text-xs font-cinzel text-[#ebcf86] transition"
+            >
+              <Film size={14} className="text-[#c9a24a]" />
+              <span>Watch Visual Story</span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-3 text-xs font-spectral text-[#a99f88]">
             <span>Round 1 of 3</span>

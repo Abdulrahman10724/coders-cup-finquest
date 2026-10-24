@@ -1,21 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { Sidebar } from "@/components/navigation/Sidebar";
+import { RoundVisualStory } from "@/components/cinema/RoundVisualStory";
 import {
   ShieldAlert,
   Flame,
   AlertOctagon,
   Award,
-  CheckCircle2,
   ArrowRight,
-  TrendingDown,
-  Landmark
+  Landmark,
+  Film
 } from "lucide-react";
 
 export default function Round3Page() {
+  // Visual Story plays first before entering Round 3
+  const [showVisualStory, setShowVisualStory] = useState(true);
+
   const [bondsIssued, setBondsIssued] = useState(true);
   const [hogwartsFund, setHogwartsFund] = useState<"full" | "partial" | "none">("full");
   const [freezeMorsmordre, setFreezeMorsmordre] = useState(true);
@@ -55,6 +57,15 @@ export default function Round3Page() {
     strategicDecisions +
     wizardProtection;
 
+  if (showVisualStory) {
+    return (
+      <RoundVisualStory
+        round={3}
+        onComplete={() => setShowVisualStory(false)}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-[#090c10] text-[#f0ede6]">
       {/* Shared Navigation Sidebar */}
@@ -77,16 +88,27 @@ export default function Round3Page() {
             </p>
           </div>
 
-          {/* Gringotts Stability Score Card */}
-          <div className="flex items-center gap-4 p-4 rounded-xl bg-[#0e131a] border border-[#c9a24a]/30 shrink-0 shadow-lg">
-            <Award size={26} className="text-[#c9a24a]" />
-            <div>
-              <p className="text-[10px] font-mono uppercase text-[#7b8794]">Bank Stability Score</p>
-              <p className="font-cinzel font-bold text-2xl text-[#ebcf86]">{stabilityScore} / 100</p>
+          <div className="flex items-center gap-4">
+            {/* Replay Visual Story Button */}
+            <button
+              onClick={() => setShowVisualStory(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded border border-[#c9a24a]/30 bg-[#161c24] hover:bg-[#1f2733] text-[#ebcf86] text-xs font-cinzel transition"
+            >
+              <Film size={13} className="text-[#c9a24a]" />
+              <span>Replay Story</span>
+            </button>
+
+            {/* Gringotts Stability Score Card */}
+            <div className="flex items-center gap-4 p-3.5 rounded-xl bg-[#0e131a] border border-[#c9a24a]/30 shrink-0 shadow-lg">
+              <Award size={26} className="text-[#c9a24a]" />
+              <div>
+                <p className="text-[10px] font-mono uppercase text-[#7b8794]">Stability Score</p>
+                <p className="font-cinzel font-bold text-xl text-[#ebcf86]">{stabilityScore} / 100</p>
+              </div>
+              <span className="px-2.5 py-1 rounded text-xs font-mono font-bold bg-[#55c57a]/20 text-[#55c57a]">
+                STABLE
+              </span>
             </div>
-            <span className="px-2.5 py-1 rounded text-xs font-mono font-bold bg-[#55c57a]/20 text-[#55c57a]">
-              STABLE
-            </span>
           </div>
         </div>
 
