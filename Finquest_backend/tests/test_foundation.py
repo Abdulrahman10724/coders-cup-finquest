@@ -2,9 +2,13 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import ValidationError
+from supabase_auth.errors import AuthApiError, AuthRetryableError
 
 from app.core.config import Settings
+from app.core import security
 from app.main import create_app
 
 
@@ -35,6 +39,27 @@ def test_competition_routes_require_verified_bearer_token():
     assert response.status_code == 401
     assert response.json()["error"]["message"] == "A valid participant session is required."
     assert client.post("/api/v1/me/intro-complete").status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("auth_error", "expected_status"),
+    [(AuthApiError("invalid JWT", 401, None), 401), (AuthRetryableError("upstream unavailable", 503), 503)],
+)
+def test_authentication_distinguishes_invalid_sessions_from_upstream_failures(monkeypatch, auth_error, expected_status):
+    class BrokenAuth:
+        def get_user(self, _token):
+            raise auth_error
+
+    class BrokenClient:
+        auth = BrokenAuth()
+
+    monkeypatch.setattr(security, "_auth_client", lambda _url, _key: BrokenClient())
+    with pytest.raises(HTTPException) as caught:
+        security.get_current_user(
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials="test-token"),
+            settings(supabase_url="https://example.supabase.co", supabase_anon_key="public-key"),
+        )
+    assert caught.value.status_code == expected_status
 
 
 def test_cors_rejects_unknown_origins():

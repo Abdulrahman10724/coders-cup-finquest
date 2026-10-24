@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, competitionApi } from "@/lib/api/client";
+import { createClient } from "@/lib/supabase/client";
 import type { MeResponse, RoundSummary, StoryEvent } from "@/types/api";
 
 interface CompetitionContextValue {
@@ -19,6 +20,10 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
   const refreshMessages = useCallback(async () => setMessages(await competitionApi.story()), []);
   const refreshRounds = useCallback(async () => setRounds(await competitionApi.rounds()), []);
+  const signOut = useCallback(async () => {
+    try { await createClient().auth.signOut({ scope: "local" }); }
+    finally { router.replace("/login"); router.refresh(); }
+  }, [router]);
 
   useEffect(() => {
     let current = true;
@@ -26,11 +31,11 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
       .then(([identity, roundData, eventData]) => { if (current) { setMe(identity); setRounds(roundData); setMessages(eventData); } })
       .catch((reason: unknown) => {
         if (!current) return;
-        if (reason instanceof ApiError && reason.status === 401) { router.replace("/login"); return; }
+        if (reason instanceof ApiError && reason.status === 401) { void signOut(); return; }
         setError(reason instanceof Error ? reason.message : "Competition data could not be loaded.");
       });
     return () => { current = false; };
-  }, [router]);
+  }, [signOut]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -42,7 +47,7 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => me ? ({ me, rounds, messages, activeRound: rounds.find(round => round.state === "active"), refreshMessages, refreshRounds }) : null,
     [me, rounds, messages, refreshMessages, refreshRounds]);
-  if (error) return <main className="state-screen"><div className="state-panel"><h1>Vault connection interrupted</h1><p>{error}</p><button className="button button-outline" onClick={() => location.reload()}>Try again</button></div></main>;
+  if (error) return <main className="state-screen"><div className="state-panel"><h1>Vault connection interrupted</h1><p>{error}</p><div className="state-actions"><button className="button button-outline" onClick={() => location.reload()}>Try again</button><button className="button button-ghost" onClick={() => void signOut()}>Sign out</button></div></div></main>;
   if (!value) return <main className="state-screen" aria-busy="true"><div className="vault-loader" aria-hidden="true" /><p>Opening your investigation vault…</p></main>;
   return <CompetitionContext.Provider value={value}>{children}</CompetitionContext.Provider>;
 }
