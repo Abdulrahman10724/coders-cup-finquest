@@ -111,7 +111,7 @@ The competition workspace is desktop-first and intended for 1366, 1440, and 1920
 ## Known limits
 
 - Round 2/3 simulations, execution output, evaluation, judge review, and leaderboard data do not yet have working backend services.
-- The fourth migration, which persists introduction completion, must be applied to the configured Supabase project before the story flow works live.
+- The fourth migration, which persists introduction completion, is applied on the configured Supabase project.
 - Some cinematic artwork retains local effect colors. Product surfaces and controls use centralized semantic tokens.
 - Browser visual QA at the requested desktop widths could not run because the in-app browser kernel failed to initialize. Build, lint, type, unit, and embedded database checks cover code integrity but do not replace screenshot review.
 

@@ -5,10 +5,10 @@
 
 ## Verification boundary
 
-- **Verified locally:** 23 pytest tests cover health/error contracts, CORS and configuration safeguards, migration checks, upload validation, authentication rejection, and round-state derivation.
+- **Verified locally:** 25 pytest tests cover health/error contracts, Auth outage classification, CORS and configuration safeguards, migration checks, upload validation, authentication rejection, and round-state derivation.
 - **Verified in embedded PostgreSQL:** 10 migration, schema, RLS, isolation, immutability, and repeatability checks pass with all four tracked migrations.
-- **Hosted Supabase:** an earlier read-only check proved migrations 1–3 were applied and schema assertions passed. The final recheck could not connect, so migration 4 remains pending and no new hosted success is claimed.
-- **Not live end-to-end verified:** browser login, authenticated endpoint matrix, Storage upload/download, seeded content, and draft/finalize behavior against hosted Supabase.
+- **Hosted Supabase:** all four migrations are applied and the schema/security assertions passed. Authenticated browser requests to `/me`, `/rounds`, and `/story-events` returned 200 after deployment.
+- **Not live end-to-end verified:** story completion POST, Storage upload/download, seeded content, and draft/finalize behavior against hosted Supabase.
 
 ## 1. Fully implemented and verified foundations
 
@@ -74,7 +74,7 @@ Timing/release gates and generic challenge metadata exist. Completion is based o
 
 ### First-entry introduction
 
-The API and migration now persist one marker on `profiles`. The endpoint is idempotent and the frontend uses it after skip or completion. This remains unverified against hosted Supabase until migration 4 is applied.
+The API and migration persist one marker on `profiles`. The endpoint is idempotent and the frontend uses it after skip or completion. The migration is deployed; authenticated profile, round, and story reads now succeed against hosted Supabase.
 
 ## 4. Mock or placeholder functionality
 
@@ -111,7 +111,7 @@ Gaps:
 - Runner, evaluation, score, leaderboard, judge, organizer, clues, simulation, and decision UI have no corresponding working APIs.
 - Round 2/3 deliberately show a boundary instead of accepting fake decisions.
 - Dashboard cannot show simulated financial aggregates because no authoritative service exists.
-- The new intro flow cannot operate on the hosted project before migration 4 deployment.
+- The intro completion mutation still needs a manual browser journey check after its hosted migration deployment.
 
 ## 7. Database and Supabase status
 
@@ -122,7 +122,7 @@ Tracked migrations:
 3. `20261022000300_phase3_competition.sql`: profiles, richer competition fields, drafts/files, story receipts, finalized timestamp, and MIME restrictions.
 4. `20261024000100_participant_intro.sql`: nullable `profiles.intro_completed_at` marker.
 
-Migrations 1–3 were previously confirmed on the configured hosted project. Migration 4 passes the embedded database/security harness but is pending hosted deployment. There is still no current proof that development seeds or the tracked CSV object exist remotely.
+All four migrations are recorded on the configured hosted project, and the post-apply schema/security assertions passed. There is still no current proof that development seeds or the tracked CSV object exist remotely.
 
 ## 8. Security and architecture findings
 
@@ -132,7 +132,7 @@ Remaining risks include the privileged database role, no rate limiting, Auth net
 
 ## 9. Recommended priorities
 
-1. Apply migration 4, then test login → story → dashboard and returning-participant behavior against hosted Supabase.
+1. Test story completion → dashboard and returning-participant behavior against hosted Supabase.
 2. Add hosted tests for active/suspended membership, release gates, cross-team denial, dataset access, draft conflicts, uploads, finalization, and receipts.
 3. Introduce a least-privilege application database role.
 4. Implement execution and evaluation contracts before enabling Round 1 runner UI.

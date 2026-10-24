@@ -18,7 +18,7 @@
 | Landing | `/` | `src/app/page.tsx` | Unified public design | Public navigation and login CTA | Informational only |
 | Briefing | `/briefing` | `src/app/briefing/page.tsx` | Unified public design | Competition overview; entry through login | Public copy is static by design |
 | Login | `/login` | `src/app/login/page.tsx`, `src/features/auth/login-form.tsx` | Unified credential design | Real Supabase password auth; successful and already-authenticated visits enter `/story`, which resolves the durable marker | No recovery route |
-| First-entry story | `/story` | `src/app/(participant)/story/page.tsx`, `story-player.tsx` | Unified cinematic | Protected; reads `/me`; skip/finish POSTs `/me/intro-complete`; returning participants redirect | Requires pending profile migration on hosted Supabase |
+| First-entry story | `/story` | `src/app/(participant)/story/page.tsx`, `story-player.tsx` | Unified cinematic | Protected; reads `/me`; skip/finish POSTs `/me/intro-complete`; returning participants redirect | Intro migration is deployed; completion POST still needs a manual browser journey check |
 | Dashboard | `/dashboard` | `src/app/(participant)/dashboard/page.tsx` | Unified authenticated design | `/me`, `/rounds`, `/story-events` | No aggregate finance/simulation API |
 | Round register | `/rounds` | `src/app/(participant)/rounds/page.tsx` | Unified authenticated design | Real list, timing, status, and submission counts from `/rounds` | Completion remains challenge-submission based |
 | Round detail | `/rounds/[id]` | `src/app/(participant)/rounds/[id]/page.tsx` | Unified authenticated design | Real release gate and challenges from `/rounds/{id}` | Generic view |
@@ -72,7 +72,7 @@ No active route intentionally mixes two design systems. Round 2 and Round 3 are 
 
 ## E. UI/UX improvements remaining
 
-1. Apply and verify the introduction migration on hosted Supabase, then run the full login → story → dashboard flow.
+1. Run the full login → story completion → dashboard → returning-login browser journey against hosted Supabase.
 2. Build execution/evaluation services before enabling runner output.
 3. Build deterministic Round 2/3 services before adding interactive financial decisions.
 4. Add organizer, judge, leaderboard, clue, and feedback screens only with authoritative APIs.
@@ -95,9 +95,9 @@ No active route intentionally mixes two design systems. Round 2 and Round 3 are 
 
 ## Verification
 
-- Backend tests: 23 passed.
+- Backend tests: 25 passed.
 - Embedded PostgreSQL migration/security checks: 10 passed with all four migrations.
-- Frontend unit tests: 7 passed.
+- Frontend unit tests: 9 passed.
 - Frontend typecheck: passed.
 - Frontend production build: passed.
 - Visual browser review: unavailable because the in-app browser kernel failed to initialize; no screenshot claim is made.
