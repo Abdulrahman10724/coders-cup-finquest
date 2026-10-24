@@ -1,281 +1,756 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
-import { Play, Pause, Volume2, VolumeX, SkipForward, ArrowRight, Sparkles } from "lucide-react";
+import { Play, Pause, Volume2, VolumeX, SkipForward, ArrowRight, ArrowLeft } from "lucide-react";
 import { startScore, type Score, type ScoreMode } from "@/lib/score";
 
-export interface StoryScene {
+export type Cue = {
+  at: number;
+  kind: "title" | "line" | "whisper";
+  text: string;
+  who?: string;
+  dur?: number;
+};
+
+export type Scene = {
   id: number;
-  image: string;
-  isTitleScene?: boolean;
-  eyebrow?: string;
-  title?: string;
-  speaker?: string;
-  avatarText?: string;
-  dialogue?: string;
-  narration?: string;
-  durationSeconds: number;
-  overlayFx?: "ledger" | "trail" | "vault-red" | "decree" | "crisis-alert";
+  dur: number;
+  img?: string;
+  motion: "in" | "pan" | "push";
+  tint: string;
+  intensity: number;
+  cues: Cue[];
+  fx?: (local: number) => ReactNode;
+};
+
+/* =========================================================================
+   CINEMATIC FX COMPONENTS (Authentic port from finquest-coderscup)
+   ========================================================================= */
+
+export function Dust() {
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
+      {Array.from({ length: 36 }).map((_, i) => (
+        <span
+          key={i}
+          className="absolute block rounded-full bg-[#c9a24a]"
+          style={{
+            left: `${(i * 37) % 100}%`,
+            bottom: `-${(i * 13) % 20}%`,
+            width: 2 + (i % 3),
+            height: 2 + (i % 3),
+            animation: `rise ${14 + (i % 7) * 2}s linear ${-(i * 1.3)}s infinite`,
+            filter: "blur(0.5px)",
+            opacity: 0.6,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function StampText({
+  local,
+  text,
+  at = 2,
+  className = "",
+}: {
+  local: number;
+  text: string;
+  at?: number;
+  className?: string;
+}) {
+  if (local <= at || local >= at + 2.8) return null;
+  return (
+    <div
+      className={`z-20 font-cinzel font-bold text-[#d64545] tracking-[0.25em] drop-shadow-[0_0_16px_rgba(214,69,69,0.8)] anim-stamp text-xs sm:text-sm md:text-lg border border-[#d64545]/60 bg-[#090c10]/90 px-4 py-2 rounded shadow-2xl ${className}`}
+    >
+      {text}
+    </div>
+  );
+}
+
+export function RowsFx({
+  local,
+  rows,
+  left = "33%",
+  top = "52%",
+  rotate = -5,
+}: {
+  local: number;
+  rows: string[];
+  left?: string;
+  top?: string;
+  rotate?: number;
+}) {
+  return (
+    <div
+      className="absolute z-20 w-[min(380px,36vw)] space-y-2 font-mono text-xs md:text-sm text-[#ebcf86] p-4 rounded bg-[#090c10]/92 border border-[#c9a24a]/30 shadow-2xl backdrop-blur-sm"
+      style={{ left, top, transform: `rotate(${rotate}deg)` }}
+    >
+      <div className="text-[10px] uppercase font-cinzel text-[#a99f88] tracking-widest border-b border-[#c9a24a]/20 pb-1 mb-1">
+        Archive Ledger Records
+      </div>
+      {rows.map((r, i) =>
+        local > 3 + i * 1.1 ? (
+          <div
+            key={i}
+            className={`transition-all duration-700 anim-fade-up ${
+              i >= rows.length - 2 ? "text-[#d64545] font-bold anim-scramble" : "text-[#ebcf86]"
+            }`}
+          >
+            {r}
+          </div>
+        ) : null
+      )}
+    </div>
+  );
+}
+
+export function TrailFx({
+  local,
+  text,
+  className = "",
+}: {
+  local: number;
+  text: string;
+  className?: string;
+}) {
+  if (local <= 6) return null;
+  return (
+    <div
+      className={`absolute left-1/2 -translate-x-1/2 top-[30%] z-20 font-mono text-xs sm:text-sm md:text-base italic text-[#ebcf86] px-5 py-2.5 rounded-full bg-[#090c10]/92 border border-[#c9a24a]/40 shadow-2xl backdrop-blur-sm anim-fade-up ${className}`}
+    >
+      <span className="text-[#a99f88] mr-2 font-cinzel text-xs uppercase tracking-wider">
+        Audit Trail:
+      </span>
+      <span className="text-[#ebcf86] font-bold tracking-wider">{text}</span>
+    </div>
+  );
+}
+
+export function RedGlow({ className = "" }: { className?: string }) {
+  return (
+    <div
+      className={`pointer-events-none absolute right-[8%] top-[35%] h-[35vh] w-[20vw] rounded-full anim-red z-10 ${className}`}
+      style={{
+        background: "radial-gradient(circle, rgba(214, 69, 69, 0.45) 0%, transparent 70%)",
+        filter: "blur(24px)",
+      }}
+    />
+  );
+}
+
+export function GreenGlow() {
+  return (
+    <div
+      className="pointer-events-none absolute left-1/2 top-1/2 h-[45vh] w-[28vw] -translate-x-1/2 -translate-y-1/2 rounded-full anim-red z-10"
+      style={{
+        background: "radial-gradient(circle, rgba(46, 160, 67, 0.35) 0%, transparent 70%)",
+        filter: "blur(28px)",
+      }}
+    />
+  );
+}
+
+export function MissionParchment({
+  local,
+  lines,
+  stamp = "G",
+}: {
+  local: number;
+  lines: { at: number; text: string; kind: "small" | "round" | "big" | "body" }[];
+  stamp?: string;
+}) {
+  return (
+    <div className="absolute inset-0 z-20 flex items-center justify-center p-6 bg-[#090c10]/80 backdrop-blur-md">
+      {/* Background forensic noise */}
+      <div className="absolute inset-0 opacity-15 overflow-hidden font-mono text-xs text-[#ebcf86] select-none pointer-events-none leading-relaxed p-6">
+        {Array.from({ length: 32 }).map((_, i) => (
+          <div key={i}>
+            {`TX-${(i * 7919) % 99999} · Vault ${(i * 131) % 999} · ${(i * 373) % 9999} G · ██████ SYNC CONFIRMED`}
+          </div>
+        ))}
+      </div>
+
+      {/* Ancient Decree Parchment Card */}
+      <div
+        className="relative w-[min(680px,90vw)] rounded bg-[#eadfc4] text-[#1c1813] px-8 py-12 md:px-14 md:py-16 text-center shadow-[0_20px_60px_rgba(0,0,0,0.85)] border-2 border-[#9c7c34] anim-unroll"
+        style={{
+          backgroundImage:
+            "radial-gradient(ellipse at center, rgba(255,255,255,0.4) 0%, rgba(200,180,140,0.6) 100%)",
+        }}
+      >
+        {/* Wax Seal Stamp */}
+        <div className="absolute -right-4 -top-4 md:-right-6 md:-top-6 flex h-20 w-20 md:h-24 md:w-24 items-center justify-center rounded-full bg-[#8c2225] font-cinzel text-3xl font-extrabold text-[#eadfc4] shadow-xl border-2 border-[#d64545] anim-stamp">
+          {stamp}
+        </div>
+
+        {lines.map((l, i) =>
+          local > l.at ? (
+            <p
+              key={i}
+              className={`anim-fade-up font-cinzel uppercase transition-opacity duration-700 ${
+                l.kind === "big"
+                  ? "text-2xl md:text-4xl font-bold tracking-[0.18em] text-[#1c1813] mt-2"
+                  : l.kind === "body"
+                  ? "mt-6 font-spectral text-lg md:text-2xl normal-case italic text-[#2c241a]"
+                  : l.kind === "round"
+                  ? "mt-4 text-xs md:text-sm tracking-[0.4em] font-semibold text-[#8c2225]"
+                  : "text-xs md:text-sm tracking-[0.35em] text-[#6b5c47]"
+              }`}
+            >
+              {l.text}
+            </p>
+          ) : null
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function FinaleText({
+  local,
+  text,
+  sub,
+  at = 5,
+  subAt = 6.5,
+}: {
+  local: number;
+  text: string;
+  sub: string;
+  at?: number;
+  subAt?: number;
+}) {
+  if (local < at) return null;
+  return (
+    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 text-center px-6 bg-gradient-to-t from-[#090c10]/90 via-[#090c10]/50 to-transparent">
+      <h2 className="anim-fade-up font-cinzel text-3xl md:text-5xl uppercase tracking-[0.25em] text-[#ebcf86] gold-glow font-bold">
+        {text}
+      </h2>
+      {local > subAt && (
+        <p className="anim-fade-up font-spectral text-xl md:text-2xl italic text-[#f0ede6]/90">
+          {sub}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /* =========================================================================
-   ROUND 1: THE CURSED LEDGER (8 FULL SCENES)
+   CANONICAL SCENE DEFINITIONS (NON-REPEATING, DEDICATED PER ROUND)
    ========================================================================= */
-const ROUND_1_SCENES: StoryScene[] = [
+
+/**
+ * ROUND 1: THE CURSED LEDGER
+ * Dedicated Assets: bank.jpg, ledger.jpg, vaults.jpg, records.jpg
+ */
+const ROUND_1_SCENES: Scene[] = [
   {
     id: 1,
-    image: "/assets/bank.jpg",
-    isTitleScene: true,
-    eyebrow: "Diagon Alley · London · Midnight",
-    title: "GRINGOTTS WIZARDING BANK",
-    narration: "For centuries, the deep vaults have guarded the wealth of the wizarding world. But beneath the polished marble, the numbers no longer add up.",
-    durationSeconds: 8
+    dur: 10,
+    img: "/assets/bank.jpg",
+    motion: "in",
+    tint: "rgba(10, 16, 26, 0.35)",
+    intensity: 0.2,
+    cues: [
+      { at: 2, kind: "title", text: "Gringotts Wizarding Bank", dur: 2.6 },
+      { at: 5, kind: "title", text: "The Gringotts Chronicles", dur: 2.2 },
+      { at: 7.6, kind: "title", text: "Round I — The Cursed Ledger", dur: 2.4 },
+    ],
   },
   {
     id: 2,
-    image: "/assets/ledger.jpg",
-    eyebrow: "Archival Department · Vault 7",
-    speaker: "Griphook",
-    avatarText: "GH",
-    dialogue: "Seven vaults. Seven ledgers. Not one of them agrees.",
-    narration: "Deposits recorded twice, phantom withdrawals from vaults that do not exist, and balances no honest arithmetic could produce.",
-    overlayFx: "ledger",
-    durationSeconds: 9
+    dur: 12,
+    img: "/assets/ledger.jpg",
+    motion: "push",
+    tint: "rgba(12, 22, 18, 0.25)",
+    intensity: 0.35,
+    fx: (l) => (
+      <>
+        <StampText local={l} at={2} text="VAULT 713" className="absolute left-[33%] top-[52%]" />
+        <RowsFx
+          local={l}
+          rows={[
+            "Vault 312 · 4,120 G",
+            "Vault 687 · 1,950 G",
+            "Vault 687 · 1,950 G",
+            "Vault ███ · —— G",
+            "Vault 711 · −∞ G",
+          ]}
+        />
+      </>
+    ),
+    cues: [],
   },
   {
     id: 3,
-    image: "/assets/vaults.jpg",
-    eyebrow: "Subterranean Railway · Level 9",
-    speaker: "Hermione Granger",
-    avatarText: "HG",
-    dialogue: "The problem isn't that the records are complicated. The problem is that we don't know which records we can trust.",
-    narration: "Far beneath London, a cart returns from the high-security caverns lighter than it went down. An unauthorized siphon has opened.",
-    overlayFx: "vault-red",
-    durationSeconds: 8
+    dur: 10,
+    img: "/assets/vaults.jpg",
+    motion: "pan",
+    tint: "rgba(8, 14, 24, 0.40)",
+    intensity: 0.5,
+    fx: () => <RedGlow />,
+    cues: [],
   },
   {
     id: 4,
-    image: "/assets/records.jpg",
-    eyebrow: "Forensic Analysis",
-    speaker: "Hermione Granger",
-    avatarText: "HG",
-    dialogue: "That's not possible… someone has bewitched the books to lie.",
-    narration: "Twelve fraudulent transfers, executed across three full moons, all converge on a single unindexed entity: Morsmordre Holdings.",
-    overlayFx: "trail",
-    durationSeconds: 9
+    dur: 12,
+    img: "/assets/records.jpg",
+    motion: "push",
+    tint: "rgba(14, 12, 8, 0.20)",
+    intensity: 0.65,
+    fx: (l) => (
+      <TrailFx local={l} text="Vault 7·· → ████ → ·· 3,1██ G → ███████" />
+    ),
+    cues: [
+      { at: 6.5, kind: "whisper", who: "Hermione", text: "That's not possible…", dur: 3 },
+    ],
   },
   {
     id: 5,
-    image: "/assets/r2-hall.jpg",
-    eyebrow: "The Investigation Chamber",
-    speaker: "Harry Potter",
-    avatarText: "HP",
-    dialogue: "Do you know who's behind Morsmordre Holdings?",
-    narration: "Griphook replies: 'No. But if the records cannot be trusted, neither can the trail they reveal. You must follow the gold.'",
-    durationSeconds: 8
+    dur: 14,
+    img: "/assets/ledger.jpg",
+    motion: "in",
+    tint: "rgba(10, 10, 8, 0.45)",
+    intensity: 0.55,
+    cues: [
+      { at: 1, kind: "line", who: "Griphook", text: "Seven vaults have reported discrepancies.", dur: 3 },
+      {
+        at: 4.5,
+        kind: "line",
+        who: "Griphook",
+        text: "And someone has been moving gold through records that do not add up.",
+        dur: 3.4,
+      },
+      { at: 8.2, kind: "line", who: "Harry", text: "Do you know who's behind it?", dur: 2 },
+      { at: 10.4, kind: "line", who: "Griphook", text: "No. …But I know this—", dur: 1.6 },
+      {
+        at: 12,
+        kind: "line",
+        who: "Griphook",
+        text: "If these records cannot be trusted, neither can the trail they reveal.",
+        dur: 2,
+      },
+    ],
   },
   {
     id: 6,
-    image: "/assets/r2-shadow.jpg",
-    eyebrow: "Senior Advisory",
-    speaker: "Albus Dumbledore",
-    avatarText: "AD",
-    dialogue: "You have discovered something far more dangerous than clerical error. Someone is using Gringotts to build a shadow war chest.",
-    narration: "Find the truth hidden among the numbers before the Ninth Bell strikes.",
-    durationSeconds: 8
+    dur: 10,
+    img: "/assets/bank.jpg",
+    motion: "push",
+    tint: "rgba(6, 10, 20, 0.55)",
+    intensity: 0.8,
+    cues: [
+      { at: 2, kind: "line", who: "Dumbledore", text: "Then we must begin with the records.", dur: 3 },
+      { at: 6, kind: "line", who: "Dumbledore", text: "Find the truth hidden among the numbers.", dur: 4 },
+    ],
   },
   {
     id: 7,
-    image: "/assets/r2-parchment.jpg",
-    eyebrow: "By Order of the Goblins",
-    speaker: "Bill Weasley",
-    avatarText: "BW",
-    dialogue: "The books are sealed with ancient curse-wards. Strip away the duplicate noise and isolate the siphon.",
-    narration: "Your objective: Clean the corrupted transaction ledger, flag impossible balances, and deliver forensic proof.",
-    overlayFx: "decree",
-    durationSeconds: 8
+    dur: 9,
+    motion: "in",
+    tint: "transparent",
+    intensity: 0.7,
+    fx: (l) => (
+      <MissionParchment
+        local={l}
+        lines={[
+          { at: 1.4, text: "Gringotts Needs Investigators.", kind: "small" },
+          { at: 3.2, text: "Round I", kind: "round" },
+          { at: 4.4, text: "The Cursed Ledger", kind: "big" },
+          { at: 6, text: "The trail begins with the numbers.", kind: "body" },
+        ]}
+      />
+    ),
+    cues: [],
   },
   {
     id: 8,
-    image: "/assets/bank.jpg",
-    isTitleScene: true,
-    eyebrow: "Investigation Begins",
-    title: "ROUND I: THE CURSED LEDGER",
-    narration: "Enter the code workspace. Inspect the ledger datasets, write your Python analysis scripts, and uncover Voldemort's financial front.",
-    durationSeconds: 8
-  }
+    dur: 9,
+    img: "/assets/vaults.jpg",
+    motion: "push",
+    tint: "rgba(4, 6, 12, 0.50)",
+    intensity: 0.9,
+    fx: (l) => (
+      <FinaleText local={l} at={6} subAt={7.2} text="Round I Begins." sub="Your first mission awaits." />
+    ),
+    cues: [],
+  },
+];
+
+/**
+ * ROUND 2: THE GOBLIN'S GAMBIT
+ * Dedicated Assets: r2-hall.jpg, r2-parchment.jpg, r2-goblin.jpg, r2-shadow.jpg
+ */
+const ROUND_2_SCENES: Scene[] = [
+  {
+    id: 1,
+    dur: 10,
+    img: "/assets/r2-hall.jpg",
+    motion: "in",
+    tint: "rgba(10, 16, 26, 0.35)",
+    intensity: 0.2,
+    cues: [
+      { at: 2, kind: "title", text: "The Gringotts Chronicles", dur: 2.2 },
+      { at: 5, kind: "title", text: "Round II — The Goblin's Gambit", dur: 2.8 },
+    ],
+  },
+  {
+    id: 2,
+    dur: 12,
+    img: "/assets/r2-parchment.jpg",
+    motion: "push",
+    tint: "rgba(18, 14, 8, 0.25)",
+    intensity: 0.35,
+    fx: (l) => (
+      <>
+        <StampText
+          local={l}
+          at={2}
+          text="650 G REQUESTED · 400 G IN THE VAULTS"
+          className="absolute left-[6%] top-[50%]"
+        />
+        <RowsFx
+          local={l}
+          rotate={-4}
+          left="6%"
+          top="58%"
+          rows={[
+            "Hagrid — Creature Sanctuary · 120 G",
+            "Hermione — The Library Fund · 80 G",
+            "Weasleys' Joke Shop · 90 G",
+            "Draco — Family Expansion · 160 G",
+            "The Dark Arts Preservation Society · 150 G",
+          ]}
+        />
+      </>
+    ),
+    cues: [
+      {
+        at: 4.5,
+        kind: "line",
+        who: "Griphook",
+        text: "Every business in the wizarding world needs gold. There is not enough for everyone.",
+        dur: 3.4,
+      },
+    ],
+  },
+  {
+    id: 3,
+    dur: 11,
+    img: "/assets/r2-goblin.jpg",
+    motion: "pan",
+    tint: "rgba(8, 14, 24, 0.40)",
+    intensity: 0.5,
+    cues: [
+      {
+        at: 1.5,
+        kind: "line",
+        who: "Griphook",
+        text: "Gringotts can lend four hundred Galleons. Six hundred and fifty have been requested.",
+        dur: 3.6,
+      },
+      {
+        at: 6,
+        kind: "line",
+        who: "Griphook",
+        text: "There is no interest on Gringotts loans. Only trust.",
+        dur: 2.8,
+      },
+    ],
+  },
+  {
+    id: 4,
+    dur: 12,
+    img: "/assets/r2-shadow.jpg",
+    motion: "push",
+    tint: "rgba(8, 14, 10, 0.45)",
+    intensity: 0.6,
+    fx: (l) => (
+      <TrailFx local={l} text="······ ██████ ··· Morsmordre ██" />
+    ),
+    cues: [
+      {
+        at: 4,
+        kind: "whisper",
+        who: "Snape",
+        text: "Not every borrower who appears trustworthy serves the interests of the wizarding world.",
+        dur: 4,
+      },
+      {
+        at: 9,
+        kind: "line",
+        who: "Snape",
+        text: "Look closer. The clues are hidden inside the applications.",
+        dur: 2.8,
+      },
+    ],
+  },
+  {
+    id: 5,
+    dur: 12,
+    img: "/assets/r2-parchment.jpg",
+    motion: "in",
+    tint: "rgba(10, 10, 8, 0.45)",
+    intensity: 0.65,
+    fx: (l) => (
+      <>
+        <StampText
+          local={l}
+          at={2}
+          text="150 G · NO COLLATERAL · NO HISTORY"
+          className="absolute left-1/2 top-[46%] -translate-x-1/2"
+        />
+        <RedGlow />
+      </>
+    ),
+    cues: [
+      {
+        at: 1,
+        kind: "line",
+        who: "Griphook",
+        text: "The Dark Arts Preservation Society requests one hundred and fifty Galleons.",
+        dur: 3.6,
+      },
+      { at: 7.5, kind: "line", who: "Harry", text: "Who are they really borrowing for?", dur: 2.4 },
+    ],
+  },
+  {
+    id: 6,
+    dur: 11,
+    img: "/assets/r2-hall.jpg",
+    motion: "push",
+    tint: "rgba(6, 10, 20, 0.55)",
+    intensity: 0.7,
+    cues: [
+      {
+        at: 3,
+        kind: "line",
+        who: "Hermione",
+        text: "The patterns from the cursed ledger are repeating. The same names. The same flows.",
+        dur: 3.6,
+      },
+    ],
+  },
+  {
+    id: 7,
+    dur: 10,
+    img: "/assets/r2-shadow.jpg",
+    motion: "in",
+    tint: "rgba(6, 12, 10, 0.50)",
+    intensity: 0.8,
+    fx: () => <GreenGlow />,
+    cues: [
+      {
+        at: 1.5,
+        kind: "line",
+        who: "Snape",
+        text: "The Dark Lord isn't trying to steal gold from Gringotts.",
+        dur: 3.4,
+      },
+      {
+        at: 5.5,
+        kind: "line",
+        who: "Snape",
+        text: "He is trying to control where the gold goes.",
+        dur: 3.6,
+      },
+    ],
+  },
+  {
+    id: 8,
+    dur: 10,
+    img: "/assets/r2-hall.jpg",
+    motion: "push",
+    tint: "rgba(4, 6, 12, 0.50)",
+    intensity: 0.9,
+    fx: (l) => (
+      <FinaleText
+        local={l}
+        at={5}
+        subAt={6.5}
+        text="Round II Begins."
+        sub="Four hundred Galleons. Choose your borrowers."
+      />
+    ),
+    cues: [],
+  },
+];
+
+/**
+ * ROUND 3: THE BATTLE FOR THE VAULT
+ * Dedicated Assets: r3-vault.jpg, r3-run.jpg, bank.jpg, r3-finale.jpg
+ */
+const ROUND_3_SCENES: Scene[] = [
+  {
+    id: 1,
+    dur: 10,
+    img: "/assets/r3-vault.jpg",
+    motion: "in",
+    tint: "rgba(16, 10, 8, 0.40)",
+    intensity: 0.3,
+    cues: [
+      { at: 2, kind: "title", text: "The Gringotts Chronicles", dur: 2.2 },
+      { at: 5, kind: "title", text: "Round III — The Battle for the Vault", dur: 2.8 },
+    ],
+  },
+  {
+    id: 2,
+    dur: 12,
+    img: "/assets/r3-run.jpg",
+    motion: "pan",
+    tint: "rgba(18, 8, 6, 0.30)",
+    intensity: 0.6,
+    fx: () => <RedGlow />,
+    cues: [
+      { at: 2, kind: "whisper", who: "The Crowd", text: "Gringotts is no longer safe!", dur: 2.6 },
+      {
+        at: 6,
+        kind: "line",
+        who: "Griphook",
+        text: "Thousands are demanding their gold. The vaults are emptying by the hour.",
+        dur: 3.4,
+      },
+    ],
+  },
+  {
+    id: 3,
+    dur: 11,
+    img: "/assets/r3-vault.jpg",
+    motion: "push",
+    tint: "rgba(14, 8, 6, 0.45)",
+    intensity: 0.7,
+    fx: (l) => (
+      <>
+        <StampText
+          local={l}
+          at={2}
+          text="CRISIS 1 — LOAN DEFAULTS"
+          className="absolute left-[38%] top-[46%]"
+        />
+        <TrailFx local={l} text="Borrower 7██ · DEFAULT · −150 G" />
+      </>
+    ),
+    cues: [
+      {
+        at: 4,
+        kind: "line",
+        who: "Griphook",
+        text: "The borrowers who vanished have taken our gold with them.",
+        dur: 3,
+      },
+    ],
+  },
+  {
+    id: 4,
+    dur: 12,
+    img: "/assets/bank.jpg",
+    motion: "in",
+    tint: "rgba(10, 16, 26, 0.35)",
+    intensity: 0.65,
+    fx: (l) => (
+      <StampText
+        local={l}
+        at={2}
+        text="CRISIS 3 — HOGWARTS NEEDS FUNDING"
+        className="absolute left-1/2 top-[42%] -translate-x-1/2"
+      />
+    ),
+    cues: [
+      {
+        at: 2,
+        kind: "line",
+        who: "Dumbledore",
+        text: "Hogwarts needs gold — for the students, for the defenses, for the families.",
+        dur: 3.6,
+      },
+      {
+        at: 6.4,
+        kind: "line",
+        who: "Dumbledore",
+        text: "You cannot save everyone with the resources you have.",
+        dur: 3.6,
+      },
+    ],
+  },
+  {
+    id: 5,
+    dur: 11,
+    img: "/assets/r3-run.jpg",
+    motion: "push",
+    tint: "rgba(8, 10, 20, 0.55)",
+    intensity: 0.8,
+    fx: (l) => (
+      <TrailFx local={l} text="1 → 2 → 3 · · · ██████" />
+    ),
+    cues: [
+      {
+        at: 3,
+        kind: "line",
+        who: "Hermione",
+        text: "The ledger. The loans. The defaults. It was always one network.",
+        dur: 3.6,
+      },
+      { at: 7.5, kind: "whisper", who: "Snape", text: "Now you see it all.", dur: 2 },
+    ],
+  },
+  {
+    id: 6,
+    dur: 13,
+    img: "/assets/r3-finale.jpg",
+    motion: "push",
+    tint: "rgba(4, 12, 10, 0.55)",
+    intensity: 0.9,
+    fx: () => <GreenGlow />,
+    cues: [
+      { at: 2, kind: "line", text: "His plan was never to steal Gringotts' gold.", dur: 3.4 },
+      { at: 6, kind: "line", text: "It was to make the bank depend on him.", dur: 3.6 },
+    ],
+  },
+  {
+    id: 7,
+    dur: 9,
+    motion: "in",
+    tint: "transparent",
+    intensity: 0.85,
+    fx: (l) => (
+      <MissionParchment
+        local={l}
+        lines={[
+          { at: 1.4, text: "The Final Task.", kind: "small" },
+          { at: 3.2, text: "Round III", kind: "round" },
+          { at: 4.4, text: "Save Gringotts", kind: "big" },
+          { at: 6, text: "Protect the vaults. Defend Hogwarts. Decide who is saved.", kind: "body" },
+        ]}
+      />
+    ),
+    cues: [],
+  },
+  {
+    id: 8,
+    dur: 10,
+    img: "/assets/r3-vault.jpg",
+    motion: "push",
+    tint: "rgba(4, 6, 12, 0.50)",
+    intensity: 1,
+    fx: (l) => (
+      <FinaleText
+        local={l}
+        at={5}
+        subAt={6.5}
+        text="The Battle for the Vault."
+        sub="Present your strategy. Save the wizarding world."
+      />
+    ),
+    cues: [],
+  },
 ];
 
 /* =========================================================================
-   ROUND 2: THE GOBLIN'S GAMBIT (8 FULL SCENES)
+   MAIN ROUND VISUAL STORY CONTAINER
    ========================================================================= */
-const ROUND_2_SCENES: StoryScene[] = [
-  {
-    id: 1,
-    image: "/assets/r2-hall.jpg",
-    isTitleScene: true,
-    eyebrow: "Diagon Alley Recovery Session",
-    title: "THE GOBLIN'S GAMBIT",
-    narration: "War has left Diagon Alley damaged. Gringotts opens an interest-free lending reserve of 400 Galleons to rebuild the wizarding economy.",
-    durationSeconds: 8
-  },
-  {
-    id: 2,
-    image: "/assets/r2-goblin.jpg",
-    eyebrow: "Council of Goblins",
-    speaker: "Griphook",
-    avatarText: "GH",
-    dialogue: "The gold is finite — 400 Galleons only. But six applicants demand 650. You must choose who receives trust and who is turned away.",
-    narration: "Honest shopkeepers compete against powerful families. One careless allocation could collapse the bank's liquidity reserve.",
-    durationSeconds: 8
-  },
-  {
-    id: 3,
-    image: "/assets/ledger.jpg",
-    eyebrow: "Community Applications",
-    speaker: "Rubeus Hagrid",
-    avatarText: "RH",
-    dialogue: "The sanctuary wards were blasted open by dark creatures. 75 Galleons will keep the magical beasts contained.",
-    narration: "Fred and George Weasley request 80 G for joke supplies. St. Mungo's requests 100 G for emergency potion brewing.",
-    durationSeconds: 8
-  },
-  {
-    id: 4,
-    image: "/assets/records.jpg",
-    eyebrow: "Risk Assessment",
-    speaker: "Hermione Granger",
-    avatarText: "HG",
-    dialogue: "All loans are strictly interest-free. We must evaluate credit risk, repayment cashflow, and genuine wizarding recovery impact.",
-    narration: "Every galleon lent is a strategic piece moved on the wizarding board.",
-    durationSeconds: 8
-  },
-  {
-    id: 5,
-    image: "/assets/r2-parchment.jpg",
-    eyebrow: "Questionable Aristocracy",
-    speaker: "Draco Malfoy",
-    avatarText: "DM",
-    dialogue: "Malfoy Enterprises offers substantial manor treasury bonds as collateral. 150 Galleons is a trivial sum for Gringotts.",
-    narration: "High wealth, immense collateral — yet their political allegiances remain dangerously ambiguous.",
-    durationSeconds: 8
-  },
-  {
-    id: 6,
-    image: "/assets/r2-shadow.jpg",
-    eyebrow: "Confidential Warning",
-    speaker: "Severus Snape",
-    avatarText: "SS",
-    dialogue: "The Dark Lord isn't trying to rob Gringotts. He is trying to control where the gold goes.",
-    narration: "Not every borrower who appears respectable serves the wizarding world. Follow the hidden siphons.",
-    durationSeconds: 8
-  },
-  {
-    id: 7,
-    image: "/assets/vaults.jpg",
-    eyebrow: "Fraud Detection",
-    speaker: "Ron Weasley",
-    avatarText: "RW",
-    dialogue: "Look at this syndicate: 'Morsmordre Magical Holdings' requesting 185 Galleons. The exact name from the Round 1 ledger!",
-    narration: "Voldemort has submitted a fraudulent loan request under a shell entity. Spot the deception and deny them gold.",
-    overlayFx: "trail",
-    durationSeconds: 8
-  },
-  {
-    id: 8,
-    image: "/assets/r2-hall.jpg",
-    isTitleScene: true,
-    eyebrow: "Strategic Decisions Await",
-    title: "ROUND II: LENDING BOARD",
-    narration: "Allocate your 400 Galleon reserve wisely. Flag the Dark Lord's front entity and safeguard the bank's future.",
-    durationSeconds: 8
-  }
-];
-
-/* =========================================================================
-   ROUND 3: THE SIEGE OF GRINGOTTS (8 FULL SCENES)
-   ========================================================================= */
-const ROUND_3_SCENES: StoryScene[] = [
-  {
-    id: 1,
-    image: "/assets/r3-run.jpg",
-    isTitleScene: true,
-    eyebrow: "The Daily Prophet · Special Morning Edition",
-    title: "THE SIEGE OF GRINGOTTS",
-    narration: "Headlines scream: 'CURSED VAULTS LEAKING GOLD!' Panic erupts across magical Britain as witches and wizards rush to empty their vaults.",
-    durationSeconds: 8
-  },
-  {
-    id: 2,
-    image: "/assets/r3-vault.jpg",
-    eyebrow: "The Bank Run",
-    speaker: "Griphook",
-    avatarText: "GH",
-    dialogue: "Reserves are plummeting! If we satisfy all withdrawal demands, Gringotts will collapse before noon!",
-    narration: "Thousands queue outside the marble doors. Liquidity drops from 18.6% towards critical insolvency levels.",
-    overlayFx: "crisis-alert",
-    durationSeconds: 8
-  },
-  {
-    id: 3,
-    image: "/assets/vaults.jpg",
-    eyebrow: "Coordinated Default",
-    speaker: "Ron Weasley",
-    avatarText: "RW",
-    dialogue: "Borrowers tied to Morsmordre Holdings have abruptly defaulted on all payments! A 65 Galleon direct capital write-off!",
-    narration: "Voldemort has struck at the bank's balance sheet simultaneously from both sides.",
-    durationSeconds: 8
-  },
-  {
-    id: 4,
-    image: "/assets/records.jpg",
-    eyebrow: "War Room Intelligence",
-    speaker: "Hermione Granger",
-    avatarText: "HG",
-    dialogue: "This was Voldemort's plan from the beginning. By creating panic and starving the bank of liquidity, he forces Gringotts into dependency.",
-    narration: "If he controls the central bank, he controls the entire wizarding economy.",
-    durationSeconds: 8
-  },
-  {
-    id: 5,
-    image: "/assets/r3-finale.jpg",
-    eyebrow: "Emergency Appeal",
-    speaker: "Albus Dumbledore",
-    avatarText: "AD",
-    dialogue: "Hogwarts requires emergency funding to repair its protective boundary wards and shield student families from the Death Eaters.",
-    narration: "A request for 120 Galleons. But Gringotts cannot save everyone with the resources it currently holds.",
-    durationSeconds: 8
-  },
-  {
-    id: 6,
-    image: "/assets/r2-shadow.jpg",
-    eyebrow: "Strategic Directives",
-    speaker: "Severus Snape",
-    avatarText: "SS",
-    dialogue: "You must freeze all assets belonging to the Morsmordre network immediately, before their gold is smuggled out of London.",
-    narration: "Every directive you execute directly impacts customer protection, bank liquidity, and the defense of Hogwarts.",
-    durationSeconds: 8
-  },
-  {
-    id: 7,
-    image: "/assets/bank.jpg",
-    eyebrow: "Crisis Stabilization",
-    speaker: "Griphook",
-    avatarText: "GH",
-    dialogue: "Will we issue Goblin Emergency Reserve Bonds, or liquidate ancient dragon collateral? The choice rests with your team.",
-    narration: "Balance the Gringotts Stability Score: Financial Health, Risk Management, Customer Protection, and Liquidity.",
-    durationSeconds: 8
-  },
-  {
-    id: 8,
-    image: "/assets/r3-finale.jpg",
-    isTitleScene: true,
-    eyebrow: "The Final Stand",
-    title: "ROUND III: CRISIS WAR ROOM",
-    narration: "Execute your crisis strategy. Defend Gringotts, protect Hogwarts, and secure your place on the tournament leaderboard.",
-    durationSeconds: 8
-  }
-];
 
 interface RoundVisualStoryProps {
   round: 1 | 2 | 3;
@@ -287,14 +762,14 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
   const scoreMode: ScoreMode = round === 1 ? "ledger" : round === 2 ? "gambit" : "war";
 
   const [currentIdx, setCurrentIdx] = useState(0);
+  const [localTime, setLocalTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
-  const [progress, setProgress] = useState(0);
 
   const scoreRef = useRef<Score | null>(null);
   const scene = scenes[currentIdx]!;
 
-  // Audio start & intensity adjustment
+  // Initialize Web Audio score
   useEffect(() => {
     try {
       scoreRef.current = startScore(scoreMode);
@@ -302,7 +777,7 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
         scoreRef.current.setVolume(0);
       }
     } catch {
-      // Audio context might require user interaction in some browsers
+      // Audio autoplay policy fallback
     }
 
     return () => {
@@ -310,40 +785,38 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
     };
   }, [scoreMode, isMuted]);
 
+  // Sync intensity with score engine
   useEffect(() => {
-    scoreRef.current?.setScene(scene.id, (currentIdx + 1) / scenes.length);
-  }, [currentIdx, scene.id, scenes.length]);
+    scoreRef.current?.setScene(scene.id, scene.intensity);
+  }, [scene.id, scene.intensity]);
 
-  // Handle scene timer & auto-advance
+  // Scene timing loop
   useEffect(() => {
     if (!isPlaying) return;
 
-    setProgress(0);
-    const durationMs = scene.durationSeconds * 1000;
-    const intervalMs = 50;
-    const step = (intervalMs / durationMs) * 100;
-
+    const interval = 50; // 50ms resolution
     const timer = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) {
+      setLocalTime((prev) => {
+        const next = prev + interval / 1000;
+        if (next >= scene.dur) {
           if (currentIdx < scenes.length - 1) {
             setCurrentIdx((idx) => idx + 1);
             return 0;
           } else {
-            clearInterval(timer);
-            return 100;
+            // Reached end of scene 8
+            return scene.dur;
           }
         }
-        return prev + step;
+        return next;
       });
-    }, intervalMs);
+    }, interval);
 
     return () => clearInterval(timer);
-  }, [currentIdx, isPlaying, scene.durationSeconds, scenes.length]);
+  }, [isPlaying, scene.dur, currentIdx, scenes.length]);
 
   const toggleSound = () => {
     if (isMuted) {
-      scoreRef.current?.setVolume(0.25);
+      scoreRef.current?.setVolume(0.3);
       setIsMuted(false);
     } else {
       scoreRef.current?.setVolume(0);
@@ -354,7 +827,7 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
   const handleNext = () => {
     if (currentIdx < scenes.length - 1) {
       setCurrentIdx((idx) => idx + 1);
-      setProgress(0);
+      setLocalTime(0);
     } else {
       scoreRef.current?.stop();
       onComplete();
@@ -364,64 +837,67 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
   const handlePrev = () => {
     if (currentIdx > 0) {
       setCurrentIdx((idx) => idx - 1);
-      setProgress(0);
+      setLocalTime(0);
     }
   };
 
   const isFinalScene = currentIdx === scenes.length - 1;
 
+  // Find active cues for the current timestamp
+  const activeCues = scene.cues.filter(
+    (c) => localTime >= c.at && localTime < c.at + (c.dur ?? 3)
+  );
+  const titleCue = activeCues.find((c) => c.kind === "title");
+  const speechCue = activeCues.find((c) => c.kind === "line" || c.kind === "whisper");
+
+  const motionClass =
+    scene.motion === "in"
+      ? "anim-in"
+      : scene.motion === "pan"
+      ? "anim-pan"
+      : "anim-push";
+
   return (
     <div className="fixed inset-0 z-50 bg-[#090c10] text-[#f0ede6] overflow-hidden flex flex-col justify-between select-none">
       {/* 
-        CRITICAL DESIGN: Fullscreen Artwork with Ken Burns effect.
-        85% of the screen is kept COMPLETELY unobstructed so the artwork shines.
+        LAYER 1: FULLSCREEN ARTWORK (Unobstructed, authentic ken-burns motion)
+        Center 80%+ of the viewport is completely unobstructed so artwork is primary!
       */}
       <div className="absolute inset-0 z-0">
-        <Image
-          key={scene.image}
-          src={scene.image}
-          alt={scene.title || "Visual story scene"}
-          fill
-          priority
-          sizes="100vw"
-          className="object-cover object-center scale-105 anim-pan transition-opacity duration-1000"
-        />
+        {scene.img ? (
+          <Image
+            key={scene.img}
+            src={scene.img}
+            alt={`Round ${round} Scene ${scene.id}`}
+            fill
+            priority
+            sizes="100vw"
+            style={{ "--dur": `${scene.dur}s` } as CSSProperties}
+            className={`object-cover object-center ${motionClass}`}
+          />
+        ) : (
+          <div className="absolute inset-0 bg-[#090c10]" />
+        )}
+
+        {/* Scene Tint Layer */}
+        <div className="absolute inset-0 pointer-events-none" style={{ background: scene.tint }} />
 
         {/* Cinematic Vignette */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_transparent_45%,_rgba(9,12,16,0.85)_100%)]" />
+        <div className="absolute inset-0 vignette pointer-events-none" />
+
+        {/* Rising Dust Embers */}
+        <Dust />
       </div>
 
-      {/* Floating Subtle Ambient Dust Particles */}
-      <div className="pointer-events-none absolute inset-0 z-10 opacity-25">
-        <div className="w-full h-full bg-[radial-gradient(#c9a24a_1px,_transparent_1px)] [background-size:36px_36px]" />
+      {/* LAYER 2: INTERACTIVE FX OVERLAYS (Rows, Stamps, Trails, Glows) */}
+      <div className="pointer-events-none absolute inset-0 z-10">
+        {scene.fx?.(localTime)}
       </div>
-
-      {/* Atmospheric Overlays for specific scenes (non-blocking) */}
-      {scene.overlayFx === "vault-red" && (
-        <div className="pointer-events-none absolute right-[12%] top-[30%] h-48 w-48 rounded-full bg-[#8c2225]/35 blur-3xl animate-pulse z-10" />
-      )}
-      {scene.overlayFx === "ledger" && (
-        <div className="pointer-events-none absolute top-24 right-8 z-10 bg-[#0e131a]/80 border border-[#c9a24a]/25 p-3 rounded text-[11px] font-mono text-[#ebcf86] max-w-xs backdrop-blur-sm hidden sm:block">
-          <p className="text-[10px] text-[#7b8794] uppercase tracking-wider mb-1">Folio VII · Anomaly Scan</p>
-          <p className="text-[#55c57a]">Vault 312: 4,120 G [Balanced]</p>
-          <p className="text-[#d64545]">Vault 687: 1,950 G [Duplicate Entry]</p>
-          <p className="text-[#d64545]">Vault 711: -8,400 G [Negative Impossible]</p>
-        </div>
-      )}
-      {scene.overlayFx === "trail" && (
-        <div className="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 z-10 bg-[#0e131a]/85 border border-[#c9a24a]/30 px-4 py-2 rounded-full text-xs font-mono text-[#ebcf86] backdrop-blur-sm hidden md:flex items-center gap-3">
-          <span>Vault 713</span>
-          <span className="text-[#c9a24a]">→</span>
-          <span>Knockturn Trust</span>
-          <span className="text-[#c9a24a]">→</span>
-          <span className="text-[#d64545] font-bold">Morsmordre Holdings</span>
-        </div>
-      )}
 
       {/* 
-        TOP BAR: Letterbox Bar (7vh) with subtle glassmorphic styling
+        LAYER 3: TOP LETTERBOX BAR (7vh)
       */}
-      <header className="relative z-30 h-[7vh] min-h-[50px] px-6 md:px-8 flex items-center justify-between bg-gradient-to-b from-[#090c10]/95 via-[#090c10]/80 to-transparent">
+      <header className="relative z-40 h-[7vh] min-h-[52px] px-6 md:px-10 flex items-center justify-between bg-gradient-to-b from-[#090c10]/95 via-[#090c10]/80 to-transparent">
         <div className="flex items-center gap-3">
           <span className="w-2 h-2 rounded-full bg-[#c9a24a] animate-ping" />
           <span className="font-cinzel text-xs uppercase tracking-[0.25em] text-[#ebcf86] font-semibold">
@@ -434,7 +910,7 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
           <button
             onClick={toggleSound}
             aria-label={isMuted ? "Unmute audio" : "Mute audio"}
-            className="p-1.5 rounded-full bg-[#11161d]/80 border border-[#c9a24a]/30 text-[#ebcf86] hover:bg-[#1a222c] transition"
+            className="p-1.5 rounded-full bg-[#11161d]/85 border border-[#c9a24a]/30 text-[#ebcf86] hover:bg-[#1a222c] transition shadow"
           >
             {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
@@ -443,18 +919,18 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
           <button
             onClick={() => setIsPlaying(!isPlaying)}
             aria-label={isPlaying ? "Pause visual story" : "Play visual story"}
-            className="p-1.5 rounded-full bg-[#11161d]/80 border border-[#c9a24a]/30 text-[#ebcf86] hover:bg-[#1a222c] transition"
+            className="p-1.5 rounded-full bg-[#11161d]/85 border border-[#c9a24a]/30 text-[#ebcf86] hover:bg-[#1a222c] transition shadow"
           >
             {isPlaying ? <Pause size={14} /> : <Play size={14} />}
           </button>
 
-          {/* Skip to Workspace Button */}
+          {/* Direct Skip to Workspace Button */}
           <button
             onClick={() => {
               scoreRef.current?.stop();
               onComplete();
             }}
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded bg-[#161c24]/90 hover:bg-[#202834] border border-[#c9a24a]/40 text-xs font-cinzel text-[#ebcf86] tracking-wider transition shadow-md"
+            className="flex items-center gap-2 px-3.5 py-1.5 rounded bg-[#161c24]/90 hover:bg-[#222b38] border border-[#c9a24a]/40 text-xs font-cinzel text-[#ebcf86] tracking-wider transition shadow-md"
           >
             <span>Skip to Workspace</span>
             <SkipForward size={12} />
@@ -463,53 +939,40 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
       </header>
 
       {/* 
-        MIDDLE: Keep completely transparent for title-free viewing.
-        Only display a subtle, compact title card if scene.isTitleScene is true.
+        LAYER 4: TITLE CUE IN CENTER (Only when title cue is active)
       */}
       <div className="relative z-20 flex-1 flex items-center justify-center pointer-events-none px-6">
-        {scene.isTitleScene && (
-          <div className="text-center max-w-2xl px-6 py-4 rounded-xl bg-[#090c10]/60 backdrop-blur-sm border border-[#c9a24a]/25 shadow-2xl anim-fade-up">
-            {scene.eyebrow && (
-              <p className="font-cinzel text-xs tracking-[0.3em] uppercase text-[#c9a24a] mb-2 font-semibold">
-                {scene.eyebrow}
-              </p>
-            )}
-            <h1 className="font-cinzel text-2xl md:text-4xl font-bold tracking-[0.2em] text-[#ebcf86] drop-shadow-[0_0_20px_rgba(201,162,74,0.4)]">
-              {scene.title}
+        {titleCue && (
+          <div className="text-center max-w-3xl anim-fade-up">
+            <h1 className="font-cinzel text-2xl sm:text-3xl md:text-5xl font-bold uppercase tracking-[0.25em] text-[#ebcf86] gold-glow drop-shadow-[0_4px_16px_rgba(0,0,0,0.95)]">
+              {titleCue.text}
             </h1>
           </div>
         )}
       </div>
 
       {/* 
-        BOTTOM LETTERBOX: Anchored subtitles & dialogue.
-        Notice: Text is NOT in the middle! It sits gently over the bottom 25% of the screen
-        with a soft vertical gradient scrim, leaving the entire center view unobstructed.
+        LAYER 5: BOTTOM LETTERBOX - DIALOGUE & SUBTITLES
+        Strictly anchored at the bottom (bottom-[12vh]), ensuring 80%+ unobstructed view of the artwork!
       */}
-      <footer className="relative z-30 bg-gradient-to-t from-[#090c10] via-[#090c10]/90 to-transparent pt-12 pb-6 px-6 md:px-12 flex flex-col justify-end space-y-4">
-        {/* Dialogue / Subtitle Line */}
-        <div className="max-w-3xl mx-auto w-full text-center space-y-2">
-          {scene.speaker && (
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#11161d]/90 border border-[#c9a24a]/30 shadow-md">
-              <span className="w-5 h-5 rounded-full bg-[#18202b] text-[10px] font-cinzel font-bold text-[#ebcf86] flex items-center justify-center">
-                {scene.avatarText || scene.speaker[0]}
-              </span>
-              <span className="font-cinzel text-xs font-semibold tracking-wider text-[#ebcf86]">
-                {scene.speaker}
-              </span>
+      <footer className="relative z-40 bg-gradient-to-t from-[#090c10] via-[#090c10]/95 to-transparent pt-10 pb-6 px-6 md:px-12 flex flex-col justify-end space-y-4">
+        {/* Dialogue / Whisper Subtitle */}
+        <div className="max-w-3xl mx-auto w-full text-center min-h-[58px] flex flex-col items-center justify-center pointer-events-none">
+          {speechCue && (
+            <div className="anim-fade-up space-y-1">
+              {speechCue.who && (
+                <span className="font-cinzel text-xs uppercase tracking-[0.4em] text-[#c9a24a] font-semibold block">
+                  {speechCue.who}
+                </span>
+              )}
+              <p
+                className={`font-spectral text-lg md:text-2xl text-[#f0ede6] leading-relaxed drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] ${
+                  speechCue.kind === "whisper" ? "italic text-[#ebcf86]/90" : ""
+                }`}
+              >
+                “{speechCue.text}”
+              </p>
             </div>
-          )}
-
-          {scene.dialogue && (
-            <p className="font-spectral text-base md:text-xl text-[#f0ede6] leading-relaxed drop-shadow-md">
-              &ldquo;{scene.dialogue}&rdquo;
-            </p>
-          )}
-
-          {scene.narration && (
-            <p className="font-spectral text-xs md:text-sm text-[#eadfc4]/85 leading-relaxed max-w-2xl mx-auto drop-shadow">
-              {scene.narration}
-            </p>
           )}
         </div>
 
@@ -518,7 +981,7 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
           <div className="w-full bg-[#161c24] h-1.5 rounded-full overflow-hidden border border-[#c9a24a]/20">
             <div
               className="h-full bg-gradient-to-r from-[#c9a24a] to-[#ebcf86] transition-all duration-100 ease-linear shadow-[0_0_8px_rgba(201,162,74,0.6)]"
-              style={{ width: `${progress}%` }}
+              style={{ width: `${Math.min(100, (localTime / scene.dur) * 100)}%` }}
             />
           </div>
         </div>
@@ -528,19 +991,20 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
           <button
             onClick={handlePrev}
             disabled={currentIdx === 0}
-            className="px-3.5 py-1.5 rounded border border-[#c9a24a]/20 hover:text-[#ebcf86] hover:border-[#c9a24a]/40 disabled:opacity-25 transition"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded border border-[#c9a24a]/20 hover:text-[#ebcf86] hover:border-[#c9a24a]/40 disabled:opacity-20 transition"
           >
-            ← Previous
+            <ArrowLeft size={12} />
+            <span>Previous</span>
           </button>
 
           {/* Dots Indicator for all 8 Scenes */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {scenes.map((s, idx) => (
               <button
                 key={s.id}
                 onClick={() => {
                   setCurrentIdx(idx);
-                  setProgress(0);
+                  setLocalTime(0);
                 }}
                 className={`h-2 rounded-full transition-all ${
                   idx === currentIdx
@@ -554,9 +1018,11 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
 
           <button
             onClick={handleNext}
-            className="flex items-center gap-2 px-5 py-2 rounded bg-[#c9a24a] hover:bg-[#ebcf86] text-[#090c10] font-semibold tracking-wider transition shadow-md shadow-[#c9a24a]/20"
+            className="flex items-center gap-2 px-5 py-2 rounded bg-[#c9a24a] hover:bg-[#ebcf86] text-[#090c10] font-semibold tracking-wider transition shadow-md shadow-[#c9a24a]/25"
           >
-            <span>{isFinalScene ? `Enter Round ${round} Workspace` : "Next Scene"}</span>
+            <span>
+              {isFinalScene ? `Enter Round ${round} Workspace` : "Next Scene"}
+            </span>
             <ArrowRight size={13} />
           </button>
         </div>
