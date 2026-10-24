@@ -11,7 +11,14 @@ export function SubmissionWorkbench({ challenge }: { challenge: Challenge }) {
   const [answer,setAnswer] = useState<Record<string, unknown>>({}); const [draft,setDraft] = useState<SubmissionDraft>();
   const [notice,setNotice] = useState(""); const [error,setError] = useState(""); const [pending,setPending] = useState("");
   const idempotency = useRef(crypto.randomUUID());
-  useEffect(() => { competitionApi.submissions().then(data => { const existing=data.drafts.find(item=>item.challenge_id===challenge.id); if(existing){setDraft(existing);setAnswer(existing.structured_answer);} }); }, [challenge.id]);
+  useEffect(() => {
+    competitionApi.submissions()
+      .then(data => {
+        const existing=data.drafts.find(item=>item.challenge_id===challenge.id);
+        if(existing){setDraft(existing);setAnswer(existing.structured_answer);}
+      })
+      .catch(reason => setError(reason instanceof Error ? reason.message : "The team draft could not be loaded."));
+  }, [challenge.id]);
   const schema = challenge.configuration.answer_schema ?? { summary: "string" as const };
   function update(key: string, type: string, raw: string) {
     const value = type === "integer" ? (raw === "" ? "" : Number(raw)) : type === "string[]" ? raw.split("\n").map(item=>item.trim()).filter(Boolean) : raw;

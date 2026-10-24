@@ -3,7 +3,7 @@ export interface ApiErrorResponse { error: { code: string; message: string; requ
 export type RoundState = "upcoming" | "locked" | "active" | "completed" | "closed";
 export interface TeamMember { user_id: string; display_name: string; role: "member" | "captain" }
 export interface Team { id: string; name: string; status: string; role: string; members: TeamMember[] }
-export interface MeResponse { profile: { user_id: string; email: string | null; display_name: string }; team: Team; server_time: string }
+export interface MeResponse { profile: { user_id: string; email: string | null; display_name: string; intro_completed_at: string | null }; team: Team; server_time: string }
 export interface RoundSummary {
   id: string; slug: string; title: string; sequence: number; state: RoundState;
   starts_at: string | null; ends_at: string | null; story_summary: string; objective: string;

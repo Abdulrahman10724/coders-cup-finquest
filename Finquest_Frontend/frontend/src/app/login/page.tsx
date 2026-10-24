@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Building2, ShieldCheck } from "lucide-react";
 import { BankSeal, Wordmark } from "@/components/brand";
 import { LoginForm } from "@/features/auth/login-form";
+import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Participant access" };
 
-export default function LoginPage() {
+export default async function LoginPage() {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  if (data?.claims) redirect("/story");
   return <main id="main-content" className="login-page">
     <section className="login-identity" aria-labelledby="login-title">
       <Link href="/" className="login-wordmark"><Wordmark /></Link>
@@ -19,7 +24,7 @@ export default function LoginPage() {
     <section className="login-panel" aria-label="Participant sign in">
       <div><p className="section-kicker">Identity verification</p><h2>Enter your credentials</h2><p>Access is monitored and recorded in the official audit ledger.</p></div>
       <LoginForm />
-      <Link href="/story" className="quiet-link">Review the opening brief</Link>
+      <Link href="/" className="quiet-link">Return to the public entrance</Link>
     </section>
   </main>;
 }

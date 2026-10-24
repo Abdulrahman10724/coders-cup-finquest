@@ -5,36 +5,7 @@
 
 :root {
   --radius: var(--radius-sm);
-  color-scheme: dark;
-  --background: #090c10;
-  --background-secondary: #0d1117;
-  --surface: #11161d;
-  --surface-hover: #161c24;
-  --surface-active: #1c232e;
-  --surface-border: rgba(201, 162, 74, 0.16);
-  --surface-border-gold: rgba(201, 162, 74, 0.45);
-  
-  --gold: #c9a24a;
-  --gold-light: #ebcf86;
-  --gold-dim: #9c7c34;
-  --gold-glow: rgba(201, 162, 74, 0.28);
-  
-  --parchment: #eadfc4;
-  --parchment-dim: #a99f88;
-  --foreground: #f0ede6;
-  --muted: #7b8794;
-  
-  --crimson: #8c2225;
-  --crimson-light: #d64545;
-  --amber: #d97706;
-  --success: #2ea043;
-  --success-bg: rgba(46, 160, 67, 0.12);
-
-  --font-serif: "Cinzel", "IM Fell English SC", Georgia, serif;
-  --font-display: "Cinzel", Georgia, serif;
-  --font-body: "Spectral", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, serif;
-  --font-label: "Marcellus SC", "Cinzel", Georgia, serif;
-  --font-mono: "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+  --font-serif: var(--font-display);
 }
 
 * {
@@ -72,7 +43,7 @@ h1, h2, h3 { font-family: var(--font-display), Georgia, serif; font-weight: 400;
 .button-default { min-height: 50px; padding: 13px 23px; }
 .button-small { min-height: 44px; padding: 10px 17px; }
 .button-icon { width: 44px; height: 44px; padding: 0; }
-.button-gold { background: var(--soft-gold, var(--gold)); border-color: var(--color-gold-bright, var(--gold-light)); color: var(--color-surface-inset, #101317); box-shadow: inset 0 1px var(--alpha-gold-pale-25, rgba(255,232,186,0.25)), var(--shadow-sm); }
+.button-gold { background: var(--soft-gold); border-color: var(--color-gold-bright); color: var(--color-surface-inset); box-shadow: inset 0 1px var(--alpha-gold-pale-25), var(--shadow-sm); }
 .button-gold:hover { background: var(--color-gold-bright, var(--gold-light)); }
 .button-outline { border-color: var(--alpha-gold-40); background: var(--alpha-background-25); color: var(--parchment); }
 .button-outline:hover { background: var(--alpha-gold-07); border-color: var(--soft-gold, var(--gold)); }
@@ -358,14 +329,14 @@ h1, h2, h3 { font-family: var(--font-display), Georgia, serif; font-weight: 400;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #090c10;
+  background: var(--background);
 }
 ::-webkit-scrollbar-thumb {
-  background: #1c232e;
+  background: var(--surface-selected);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #c9a24a40;
+  background: var(--alpha-gold-27);
 }
 
 /* Animation utilities */

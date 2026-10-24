@@ -35,6 +35,7 @@ try {
     await db.exec(await sql("migrations/20261022000100_initial_schema.sql"));
     await db.exec(await sql("migrations/20261022000200_rls_and_storage.sql"));
     await db.exec(await sql("migrations/20261022000300_phase3_competition.sql"));
+    await db.exec(await sql("migrations/20261024000100_participant_intro.sql"));
   });
   await check("schema security assertions pass", async () => db.exec(await sql("tests/verify-schema.sql")));
   await check("development seed is repeatable", async () => {

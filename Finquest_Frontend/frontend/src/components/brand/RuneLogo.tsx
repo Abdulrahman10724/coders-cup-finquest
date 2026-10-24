@@ -20,7 +20,7 @@ export function RuneLogo({ className = "", size = 28, glow = false }: RuneLogoPr
       {/* Equilateral Triangle */}
       <polygon
         points="50,10 90,85 10,85"
-        stroke="#c9a24a"
+        stroke="var(--gold)"
         strokeWidth="4"
         strokeLinejoin="round"
         fill="none"
@@ -30,7 +30,7 @@ export function RuneLogo({ className = "", size = 28, glow = false }: RuneLogoPr
         cx="50"
         cy="60"
         r="25"
-        stroke="#c9a24a"
+        stroke="var(--gold)"
         strokeWidth="3.5"
         fill="none"
       />
@@ -40,7 +40,7 @@ export function RuneLogo({ className = "", size = 28, glow = false }: RuneLogoPr
         y1="10"
         x2="50"
         y2="85"
-        stroke="#c9a24a"
+        stroke="var(--gold)"
         strokeWidth="4"
         strokeLinecap="round"
       />

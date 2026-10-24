@@ -26,8 +26,8 @@ describe("opening brief", () => {
     for (let i = 0; i < 5; i++) await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("The next entry is yours.");
     await user.click(screen.getByRole("button", { name: "Begin investigation" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("Enter the Cursed Ledger.");
-    expect(screen.getByRole("link", { name: "Enter Round I" })).toHaveAttribute("href", "/round-1");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Your investigation vault is ready.");
+    expect(screen.getByRole("link", { name: "Open dashboard" })).toHaveAttribute("href", "/dashboard");
   });
 
   it("supports skip, Escape focus restoration, and replay", async () => {
