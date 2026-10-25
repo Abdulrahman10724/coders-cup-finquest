@@ -137,7 +137,7 @@ export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; c
         <span className="text-[var(--foreground)]">Code Editor</span>
       </div>
       <div className="flex items-center gap-3">
-        <Link href="/story?replay=1" className="hidden items-center gap-2 rounded border border-[var(--border)] bg-[var(--surface-interactive)] px-3 py-2 font-cinzel text-xs text-[var(--gold-light)] hover:bg-[var(--surface-hover)] lg:flex"><Film size={13} aria-hidden="true" /> Replay visual story</Link>
+        <Link href={`/rounds/${round.id}/cinematic`} className="hidden items-center gap-2 rounded border border-[var(--border)] bg-[var(--surface-interactive)] px-3 py-2 font-cinzel text-xs text-[var(--gold-light)] hover:bg-[var(--surface-hover)] lg:flex"><Film size={13} aria-hidden="true" /> Replay visual story</Link>
         <button className="flex cursor-not-allowed items-center gap-2 rounded-full border border-[var(--alpha-gold-19)] bg-[var(--surface-elevated)] px-4 py-1.5 font-mono text-xs text-[var(--muted)] opacity-70" disabled title="Python sandbox is planned for the execution phase">
           <Play size={12} aria-hidden="true" /> Runner unavailable
         </button>

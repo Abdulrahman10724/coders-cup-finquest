@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useState, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
-import { Play, Pause, Volume2, VolumeX, SkipForward, ArrowRight, ArrowLeft } from "lucide-react";
+import { Play, Pause, Volume2, VolumeX, SkipForward, ArrowRight, ArrowLeft, RotateCcw } from "lucide-react";
+import { useReducedMotion } from "motion/react";
 import { startScore, type Score, type ScoreMode } from "@/lib/score";
 
 export type Cue = {
@@ -760,22 +761,29 @@ interface RoundVisualStoryProps {
 export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
   const scenes = round === 1 ? ROUND_1_SCENES : round === 2 ? ROUND_2_SCENES : ROUND_3_SCENES;
   const scoreMode: ScoreMode = round === 1 ? "ledger" : round === 2 ? "gambit" : "war";
+  const reduceMotion = useReducedMotion();
 
   const [currentIdx, setCurrentIdx] = useState(0);
   const [localTime, setLocalTime] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(() => !reduceMotion);
   const [isMuted, setIsMuted] = useState(false);
+  const [sceneEpoch, setSceneEpoch] = useState(0);
 
   const scoreRef = useRef<Score | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  const localTimeRef = useRef(0);
+  const timerGeneration = useRef(0);
+  const navigationLocked = useRef(false);
+  const unlockTimer = useRef<number | undefined>(undefined);
+  const completed = useRef(false);
   const scene = scenes[currentIdx]!;
+
+  useEffect(() => { onCompleteRef.current = onComplete; }, [onComplete]);
 
   // Initialize Web Audio score
   useEffect(() => {
     try {
       scoreRef.current = startScore(scoreMode);
-      if (isMuted) {
-        scoreRef.current.setVolume(0);
-      }
     } catch {
       // Audio autoplay policy fallback
     }
@@ -783,36 +791,74 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
     return () => {
       scoreRef.current?.stop();
     };
-  }, [scoreMode, isMuted]);
+  }, [scoreMode]);
 
   // Sync intensity with score engine
   useEffect(() => {
     scoreRef.current?.setScene(scene.id, scene.intensity);
   }, [scene.id, scene.intensity]);
 
-  // Scene timing loop
+  const finish = useCallback(() => {
+    if (completed.current) return;
+    completed.current = true;
+    timerGeneration.current += 1;
+    scoreRef.current?.stop();
+    onCompleteRef.current();
+  }, []);
+
+  const goToScene = useCallback((nextIndex: number) => {
+    if (navigationLocked.current) return;
+    navigationLocked.current = true;
+    timerGeneration.current += 1;
+    completed.current = false;
+    setCurrentIdx(nextIndex);
+    localTimeRef.current = 0;
+    setLocalTime(0);
+    setSceneEpoch((value) => value + 1);
+    window.clearTimeout(unlockTimer.current);
+    unlockTimer.current = window.setTimeout(() => { navigationLocked.current = false; }, 180);
+  }, []);
+
+  // This effect owns the only automatic scene-advance deadline. The interval
+  // updates visual progress only and can never change the active scene.
   useEffect(() => {
     if (!isPlaying) return;
 
-    const interval = 50; // 50ms resolution
-    const timer = setInterval(() => {
-      setLocalTime((prev) => {
-        const next = prev + interval / 1000;
-        if (next >= scene.dur) {
-          if (currentIdx < scenes.length - 1) {
-            setCurrentIdx((idx) => idx + 1);
-            return 0;
-          } else {
-            // Reached end of scene 8
-            return scene.dur;
-          }
-        }
-        return next;
-      });
-    }, interval);
+    const generation = timerGeneration.current;
+    const startedAt = performance.now() - localTimeRef.current * 1000;
+    const remaining = Math.max(0, (scene.dur - localTimeRef.current) * 1000);
+    const progressTimer = window.setInterval(() => {
+      if (timerGeneration.current !== generation) return;
+      const elapsed = Math.min(scene.dur, (performance.now() - startedAt) / 1000);
+      localTimeRef.current = elapsed;
+      setLocalTime(elapsed);
+    }, 50);
+    const advanceTimer = window.setTimeout(() => {
+      if (timerGeneration.current !== generation) return;
+      timerGeneration.current += 1;
+      window.clearInterval(progressTimer);
+      if (currentIdx === scenes.length - 1) {
+        localTimeRef.current = scene.dur;
+        setLocalTime(scene.dur);
+        finish();
+        return;
+      }
+      setCurrentIdx(currentIdx + 1);
+      localTimeRef.current = 0;
+      setLocalTime(0);
+      setSceneEpoch((value) => value + 1);
+    }, remaining);
 
-    return () => clearInterval(timer);
-  }, [isPlaying, scene.dur, currentIdx, scenes.length]);
+    return () => {
+      window.clearInterval(progressTimer);
+      window.clearTimeout(advanceTimer);
+    };
+  }, [currentIdx, finish, isPlaying, scene.dur, sceneEpoch, scenes.length]);
+
+  useEffect(() => () => {
+    timerGeneration.current += 1;
+    window.clearTimeout(unlockTimer.current);
+  }, []);
 
   const toggleSound = () => {
     if (isMuted) {
@@ -824,21 +870,19 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
     }
   };
 
-  const handleNext = () => {
-    if (currentIdx < scenes.length - 1) {
-      setCurrentIdx((idx) => idx + 1);
-      setLocalTime(0);
-    } else {
-      scoreRef.current?.stop();
-      onComplete();
-    }
+  const handleNext = () => currentIdx < scenes.length - 1 ? goToScene(currentIdx + 1) : finish();
+
+  const handlePrev = () => { if (currentIdx > 0) goToScene(currentIdx - 1); };
+
+  const replay = () => {
+    navigationLocked.current = false;
+    goToScene(0);
+    setIsPlaying(!reduceMotion);
   };
 
-  const handlePrev = () => {
-    if (currentIdx > 0) {
-      setCurrentIdx((idx) => idx - 1);
-      setLocalTime(0);
-    }
+  const togglePlayback = () => {
+    timerGeneration.current += 1;
+    setIsPlaying((value) => !value);
   };
 
   const isFinalScene = currentIdx === scenes.length - 1;
@@ -910,27 +954,31 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
           <button
             onClick={toggleSound}
             aria-label={isMuted ? "Unmute audio" : "Mute audio"}
-            className="p-1.5 rounded-full bg-[#11161d]/85 border border-[#c9a24a]/30 text-[#ebcf86] hover:bg-[#1a222c] transition shadow"
+            className="grid h-11 w-11 place-items-center rounded-full bg-[#11161d]/85 border border-[#c9a24a]/30 text-[#ebcf86] hover:bg-[#1a222c] transition shadow"
           >
             {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
 
           {/* Pause / Play */}
           <button
-            onClick={() => setIsPlaying(!isPlaying)}
+            onClick={togglePlayback}
             aria-label={isPlaying ? "Pause visual story" : "Play visual story"}
-            className="p-1.5 rounded-full bg-[#11161d]/85 border border-[#c9a24a]/30 text-[#ebcf86] hover:bg-[#1a222c] transition shadow"
+            className="grid h-11 w-11 place-items-center rounded-full bg-[#11161d]/85 border border-[#c9a24a]/30 text-[#ebcf86] hover:bg-[#1a222c] transition shadow"
           >
             {isPlaying ? <Pause size={14} /> : <Play size={14} />}
           </button>
 
+          <button
+            onClick={replay}
+            className="flex min-h-11 items-center gap-2 rounded border border-[#c9a24a]/30 bg-[#11161d]/85 px-3 text-xs font-cinzel text-[#ebcf86] transition hover:bg-[#1a222c]"
+          >
+            <RotateCcw size={13} aria-hidden="true" /> Replay story
+          </button>
+
           {/* Direct Skip to Workspace Button */}
           <button
-            onClick={() => {
-              scoreRef.current?.stop();
-              onComplete();
-            }}
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded bg-[#161c24]/90 hover:bg-[#222b38] border border-[#c9a24a]/40 text-xs font-cinzel text-[#ebcf86] tracking-wider transition shadow-md"
+            onClick={finish}
+            className="flex min-h-11 items-center gap-2 px-3.5 py-1.5 rounded bg-[#161c24]/90 hover:bg-[#222b38] border border-[#c9a24a]/40 text-xs font-cinzel text-[#ebcf86] tracking-wider transition shadow-md"
           >
             <span>Skip to Workspace</span>
             <SkipForward size={12} />
@@ -991,7 +1039,7 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
           <button
             onClick={handlePrev}
             disabled={currentIdx === 0}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded border border-[#c9a24a]/20 hover:text-[#ebcf86] hover:border-[#c9a24a]/40 disabled:opacity-20 transition"
+            className="flex min-h-11 items-center gap-1.5 px-3.5 py-1.5 rounded border border-[#c9a24a]/20 hover:text-[#ebcf86] hover:border-[#c9a24a]/40 disabled:opacity-20 transition"
           >
             <ArrowLeft size={12} />
             <span>Previous</span>
@@ -1002,23 +1050,17 @@ export function RoundVisualStory({ round, onComplete }: RoundVisualStoryProps) {
             {scenes.map((s, idx) => (
               <button
                 key={s.id}
-                onClick={() => {
-                  setCurrentIdx(idx);
-                  setLocalTime(0);
-                }}
-                className={`h-2 rounded-full transition-all ${
-                  idx === currentIdx
-                    ? "w-6 bg-[#ebcf86] shadow-[0_0_8px_rgba(201,162,74,0.8)]"
-                    : "w-2 bg-[#1c2430] hover:bg-[#c9a24a]/50"
-                }`}
+                onClick={() => goToScene(idx)}
+                aria-current={idx === currentIdx ? "step" : undefined}
+                className="grid h-11 min-w-8 place-items-center"
                 aria-label={`Jump to scene ${idx + 1}`}
-              />
+              ><span className={`block h-2 rounded-full transition-all ${idx === currentIdx ? "w-6 bg-[#ebcf86] shadow-[0_0_8px_rgba(201,162,74,0.8)]" : "w-2 bg-[#1c2430] hover:bg-[#c9a24a]/50"}`} /></button>
             ))}
           </div>
 
           <button
             onClick={handleNext}
-            className="flex items-center gap-2 px-5 py-2 rounded bg-[#c9a24a] hover:bg-[#ebcf86] text-[#090c10] font-semibold tracking-wider transition shadow-md shadow-[#c9a24a]/25"
+            className="flex min-h-11 items-center gap-2 px-5 py-2 rounded bg-[#c9a24a] hover:bg-[#ebcf86] text-[#090c10] font-semibold tracking-wider transition shadow-md shadow-[#c9a24a]/25"
           >
             <span>
               {isFinalScene ? `Enter Round ${round} Workspace` : "Next Scene"}

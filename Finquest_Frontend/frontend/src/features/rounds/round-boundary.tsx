@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Clock3, Database, LockKeyhole, ShieldAlert } from "lucide-react";
+import { ArrowRight, Clock3, Database, Film, LockKeyhole, ShieldAlert } from "lucide-react";
 import { InlineError, PageHeading, StatusMark, formatDate } from "@/components/competition/shared";
 import { useCompetition } from "@/features/competition/competition-provider";
 import { competitionApi } from "@/lib/api/client";
@@ -25,7 +25,7 @@ export function RoundBoundary({ sequence }: { sequence: 2 | 3 }) {
   if (!summary) return <div className="content-skeleton" />;
 
   return <div className={`round-boundary round-boundary-${sequence}`}>
-    <PageHeading title={summary.title} description={summary.story_summary} action={<StatusMark state={summary.state} />} />
+    <PageHeading title={summary.title} description={summary.story_summary} action={<div className="flex items-center gap-3"><StatusMark state={summary.state} />{!locked ? <Link className="button button-outline" href={`/rounds/${summary.id}/cinematic`}><Film aria-hidden="true" />Replay story</Link> : null}</div>} />
     <section className="round-command">
       <div>
         <span className="round-command-mark">0{sequence}</span>
