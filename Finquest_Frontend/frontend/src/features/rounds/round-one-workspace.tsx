@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowRight,
   ChevronRight,
   FileCode,
   FileText,
@@ -141,9 +140,6 @@ export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; c
         <button className="flex cursor-not-allowed items-center gap-2 rounded-full border border-[var(--alpha-gold-19)] bg-[var(--surface-elevated)] px-4 py-1.5 font-mono text-xs text-[var(--muted)] opacity-70" disabled title="Python sandbox is planned for the execution phase">
           <Play size={12} aria-hidden="true" /> Runner unavailable
         </button>
-        <Link href="/round-2" className="hidden items-center gap-2 rounded bg-[var(--gold)] px-3 py-2 font-cinzel text-xs font-semibold text-[var(--background)] sm:flex">
-          Next: Round II <ArrowRight size={13} aria-hidden="true" />
-        </Link>
         <button className="icon-button" aria-label="Toggle fullscreen workspace" onClick={() => void maximize()}><Maximize2 aria-hidden="true" /></button>
       </div>
     </header>

@@ -36,7 +36,7 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
   ] as const;
   const segments = path.split("/").filter(Boolean);
   const section = sectionNames[segments[0] ?? "dashboard"] ?? "Competition record";
-  async function signOut() { await createClient().auth.signOut(); router.replace("/login"); router.refresh(); }
+  async function signOut() { await createClient().auth.signOut({ scope: "local" }); router.replace("/login"); router.refresh(); }
   if (path === "/welcome" || path === "/story" || path.endsWith("/cinematic")) return <>{children}</>;
   return <div className="competition-shell">
     <aside className="competition-sidebar">
