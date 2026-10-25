@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import Settings
-from app.execution.sandbox import DockerSandbox, SandboxUnavailable, _BoundedOutput
+from app.execution.sandbox import DockerSandbox, SandboxUnavailable, _BoundedOutput, _startup_diagnostic
 
 
 def settings(**kwargs):
@@ -45,3 +45,9 @@ def test_terminal_escape_sequences_and_control_bytes_are_removed():
     output = _BoundedOutput(100)
     output.consume("stdout", BytesIO(b"safe\x1b[31mred\x1b[0m\x00text\n"))
     assert output.text("stdout") == "saferedtext\n"
+
+
+def test_startup_diagnostic_classifies_without_returning_host_details():
+    assert _startup_diagnostic("invalid mount config for type bind: source path C:\\secret", 125) == "docker_mount_configuration"
+    assert _startup_diagnostic("permission denied while trying to connect", 125) == "docker_permission_denied"
+    assert _startup_diagnostic("unexpected docker failure", 125) == "docker_exit_125"

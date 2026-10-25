@@ -74,3 +74,17 @@ def remove_uploaded_artifacts(settings: Settings, artifacts: list[dict]) -> None
         storage_client(settings).storage.from_("finquest-execution-artifacts").remove(paths)
     except Exception:
         pass
+
+
+def signed_artifact_download(settings: Settings, storage_path: str) -> str:
+    """Create a short-lived private download URL after repository authorization."""
+    try:
+        response = storage_client(settings).storage.from_("finquest-execution-artifacts").create_signed_url(
+            storage_path, 60, {"download": True},
+        )
+        url = response.get("signedURL") or response.get("signedUrl") or response.get("signed_url")
+        if not url:
+            raise ValueError("Missing signed URL")
+        return url
+    except Exception as exc:
+        raise RuntimeError("A secure artifact download link could not be created.") from exc

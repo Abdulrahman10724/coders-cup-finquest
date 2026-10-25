@@ -74,6 +74,12 @@ class ArtifactMetadata(BaseModel):
     sha256: str
 
 
+class ArtifactDownload(BaseModel):
+    url: str
+    expires_in: int = 60
+    filename: str
+
+
 class ExecutionResult(BaseModel):
     execution_id: UUID
     status: ExecutionStatus

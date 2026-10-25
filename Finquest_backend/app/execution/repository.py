@@ -8,6 +8,7 @@ from psycopg.errors import UniqueViolation
 from app.core.config import Settings
 from app.core.security import AuthenticatedUser
 from app.execution.schemas import ExecutionCreate, TERMINAL_STATUSES
+from app.execution.artifacts import signed_artifact_download
 from app.repositories.competition import CompetitionRepository
 
 
@@ -178,6 +179,27 @@ class ExecutionRepository:
                 (execution_id,),
             ).fetchone()
         return self._record(row)
+
+    def artifact_download(self, execution_id: UUID, artifact_id: UUID) -> dict:
+        team_id = self._team_id()
+        job = self.connection.execute(
+            "select id from public.execution_jobs where id=%s and team_id=%s",
+            (execution_id, team_id),
+        ).fetchone()
+        if not job:
+            raise HTTPException(404, "Execution job not found.")
+        artifact = self.connection.execute(
+            """select filename,storage_path from public.execution_artifacts
+               where id=%s and execution_id=%s and team_id=%s""",
+            (artifact_id, execution_id, team_id),
+        ).fetchone()
+        if not artifact:
+            raise HTTPException(404, "Execution artifact not found.")
+        try:
+            url = signed_artifact_download(self.settings, artifact["storage_path"])
+        except RuntimeError as exc:
+            raise HTTPException(502, "A secure artifact download link could not be created.") from exc
+        return {"url": url, "expires_in": 60, "filename": artifact["filename"]}
 
     def readiness(self) -> dict:
         row = self.connection.execute(

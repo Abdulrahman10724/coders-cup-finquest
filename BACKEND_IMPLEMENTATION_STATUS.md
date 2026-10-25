@@ -1,14 +1,15 @@
 ﻿# FinQuest Backend Implementation Status
 
-**Updated:** 2026-10-25
+**Updated:** 2026-10-26
 **Backend:** `Finquest_backend`
 
 ## Verification boundary
 
-- **Verified locally:** 43 pytest tests pass for the existing API plus execution contracts, authorization rules, queue claiming, dataset integrity, fail-closed runtime handling, hardened container command construction, and bounded output. Five tests skip: four real-container probes because Docker is unavailable and one Windows symlink-policy probe because this account cannot create symlinks.
+- **Verified locally:** 46 pytest tests pass for the existing API plus execution contracts, authorization rules, queue claiming, dataset integrity, fail-closed runtime handling, artifact authorization, hardened container command construction, bounded output, and safe startup diagnostics. Five tests skip: four real-container probes because the test process cannot access the Docker engine and one Windows symlink-policy probe because this account cannot create symlinks.
 - **Verified in embedded PostgreSQL:** 13 migration, schema, RLS, isolation, concurrency, state-transition, immutability, and repeatability checks pass with all five tracked migrations.
-- **Hosted Supabase:** all four migrations are applied and the schema/security assertions passed. Authenticated browser requests to `/me`, `/rounds`, and `/story-events` returned 200 after deployment.
-- **Not live end-to-end verified:** story completion POST, Storage upload/download, seeded content, and draft/finalize behavior against hosted Supabase.
+- **Hosted Supabase:** all five tracked migrations are applied (`5 applied, 0 pending`) and the schema/security assertions pass.
+- **Execution deployment boundary:** Docker Desktop and the pinned image were visible to the normal user session, and a worker previously reported `ready`. The first authenticated queue-to-worker probe reached the worker but failed during sandbox startup. The currently observed worker heartbeat is stale and reports `unavailable`; API and worker processes must be restarted with the current code before repeating the probe.
+- **Not live end-to-end verified:** successful Python/Pandas/NumPy execution, runtime isolation controls, artifact download, the browser execution journey, story completion POST, seeded content, and draft/finalize behavior against hosted Supabase.
 
 ## 1. Fully implemented and verified foundations
 
@@ -48,6 +49,7 @@
 | `GET /api/v1/executions/{id}` | Team-owned authoritative execution status |
 | `GET /api/v1/executions/{id}/result` | Immutable terminal output, exit metadata and artifact metadata |
 | `POST /api/v1/executions/{id}/cancel` | Atomic queued cancellation or worker-coordinated running cancellation |
+| `POST /api/v1/executions/{id}/artifacts/{artifact_id}/download-url` | Verifies team ownership and returns a short-lived private artifact URL |
 
 These paths contain substantive database or Storage behavior; they do not return canned success responses. Local tests do not prove all of them against a real participant and hosted Storage.
 
@@ -84,7 +86,7 @@ The API and migration persist one optional marker on `profiles`, and the endpoin
 
 ### Secure execution engine
 
-The PostgreSQL queue, state machine, fencing tokens, leases, cancellation, independent worker, streamed dataset staging, bounded/sanitized output, private artifact storage, and hardened Docker command are implemented. Docker is absent locally, so actual isolated Python/Pandas/NumPy execution and runtime enforcement are not demonstrated. The fifth migration is not deployed to hosted Supabase. This capability remains **implemented but operationally unverified**, not complete.
+The PostgreSQL queue, state machine, fencing tokens, leases, cancellation, independent worker, streamed dataset staging, bounded/sanitized output, private artifact storage/download, hardened Docker command, and safe sandbox-startup diagnostics are implemented. The fifth migration is deployed to hosted Supabase. Docker and the pinned image have been available in the normal user session, but the first authenticated queue-to-worker probe failed during sandbox startup; therefore actual isolated Python/Pandas/NumPy execution and runtime enforcement are still not demonstrated. This capability remains **implemented but operationally unverified**, not complete.
 
 ## 4. Mock or placeholder functionality
 
@@ -95,7 +97,7 @@ The PostgreSQL queue, state machine, fencing tokens, leases, cancellation, indep
 
 ## 5. Missing backend modules
 
-- Signed execution-artifact download API and immutable dataset cache.
+- Immutable dataset cache.
 - Production sandbox deployment and real isolation verification, preferably with gVisor or a microVM boundary.
 - Automated evaluation and result APIs.
 - Judge assignment, review, feedback, and score release.
@@ -117,7 +119,7 @@ Connected:
 
 Gaps:
 
-- The execution API exists locally, but the frontend editor/console is deliberately not connected until Step B. Evaluation, score, leaderboard, judge, organizer, clues, simulation, and decision UI still have no corresponding working APIs.
+- The Round 1 editor/console is connected to the execution API, including queueing, status polling, cancellation, history, results, and signed artifact downloads. Its browser-to-Docker journey is not yet operationally verified. Evaluation, score, leaderboard, judge, organizer, clues, simulation, and decision UI still have no corresponding working APIs.
 - Round 2/3 deliberately show a boundary instead of accepting fake decisions.
 - Dashboard cannot show simulated financial aggregates because no authoritative service exists.
 - Fresh-profile versus returning-session behavior and the Welcome handoff still need a manual multi-browser journey check against hosted Supabase.
@@ -132,7 +134,7 @@ Tracked migrations:
 4. `20261024000100_participant_intro.sql`: nullable `profiles.intro_completed_at` marker.
 5. `20261025000100_execution_engine.sql`: durable execution queue/results/artifacts, state guards, leases, team isolation, concurrency constraint, worker registry, and private artifact bucket.
 
-The first four migrations are recorded on the configured hosted project. The fifth migration passes the embedded PostgreSQL harness but has **not** been applied remotely. There is still no current proof that development seeds or the tracked CSV object exist remotely.
+All five migrations are recorded on the configured hosted project, with `5 applied, 0 pending`, and the schema verifier passes. This verifies schema deployment, not seeded content or object availability; there is still no complete hosted proof for every development seed and tracked CSV object.
 
 ## 8. Security and architecture findings
 
@@ -145,8 +147,8 @@ Remaining risks include the privileged database role, no API rate limiting, Auth
 1. Test fresh login → Welcome → dashboard, returning-session behavior, logout, and protected-route redirects in separate browser profiles against hosted Supabase.
 2. Add hosted tests for active/suspended membership, release gates, cross-team denial, dataset access, draft conflicts, uploads, finalization, and receipts.
 3. Introduce a least-privilege application database role.
-4. Install a dedicated Linux sandbox worker, build/promote the pinned image, prefer gVisor, apply the fifth migration with explicit authorization, and pass the real-container probes.
-5. Connect the Round 1 editor/console to the execution API in Step B after the sandbox is operationally verified.
+4. Restart the API and worker with the current code, resolve the reported sandbox-startup diagnostic, and pass the authenticated A-L execution pipeline plus browser probe.
+5. Deploy a dedicated Linux sandbox worker, build/promote the pinned image by digest, and prefer gVisor before a hostile public multi-team event.
 6. Implement automated evaluation, then Round 2/3 decisions and deterministic simulation state.
 7. Add judge, organizer, score/leaderboard, clues, and participant feedback APIs.
 8. Replace whole-file CSV preview with a scalable strategy and add rate limits, metrics, and orphan reconciliation.

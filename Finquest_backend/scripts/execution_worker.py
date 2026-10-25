@@ -110,7 +110,8 @@ class ExecutionWorker:
                 challenge_id=job["challenge_id"], status=result.status, duration_ms=result.duration_ms,
                 output_truncated=result.output_truncated)
             if result.status == "infrastructure_error":
-                self.repository.register("unavailable", diagnostic="Sandbox startup failed.")
+                detail = result.infrastructure_diagnostic or "docker_process_failure"
+                self.repository.register("unavailable", diagnostic=f"Sandbox startup failed ({detail}).")
                 return False
             return True
         except DatasetPreparationError:

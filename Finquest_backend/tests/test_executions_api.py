@@ -56,6 +56,11 @@ class FakeRepository:
     def readiness(self):
         return {"available": False, "runtime_identifier": "test-runtime", "ready_workers": 0, "last_heartbeat_at": None}
 
+    def artifact_download(self, _execution_id, _artifact_id):
+        if self.error:
+            raise self.error
+        return {"url": "https://storage.example/signed", "expires_in": 60, "filename": "summary.csv"}
+
 
 def client_with(repo: FakeRepository) -> TestClient:
     app = create_app(settings())
@@ -123,3 +128,14 @@ def test_pending_results_history_readiness_and_cancel_contracts():
     assert readiness.status_code == 200 and readiness.json()["available"] is False
     cancelled = client.post(f"/api/v1/executions/{execution_id}/cancel")
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+
+
+def test_artifact_download_contract_is_execution_scoped():
+    repo = FakeRepository()
+    response = client_with(repo).post(
+        f"/api/v1/executions/{repo.created['execution_id']}/artifacts/{uuid4()}/download-url"
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "url": "https://storage.example/signed", "expires_in": 60, "filename": "summary.csv",
+    }

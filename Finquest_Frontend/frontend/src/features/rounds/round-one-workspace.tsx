@@ -1,72 +1,99 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronRight,
-  FileCode,
-  FileText,
-  Film,
-  Folder,
-  LoaderCircle,
-  Maximize2,
-  Paperclip,
-  Play,
-  Save,
-  ShieldCheck,
+  ChevronRight, CircleStop, Database, FileCode, FileText, Film, Folder,
+  LoaderCircle, Maximize2, Paperclip, Play, RotateCcw, Save, ShieldCheck,
 } from "lucide-react";
+import { ExecutionConsole } from "@/features/execution/execution-console";
+import { PythonCodeEditor } from "@/features/execution/python-code-editor";
+import { MAX_SOURCE_BYTES, useExecutionSession } from "@/features/execution/use-execution-session";
 import { apiRequest, competitionApi } from "@/lib/api/client";
-import type { Challenge, RoundSummary, SubmissionDraft } from "@/types/api";
+import type { Challenge, Dataset, RoundSummary, SubmissionDraft } from "@/types/api";
 
-const STARTER_CODE = [
-  "import pandas as pd",
-  "",
-  "# Load the authorized Gringotts dataset after downloading it from the evidence vault.",
-  "dataset = pd.read_csv('data/authorized_dataset.csv')",
-  "",
-  "# Add your investigation below.",
-  "print(dataset.head())",
-].join("\n");
+function runtimePath(dataset?: Dataset) {
+  if (!dataset) return "/datasets/dataset_1.csv";
+  const suffix = dataset.original_filename.match(/\.(csv|json|xlsx)$/i)?.[0].toLowerCase();
+  return `/datasets/dataset_1${suffix ?? ".csv"}`;
+}
 
-type Panel = "terminal" | "results" | "tests";
-type RightTab = "question" | "notes";
+function starterCode(dataset?: Dataset) {
+  const path = runtimePath(dataset);
+  return [
+    "import pandas as pd",
+    "",
+    "# The selected official dataset is mounted read-only inside the sandbox.",
+    `dataset = pd.read_csv(${JSON.stringify(path)})`,
+    "",
+    "# Add your investigation below.",
+    "print(dataset.head())",
+  ].join("\n");
+}
+
+type RightTab = "question" | "notes" | "dataset";
 
 export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; challenge: Challenge }) {
   const workspace = useRef<HTMLDivElement>(null);
   const uploadInput = useRef<HTMLInputElement>(null);
-  const idempotency = useRef(crypto.randomUUID());
-  const [code, setCode] = useState(STARTER_CODE);
+  const [code, setCode] = useState(() => starterCode());
+  const [savedCode, setSavedCode] = useState(() => starterCode());
   const [notes, setNotes] = useState("");
   const [draft, setDraft] = useState<SubmissionDraft>();
+  const [datasets, setDatasets] = useState<Dataset[]>([]);
+  const [selectedDatasetId, setSelectedDatasetId] = useState("");
   const [rightTab, setRightTab] = useState<RightTab>("question");
-  const [panel, setPanel] = useState<Panel>("terminal");
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const execution = useExecutionSession(challenge.id);
+
+  const selectedDataset = useMemo(
+    () => datasets.find((item) => item.id === selectedDatasetId),
+    [datasets, selectedDatasetId],
+  );
+  const acceptedPath = execution.record?.datasets.find((item) => item.id === selectedDatasetId)?.path;
+  const unsaved = code !== savedCode;
+  const sourceBytes = useMemo(() => new TextEncoder().encode(code).byteLength, [code]);
 
   useEffect(() => {
     let current = true;
-    competitionApi.submissions()
-      .then((data) => {
+    Promise.all([competitionApi.submissions(), competitionApi.datasets()])
+      .then(([submissionData, datasetData]) => {
         if (!current) return;
-        const existing = data.drafts.find((item) => item.challenge_id === challenge.id);
+        const existing = submissionData.drafts.find((item) => item.challenge_id === challenge.id);
+        const authorized = datasetData.filter((item) => item.challenge_id === challenge.id || item.id === challenge.dataset_id);
         setDraft(existing);
-        if (existing?.code) setCode(existing.code);
+        setDatasets(authorized);
+        const initialDataset = authorized.find((item) => item.id === challenge.dataset_id) ?? authorized[0];
+        setSelectedDatasetId(initialDataset?.id ?? "");
+        const initialCode = existing?.code || starterCode(initialDataset);
+        setCode(initialCode);
+        setSavedCode(initialCode);
         const savedNotes = existing?.structured_answer.investigator_notes;
         if (typeof savedNotes === "string") setNotes(savedNotes);
       })
       .catch((reason) => {
-        if (current) setError(reason instanceof Error ? reason.message : "Draft could not be loaded.");
+        if (current) setError(reason instanceof Error ? reason.message : "Workspace data could not be loaded.");
       });
     return () => { current = false; };
-  }, [challenge.id]);
+  }, [challenge.dataset_id, challenge.id]);
+
+  useEffect(() => {
+    function protectUnsaved(event: BeforeUnloadEvent) {
+      if (!unsaved) return;
+      event.preventDefault();
+    }
+    window.addEventListener("beforeunload", protectUnsaved);
+    return () => window.removeEventListener("beforeunload", protectUnsaved);
+  }, [unsaved]);
 
   async function saveDraft(): Promise<boolean> {
     setPending("save");
     setError("");
     setNotice("");
     try {
-      const saved = await apiRequest<SubmissionDraft>("/submissions/" + challenge.id + "/draft", {
+      const saved = await apiRequest<SubmissionDraft>(`/submissions/${challenge.id}/draft`, {
         method: "PUT",
         body: JSON.stringify({
           structured_answer: { ...(draft?.structured_answer ?? {}), investigator_notes: notes },
@@ -75,31 +102,12 @@ export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; c
         }),
       });
       setDraft(saved);
+      setSavedCode(saved.code ?? code);
       setNotice("Draft code and investigation notes saved to the team vault.");
       return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Draft could not be saved.");
       return false;
-    } finally {
-      setPending("");
-    }
-  }
-
-  async function finalize() {
-    if (!confirm("Finalize this response? It will be recorded permanently in the official submission ledger.")) return;
-    if (!await saveDraft()) return;
-    setPending("finalize");
-    setError("");
-    try {
-      await apiRequest("/submissions/" + challenge.id + "/finalize", {
-        method: "POST",
-        body: JSON.stringify({ idempotency_key: idempotency.current }),
-      });
-      setDraft(undefined);
-      idempotency.current = crypto.randomUUID();
-      setNotice("Official solution finalized and recorded.");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Finalization failed. Your draft remains recoverable.");
     } finally {
       setPending("");
     }
@@ -112,10 +120,10 @@ export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; c
     const body = new FormData();
     body.set("file", file);
     try {
-      await apiRequest("/submissions/" + challenge.id + "/files", { method: "POST", body });
+      await apiRequest(`/submissions/${challenge.id}/files`, { method: "POST", body });
       const data = await competitionApi.submissions();
       setDraft(data.drafts.find((item) => item.challenge_id === challenge.id));
-      setNotice(file.name + " attached to the private team draft.");
+      setNotice(`${file.name} attached to the private team draft.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Evidence upload failed.");
     } finally {
@@ -123,89 +131,96 @@ export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; c
     }
   }
 
+  function resetCode() {
+    if (unsaved && !confirm("Replace the current unsaved code with the official starter script?")) return;
+    setCode(starterCode(selectedDataset));
+    setNotice("Starter script restored locally. Save the draft to persist it.");
+  }
+
   async function maximize() {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await workspace.current?.requestFullscreen();
   }
 
-  return <section ref={workspace} className="round-one-ide flex h-full min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--workspace)] shadow-[var(--shadow-lg)]">
-    <header className="flex h-14 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--navigation)] px-5">
-      <div className="flex items-center gap-2 font-mono text-xs text-[var(--muted)]">
-        <span className="font-cinzel font-semibold text-[var(--gold-light)]">{round.title}</span>
-        <ChevronRight size={13} className="text-[var(--gold)]" aria-hidden="true" />
-        <span className="text-[var(--foreground)]">Code Editor</span>
+  return <section ref={workspace} className="round-one-ide">
+    <header className="round-one-toolbar">
+      <div className="round-one-context">
+        <span>{round.title}</span><ChevronRight aria-hidden="true" /><strong>Python investigation</strong>
+        <i className={unsaved ? "is-unsaved" : "is-saved"}>{unsaved ? "Local changes" : draft ? `Draft revision ${draft.revision}` : "Starter code"}</i>
       </div>
-      <div className="flex items-center gap-3">
-        <Link href={`/rounds/${round.id}/cinematic`} className="hidden items-center gap-2 rounded border border-[var(--border)] bg-[var(--surface-interactive)] px-3 py-2 font-cinzel text-xs text-[var(--gold-light)] hover:bg-[var(--surface-hover)] lg:flex"><Film size={13} aria-hidden="true" /> Replay visual story</Link>
-        <button className="flex cursor-not-allowed items-center gap-2 rounded-full border border-[var(--alpha-gold-19)] bg-[var(--surface-elevated)] px-4 py-1.5 font-mono text-xs text-[var(--muted)] opacity-70" disabled title="Python sandbox is planned for the execution phase">
-          <Play size={12} aria-hidden="true" /> Runner unavailable
-        </button>
+      <div className="round-one-actions">
+        <Link href={`/rounds/${round.id}/cinematic`}><Film aria-hidden="true" /> Replay story</Link>
+        {execution.isActive ? <button className="runner-stop" onClick={() => void execution.cancel()} disabled={execution.record?.cancel_requested}>
+          {execution.record?.cancel_requested ? <LoaderCircle className="spin" aria-hidden="true" /> : <CircleStop aria-hidden="true" />}
+          {execution.record?.cancel_requested ? "Stopping…" : "Stop"}
+        </button> : <button
+          className="runner-start"
+          onClick={() => void execution.run(code, selectedDatasetId ? [selectedDatasetId] : [])}
+          disabled={!code.trim() || sourceBytes > MAX_SOURCE_BYTES}
+        ><Play aria-hidden="true" /> Run Code</button>}
         <button className="icon-button" aria-label="Toggle fullscreen workspace" onClick={() => void maximize()}><Maximize2 aria-hidden="true" /></button>
       </div>
     </header>
 
-    <div className="grid min-h-0 flex-1 grid-cols-[190px_minmax(0,1fr)_300px] border-b border-[var(--border)] max-[1180px]:grid-cols-[170px_minmax(0,1fr)]">
-      <aside className="border-r border-[var(--border)] bg-[var(--navigation)]/70">
-        <div className="flex items-center gap-2 border-b border-[var(--divider)] p-3 font-cinzel text-[10px] uppercase tracking-wider text-[var(--muted)]"><Folder size={14} className="text-[var(--gold)]" aria-hidden="true" /> Files</div>
-        <div className="space-y-5 p-3 font-mono text-[11px]">
-          <div>
-            <p className="flex items-center gap-2 py-1 text-[var(--muted)]"><Folder size={13} className="text-[var(--gold)]" aria-hidden="true" /> data/</p>
-            <div className="ml-2 border-l border-[var(--divider)] pl-3">
-              {challenge.dataset_id ? <Link href={"/datasets?dataset=" + challenge.dataset_id} className="flex items-center gap-2 py-2 text-[var(--muted-quiet)] hover:text-[var(--gold-light)]"><FileText size={12} aria-hidden="true" /> authorized_dataset.csv</Link> : <span className="block py-2 text-[var(--muted-quiet)]">No dataset released</span>}
-            </div>
-          </div>
-          <div>
-            <p className="flex items-center gap-2 py-1 text-[var(--muted)]"><Folder size={13} className="text-[var(--gold)]" aria-hidden="true" /> scripts/</p>
-            <div className="ml-2 border-l border-[var(--divider)] pl-2">
-              <button className="flex w-full items-center gap-2 rounded bg-[var(--surface-selected)] px-2 py-2 text-left text-[var(--gold-light)]"><FileCode size={12} className="text-[var(--gold)]" aria-hidden="true" /> analysis.py</button>
-            </div>
-          </div>
-          {draft?.files.length ? <div><p className="mb-2 text-[var(--muted)]">evidence/</p>{draft.files.map((file) => <p key={file.id} className="flex items-center gap-2 py-1 text-[var(--color-success-text)]"><ShieldCheck size={12} aria-hidden="true" /><span className="truncate">{file.original_filename}</span></p>)}</div> : null}
+    <div className="round-one-grid">
+      <aside className="round-file-tree">
+        <header><Folder aria-hidden="true" /> Files</header>
+        <div>
+          <p><Folder aria-hidden="true" /> datasets/</p>
+          {selectedDataset ? <Link href={`/datasets?dataset=${selectedDataset.id}`}><FileText aria-hidden="true" /><span>{selectedDataset.original_filename}<small>{acceptedPath ?? runtimePath(selectedDataset)}</small></span></Link> : <span className="tree-empty">No dataset selected</span>}
+          <p><Folder aria-hidden="true" /> scripts/</p>
+          <button className="tree-active"><FileCode aria-hidden="true" /> analysis.py</button>
+          {draft?.files.length ? <div className="tree-evidence"><p>evidence/</p>{draft.files.map((file) => <span key={file.id}><ShieldCheck aria-hidden="true" />{file.original_filename}</span>)}</div> : null}
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-col">
-        <div className="flex h-9 items-center border-b border-[var(--border)] bg-[var(--navigation)] px-4">
-          <div className="flex h-full items-center gap-2 border-t-2 border-[var(--gold)] bg-[var(--workspace)] px-3 font-mono text-xs text-[var(--gold-light)]"><FileCode size={13} aria-hidden="true" /> analysis.py</div>
-        </div>
-        <textarea value={code} onChange={(event) => setCode(event.target.value)} spellCheck={false} aria-label="Python analysis draft" className="min-h-0 w-full flex-1 resize-none border-0 bg-[var(--workspace)] p-5 font-mono text-xs leading-6 text-[var(--gold-light)] outline-none selection:bg-[var(--alpha-gold-27)]" />
+      <div className="round-editor-pane">
+        <header>
+          <span><FileCode aria-hidden="true" /> analysis.py {unsaved ? <b aria-label="Unsaved changes">●</b> : null}</span>
+          <div><span>{sourceBytes.toLocaleString()} / {MAX_SOURCE_BYTES.toLocaleString()} bytes</span><button onClick={resetCode}><RotateCcw aria-hidden="true" /> Reset</button></div>
+        </header>
+        <PythonCodeEditor value={code} onChange={(value) => { setCode(value); execution.clearError(); setNotice(""); }} />
       </div>
 
-      <aside className="flex flex-col border-l border-[var(--border)] bg-[var(--navigation)]/90 max-[1180px]:col-span-2 max-[1180px]:border-l-0 max-[1180px]:border-t">
-        <div className="flex h-9 items-center gap-2 border-b border-[var(--border)] px-3">
-          {(["question", "notes"] as RightTab[]).map((tab) => <button key={tab} onClick={() => setRightTab(tab)} className={rightTab === tab ? "rounded border border-[var(--border)] bg-[var(--surface-selected)] px-3 py-1 font-cinzel text-xs capitalize text-[var(--gold-light)]" : "px-3 py-1 font-cinzel text-xs capitalize text-[var(--muted)]"}>{tab}</button>)}
+      <aside className="round-investigation-pane">
+        <div className="round-side-tabs">
+          {(["question", "notes", "dataset"] as RightTab[]).map((tab) => <button key={tab} onClick={() => setRightTab(tab)} className={rightTab === tab ? "is-active" : ""}>{tab}</button>)}
         </div>
-        <div className="flex flex-1 flex-col justify-between gap-5 p-4">
-          {rightTab === "question" ? <div className="space-y-4">
-            <div className="rounded border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
-              <p className="font-cinzel text-xs font-semibold text-[var(--gold-light)]">Investigation objective</p>
-              <p className="mt-2 font-spectral text-xs leading-5 text-[var(--parchment)]">{challenge.briefing}</p>
-            </div>
-            <div><p className="mb-2 font-cinzel text-[10px] uppercase tracking-wider text-[var(--muted)]">Required deliverables</p><ul className="space-y-2">{challenge.deliverables.map((item) => <li key={item} className="flex gap-2 font-spectral text-xs leading-5 text-[var(--muted)]"><span className="text-[var(--gold)]">◆</span>{item}</li>)}</ul></div>
-          </div> : <div><label htmlFor="investigator-notes" className="mb-2 block font-cinzel text-[10px] uppercase tracking-wider text-[var(--muted)]">Investigator findings</label><textarea id="investigator-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Record evidence references and findings…" className="h-64 w-full resize-none rounded border border-[var(--border)] bg-[var(--surface-elevated)] p-3 font-spectral text-xs leading-5 text-[var(--parchment)] outline-none focus:border-[var(--gold)]" /></div>}
-          <div className="space-y-3 border-t border-[var(--divider)] pt-4">
-            {error ? <p role="alert" className="text-xs text-[var(--color-danger-text)]">{error}</p> : null}
-            {notice ? <p role="status" className="text-xs text-[var(--color-success-text)]">{notice}</p> : null}
-            <div className="flex items-center justify-between gap-3">
-              <button className="flex items-center gap-2 font-cinzel text-[10px] text-[var(--muted)] hover:text-[var(--gold-light)]" onClick={() => uploadInput.current?.click()} disabled={Boolean(pending)}><Paperclip size={13} aria-hidden="true" /> Attach file</button>
-              <input ref={uploadInput} className="sr-only" type="file" accept=".py,.ipynb,.csv,.pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ""; }} />
-              <button className="button button-gold" onClick={() => void saveDraft()} disabled={Boolean(pending)}>{pending === "save" ? <LoaderCircle className="spin" aria-hidden="true" /> : <Save aria-hidden="true" />}{pending === "save" ? "Saving…" : "Save draft"}</button>
-            </div>
-            <button className="button button-outline w-full" onClick={() => void finalize()} disabled={Boolean(pending)}>{pending === "finalize" ? <LoaderCircle className="spin" aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}{pending === "finalize" ? "Finalizing…" : "Finalize official solution"}</button>
+        <div className="round-side-content">
+          {rightTab === "question" ? <div className="round-question">
+            <section><p>Investigation objective</p><h2>{challenge.title}</h2><span>{challenge.briefing}</span></section>
+            <div><p>Required deliverables</p><ul>{challenge.deliverables.map((item) => <li key={item}><span>◆</span>{item}</li>)}</ul></div>
+          </div> : null}
+          {rightTab === "notes" ? <div className="round-notes"><label htmlFor="investigator-notes">Investigator findings</label><textarea id="investigator-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Record evidence references and findings…" /></div> : null}
+          {rightTab === "dataset" ? <div className="round-dataset-selector">
+            <div><Database aria-hidden="true" /><span><strong>Official evidence</strong><small>Only challenge-authorized files can enter the sandbox.</small></span></div>
+            {datasets.length ? <label><span>Selected dataset</span><select value={selectedDatasetId} onChange={(event) => setSelectedDatasetId(event.target.value)} disabled={execution.isActive}>
+              <option value="">Run without a dataset</option>
+              {datasets.map((dataset) => <option key={dataset.id} value={dataset.id}>{dataset.original_filename}</option>)}
+            </select></label> : <p>No execution dataset has been released for this challenge.</p>}
+            {selectedDataset ? <article><strong>{selectedDataset.name}</strong><p>{selectedDataset.description}</p><code>{acceptedPath ?? runtimePath(selectedDataset)}</code><small>{acceptedPath ? "Path confirmed by the execution API." : "The API confirms the final read-only path when the job is accepted."}</small></article> : null}
+          </div> : null}
+
+          <div className="round-draft-actions">
+            {error ? <p role="alert" className="round-error">{error}</p> : null}
+            {execution.error ? <p role="alert" className="round-error">{execution.error}</p> : null}
+            {notice ? <p role="status" className="round-notice">{notice}</p> : null}
+            <div><button onClick={() => uploadInput.current?.click()} disabled={Boolean(pending)}><Paperclip aria-hidden="true" /> Attach evidence</button><input ref={uploadInput} className="sr-only" type="file" accept=".py,.ipynb,.csv,.pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ""; }} />
+              <button className="button button-gold" onClick={() => void saveDraft()} disabled={Boolean(pending)}>{pending === "save" ? <LoaderCircle className="spin" aria-hidden="true" /> : <Save aria-hidden="true" />}{pending === "save" ? "Saving…" : "Save Draft"}</button></div>
+            <Link className="button button-outline" href={`/challenges/${challenge.id}`}><ShieldCheck aria-hidden="true" /> Open Final Submission</Link>
+            <p className="submission-separation">Run Code tests the current local buffer. Save Draft and Final Submission remain separate official actions.</p>
           </div>
         </div>
       </aside>
     </div>
 
-    <div className="h-52 shrink-0 bg-[var(--navigation)]">
-      <div className="flex h-9 items-center gap-2 border-b border-[var(--border)] px-4">
-        {(["terminal", "results", "tests"] as Panel[]).map((item) => <button key={item} onClick={() => setPanel(item)} className={panel === item ? "h-full border-b-2 border-[var(--gold)] px-3 font-mono text-xs capitalize text-[var(--gold-light)]" : "px-3 font-mono text-xs capitalize text-[var(--muted-quiet)]"}>{item}</button>)}
-      </div>
-      <div className="p-5 font-mono text-xs leading-6">
-        {panel === "terminal" ? <><p className="font-semibold text-[var(--gold-light)]">$ finquest-run analysis.py</p><p className="text-[var(--color-warning-text)]">Execution unavailable: the isolated Python sandbox is not connected in this phase.</p><p className="text-[var(--muted)]">Save the draft or attach a .py/.ipynb file. Code is never executed inside the API server.</p></> : null}
-        {panel === "results" ? <><p className="text-[var(--muted)]">No authoritative execution result exists.</p><p className="text-[var(--muted-quiet)]">Results will appear here after the sandbox and execution-result API are implemented.</p></> : null}
-        {panel === "tests" ? <><p className="text-[var(--muted)]">Automated forensic tests are not available.</p><p className="text-[var(--muted-quiet)]">No fabricated pass/fail status is displayed.</p></> : null}
-      </div>
-    </div>
+    <ExecutionConsole
+      record={execution.record}
+      result={execution.result}
+      history={execution.history}
+      historyTotal={execution.historyTotal}
+      loadingHistory={execution.loadingHistory}
+      onOpenResult={(item) => void execution.openResult(item)}
+    />
   </section>;
 }

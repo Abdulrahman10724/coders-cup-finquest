@@ -39,3 +39,84 @@ export interface StoryEvent {
   id: string; round_id: string | null; event_type: string; title: string; content: string;
   speaker: string; visibility: string; published_at: string; read_at: string | null;
 }
+
+export type ExecutionStatus =
+  | "queued"
+  | "preparing"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "timed_out"
+  | "cancelled"
+  | "infrastructure_error";
+
+export interface ExecutionDataset {
+  id: string;
+  alias: string;
+  path: string;
+}
+
+export interface ExecutionRecord {
+  execution_id: string;
+  challenge_id: string;
+  round_id: string;
+  status: ExecutionStatus;
+  runtime: "python";
+  runtime_identifier: string;
+  created_at: string;
+  claimed_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  cancel_requested: boolean;
+  error_category: string | null;
+  datasets: ExecutionDataset[];
+}
+
+export interface ExecutionArtifact {
+  id: string;
+  filename: string;
+  media_type: string;
+  size_bytes: number;
+  sha256: string;
+}
+
+export interface ExecutionResult {
+  execution_id: string;
+  status: ExecutionStatus;
+  stdout: string;
+  stderr: string;
+  exit_code: number | null;
+  duration_ms: number;
+  runtime_identifier: string;
+  output_truncated: boolean;
+  resource_usage: Record<string, unknown>;
+  error_category: string | null;
+  artifacts: ExecutionArtifact[];
+}
+
+export interface ExecutionHistory {
+  items: ExecutionRecord[];
+  limit: number;
+  offset: number;
+  total: number;
+}
+
+export interface ExecutionReadiness {
+  available: boolean;
+  runtime_identifier: string;
+  ready_workers: number;
+  last_heartbeat_at: string | null;
+}
+
+export interface ExecutionCreate {
+  challenge_id: string;
+  language: "python";
+  source_code: string;
+  dataset_ids: string[];
+}
+
+export interface SignedArtifactDownload {
+  url: string;
+  expires_in: number;
+  filename: string;
+}

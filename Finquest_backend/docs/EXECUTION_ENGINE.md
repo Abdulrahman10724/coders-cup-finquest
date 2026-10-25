@@ -1,8 +1,8 @@
 # FinQuest secure execution engine
 
-**Phase:** 4 Step A  
+**Phase:** 4 Steps A and B
 **Runtime:** `python-3.12.8-numpy-2.1.3-pandas-2.2.3-v1`  
-**Deployment status:** implemented locally; the migration is not applied to hosted Supabase; real Docker isolation is not demonstrated on this workstation.
+**Deployment status:** all five migrations are applied to hosted Supabase and the Phase 4B API/UI integration is implemented. The first authenticated queue-to-worker probe failed during sandbox startup, so successful real Docker isolation is not yet demonstrated.
 
 ## Architecture
 
@@ -126,6 +126,7 @@ For an operational probe that handles at most one queued job:
 | `GET` | `/api/v1/executions/{id}` | Authoritative status and timestamps |
 | `GET` | `/api/v1/executions/{id}/result` | Terminal output, exit, duration, limits and artifacts; 409 while active |
 | `POST` | `/api/v1/executions/{id}/cancel` | Atomic queued cancellation or running cancellation request |
+| `POST` | `/api/v1/executions/{id}/artifacts/{artifact_id}/download-url` | Team-authorized short-lived private artifact URL |
 
 The client submits dataset UUIDs. The API accepts only the released dataset bound to
 the challenge. The response maps each accepted dataset to `/datasets/dataset_N.ext`.
@@ -144,9 +145,9 @@ claim exact CPU accounting.
 
 The sandbox may create up to five regular, non-symlink CSV, JSON, or text files under
 `/outputs`, totaling at most 10 MB. Valid files are hashed and stored in the private
-`finquest-execution-artifacts` bucket. Metadata is returned with the result. A signed
-artifact-download endpoint is intentionally deferred, so artifacts cannot yet be
-retrieved through the participant API.
+`finquest-execution-artifacts` bucket. Metadata is returned with the result. The
+participant may request a short-lived signed URL only after the API confirms ownership
+of both the execution and artifact.
 
 ## Verification and limitations
 
@@ -158,6 +159,19 @@ cd ..\Finquest_Frontend\frontend
 npm.cmd run test:db
 ```
 
+After starting the current API and worker in separate terminals, run the hosted
+authenticated pipeline and browser probes:
+
+```powershell
+.venv\Scripts\python.exe -m scripts.verify_execution_pipeline
+.venv\Scripts\python.exe -m scripts.verify_phase4b_browser
+```
+
+The pipeline probe creates a disposable Supabase Auth participant/team, exercises
+success and failure cases through the real API, PostgreSQL queue, worker and Docker
+sandbox, verifies draft separation, and removes its fixture. The browser probe runs
+the corresponding participant journey without printing credentials.
+
 The Python suite includes API/repository rules, fail-closed sandbox behavior, command
 hardening, bounded output, and conditional real-container probes. Real-container tests
 skip unless Docker and the pinned image are present. The embedded PostgreSQL harness
@@ -166,10 +180,14 @@ and immutable terminal results.
 
 Current limitations:
 
-- Docker is absent on the development workstation, so real Python, Pandas/NumPy,
-  network isolation, OOM, timeout, and cancellation have not been demonstrated here.
-- Migration `20261025000100_execution_engine.sql` is local and unapplied remotely.
-- No artifact download API exists.
+- Docker Desktop and the pinned image were available to the normal user session, and
+  a worker previously reported ready. The first authenticated execution reached the
+  worker but failed during sandbox startup. The last observed worker was stale and
+  unavailable; restart the API/worker with current code and use the safe diagnostic
+  category before retrying the verification scripts.
+- Successful Python, Pandas/NumPy, network isolation, timeout, output limit,
+  cancellation, artifact download, and browser execution have not yet passed the
+  real end-to-end probe on this workstation.
 - No immutable dataset cache exists; each run stages authorized objects independently.
 - Docker default seccomp is used unless an audited profile is configured.
 - No Prometheus exporter is included; structured JSON worker logs and readiness rows

@@ -31,6 +31,25 @@ class SandboxResult:
     duration_ms: int
     output_truncated: bool
     resource_usage: dict
+    infrastructure_diagnostic: str | None = None
+
+
+def _startup_diagnostic(stderr: str, exit_code: int | None) -> str:
+    """Return a bounded operator category without persisting Docker host details."""
+    lowered = stderr.lower()
+    categories = (
+        (("mounts denied", "is not shared"), "docker_mount_permission"),
+        (("invalid mount config",), "docker_mount_configuration"),
+        (("unknown flag", "unknown option"), "docker_option_unsupported"),
+        (("invalid argument",), "docker_invalid_option"),
+        (("permission denied", "access is denied"), "docker_permission_denied"),
+        (("no such image", "pull access denied"), "docker_image_missing"),
+        (("cannot connect", "daemon is not running"), "docker_daemon_unavailable"),
+    )
+    for fragments, category in categories:
+        if any(fragment in lowered for fragment in fragments):
+            return category
+    return f"docker_exit_{exit_code}" if exit_code is not None else "docker_process_failure"
 
 
 class _BoundedOutput:
@@ -152,11 +171,14 @@ class DockerSandbox:
         self.assert_available()
         started = time.monotonic()
         output = _BoundedOutput(self.limits.output_bytes)
-        process = subprocess.Popen(
-            self._command(execution_id, code_dir, datasets_dir, outputs_dir),
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env=self.clean_environment,
-        )
+        try:
+            process = subprocess.Popen(
+                self._command(execution_id, code_dir, datasets_dir, outputs_dir),
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=self.clean_environment,
+            )
+        except OSError as exc:
+            raise SandboxUnavailable("The Docker sandbox process could not be started.") from exc
         threads = [
             threading.Thread(target=output.consume, args=("stdout", process.stdout), daemon=True),
             threading.Thread(target=output.consume, args=("stderr", process.stderr), daemon=True),
@@ -218,6 +240,7 @@ class DockerSandbox:
 
         duration_ms = round((time.monotonic() - started) * 1000)
         stdout, stderr = output.text("stdout"), output.text("stderr")
+        infrastructure_diagnostic = None
         if forced_status == "cancelled":
             status, category, exit_code = "cancelled", "cancelled", None
         elif forced_status == "timed_out":
@@ -225,6 +248,7 @@ class DockerSandbox:
         elif forced_status == "output_limit":
             status, category = "failed", "output_limit"
         elif forced_status == "infrastructure_error" or exit_code in {125, 126, 127}:
+            infrastructure_diagnostic = _startup_diagnostic(stderr, exit_code)
             status, category, stderr = "infrastructure_error", "sandbox_startup", "The isolated runtime could not be started."
         elif oom_killed:
             status, category = "failed", "out_of_memory"
@@ -242,4 +266,5 @@ class DockerSandbox:
                            "pids": self.limits.pid_limit, "wall_seconds": self.limits.wall_seconds},
                 "oom_killed": oom_killed,
             },
+            infrastructure_diagnostic=infrastructure_diagnostic,
         )

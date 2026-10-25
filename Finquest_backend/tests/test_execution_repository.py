@@ -108,3 +108,27 @@ def test_configured_source_limit_is_enforced_before_database_access():
         repo.create(payload(challenge_id, source="x" * 1025))
     assert caught.value.status_code == 413
     assert not repo.connection.queries
+
+
+def test_artifact_download_requires_team_owned_execution_and_artifact(monkeypatch):
+    execution_id, artifact_id, team_id = uuid4(), uuid4(), uuid4()
+
+    class ArtifactConnection:
+        def execute(self, query, params=None):
+            normalized = " ".join(query.split())
+            if "from public.execution_jobs" in normalized:
+                return Result({"id": execution_id} if params == (execution_id, team_id) else None)
+            if "from public.execution_artifacts" in normalized:
+                return Result({"filename": "summary.csv", "storage_path": "team/run/summary.csv"})
+            return Result()
+
+    repo = repository(ArtifactConnection(), Competition())
+    repo._team_id = lambda: team_id
+    monkeypatch.setattr("app.execution.repository.signed_artifact_download", lambda *_args: "https://signed.example/file")
+    assert repo.artifact_download(execution_id, artifact_id) == {
+        "url": "https://signed.example/file", "expires_in": 60, "filename": "summary.csv",
+    }
+
+    with pytest.raises(HTTPException) as caught:
+        repo.artifact_download(uuid4(), artifact_id)
+    assert caught.value.status_code == 404

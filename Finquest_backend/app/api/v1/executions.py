@@ -8,7 +8,7 @@ from app.core.database import get_database
 from app.core.security import AuthenticatedUser, get_current_user
 from app.execution.repository import ExecutionRepository
 from app.execution.schemas import (
-    ExecutionCreate, ExecutionHistory, ExecutionReadiness, ExecutionRecord, ExecutionResult,
+    ArtifactDownload, ExecutionCreate, ExecutionHistory, ExecutionReadiness, ExecutionRecord, ExecutionResult,
 )
 
 router = APIRouter(prefix="/executions", tags=["executions"])
@@ -56,3 +56,14 @@ def execution_result(execution_id: UUID, repo: ExecutionRepository = Depends(exe
 @router.post("/{execution_id}/cancel", response_model=ExecutionRecord)
 def cancel_execution(execution_id: UUID, repo: ExecutionRepository = Depends(execution_repository)):
     return repo.cancel(execution_id)
+
+
+@router.post(
+    "/{execution_id}/artifacts/{artifact_id}/download-url",
+    response_model=ArtifactDownload,
+)
+def artifact_download(
+    execution_id: UUID, artifact_id: UUID,
+    repo: ExecutionRepository = Depends(execution_repository),
+):
+    return repo.artifact_download(execution_id, artifact_id)

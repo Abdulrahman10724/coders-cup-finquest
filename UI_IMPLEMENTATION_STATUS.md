@@ -1,6 +1,6 @@
 ﻿# FinQuest UI Implementation Status
 
-**Updated:** 2026-10-25
+**Updated:** 2026-10-26
 **Frontend:** `Finquest_Frontend/frontend`
 **Excluded:** unrelated visualization directory
 
@@ -24,7 +24,7 @@
 | Round cinematic | `/rounds/[id]/cinematic` | route page + `round-cinematic.tsx`, `RoundVisualStory.tsx`, `score.ts` | Full-screen eight-scene cinematic | Calls `/rounds/{id}` before playback; deterministic Next/Back/Replay/Skip/auto-exit; routes to the matching workspace | Browser audio autoplay policy still needs manual verification |
 | Round register | `/rounds` | `src/app/(participant)/rounds/page.tsx` | Unified authenticated design | Real list, timing, status, and submission counts from `/rounds` | Completion remains challenge-submission based |
 | Round detail | `/rounds/[id]` | `src/app/(participant)/rounds/[id]/page.tsx` | Unified authenticated design | Real release gate and challenges from `/rounds/{id}` | Generic view |
-| Round 1 command | `/round-1` | route page + `features/rounds/round-one-workspace.tsx` | Restored IDE-style round design | Official round/challenge/dataset data, persisted code and notes, evidence upload, draft save, and finalization | Runner/results/tests honestly remain unavailable |
+| Round 1 command | `/round-1` | route page + `features/rounds/round-one-workspace.tsx`, `features/execution/*` | IDE-style unified round design | Official challenge/dataset data, Monaco Python editor, real execution queue/poll/cancel/history/results/artifacts, persisted code and notes, evidence upload, and revision-safe draft save | Unit/build verified; successful browser-to-Docker execution is not yet operationally verified; finalization remains a separate challenge action |
 | Round 2 boundary | `/round-2` | `src/app/(participant)/round-2/page.tsx`, `features/rounds/round-boundary.tsx` | Unified round design | Uses official state/detail and challenge links | Simulation and decisions are explicit future boundaries |
 | Round 3 boundary | `/round-3` | Same boundary component | Unified round design | Uses official state/detail and challenge links | Crisis simulation is not implemented |
 | Challenge register | `/challenges` | `src/app/(participant)/challenges/page.tsx` | Unified authenticated design | Real `/challenges` list and states | No organizer filters |
@@ -58,13 +58,13 @@ None of the active application routes retain the former palette or competing sid
 
 ## C. Partially redesigned pages
 
-No active route intentionally mixes two design systems. Round 2 and Round 3 are complete visual boundary screens but remain **functionally partial** because their planned decision/simulation services do not exist. Round 1 is connected for challenge/submission work but its runner is an explicit disabled state.
+No active route intentionally mixes two design systems. Round 2 and Round 3 are complete visual boundary screens but remain **functionally partial** because their planned decision/simulation services do not exist. Round 1 now includes the Phase 4B execution workbench, but the real browser-to-Docker path remains operationally unverified.
 
 ## D. Missing UI screens
 
 - Organizer/admin management for users, teams, rounds, challenges, datasets, story events, clues, and releases.
 - Judge queue, evaluation detail, feedback, and score release.
-- Execution progress, logs, artifacts, timeout, retry, and cancellation.
+- Automated evaluation feedback and scored test results after an execution or final submission.
 - Persisted Round 2/3 decision entry, simulation outcome, and replay/history.
 - API-backed leaderboard and released score detail.
 - Clue inventory and release surfaces.
@@ -75,7 +75,7 @@ No active route intentionally mixes two design systems. Round 2 and Round 3 are 
 ## E. UI/UX improvements remaining
 
 1. Run the full fresh-login → Welcome → dashboard → returning-login browser journey against hosted Supabase in genuinely separate browser profiles.
-2. Build execution/evaluation services before enabling runner output.
+2. Restart the current API/worker and pass the authenticated execution and browser verification probes before declaring the runner production-ready.
 3. Build deterministic Round 2/3 services before adding interactive financial decisions.
 4. Add organizer, judge, leaderboard, clue, and feedback screens only with authoritative APIs.
 5. Perform visual regression review at 1366, 1440, and 1920 px once browser automation is available.
@@ -93,15 +93,15 @@ No active route intentionally mixes two design systems. Round 2 and Round 3 are 
 - Type: Cinzel display, Spectral body, Marcellus SC labels, JetBrains Mono evidence/data.
 - Layout: one `CompetitionShell`, dark bordered panels, restrained document motifs, 4/8-derived spacing.
 - Motion: 120/190/260 ms interface tokens, one Motion-based Welcome reveal, and CSS Ken Burns/reveal/stamp/dust/parchment effects. One cancellable deadline controls cinematic advancement; `prefers-reduced-motion` suppresses decorative motion.
-- Components: `CompetitionShell`, `DashboardOverview`, `WelcomeTransition`, `RoundCinematic`, `RoundVisualStory`, `RoundOneWorkspace`, `SubmissionWorkbench`, brand primitives, shared buttons, and Radix Dialog.
+- Components: `CompetitionShell`, `DashboardOverview`, `WelcomeTransition`, `RoundCinematic`, `RoundVisualStory`, `RoundOneWorkspace`, `PythonCodeEditor`, `ExecutionConsole`, `SubmissionWorkbench`, brand primitives, shared buttons, and Radix Dialog.
 
 ## Verification
 
-- Backend tests: 25 passed.
-- Embedded PostgreSQL migration/security checks: 10 passed with all four migrations.
-- Frontend unit tests: 20 passed across 6 files, including Welcome, dashboard data, backend-gated round entry, natural eight-scene progression, manual navigation, replay, skip, and timer cleanup.
+- Backend tests: 46 passed and 5 skipped; four skips are Docker probes inaccessible to the test process and one is the Windows symlink-policy probe.
+- Embedded PostgreSQL migration/security checks: 13 passed with all five migrations; hosted migration status is 5 applied and 0 pending.
+- Frontend unit tests: 22 passed across 7 files, including Welcome, dashboard data, cinematic control, execution source validation, stale polling protection, cancellation, and separate draft/finalization behavior.
 - Frontend lint: passed.
 - Frontend typecheck: passed.
 - Frontend production build: passed.
 - Local unauthenticated HTTP checks: `/login` returned 200; `/dashboard` and `/rounds/round-1/cinematic` returned 307 to `/login`; FastAPI health returned 200.
-- Visual browser review: unavailable because the in-app browser kernel failed to initialize; no screenshot claim is made.
+- Phase 4B browser verification: Playwright coverage exists, but the real run is pending a restart of the API/worker and successful Docker probe; no end-to-end success claim is made.

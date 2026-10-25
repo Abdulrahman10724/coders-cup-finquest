@@ -34,3 +34,27 @@ export const competitionApi = {
   submissions: () => apiRequest<import("@/types/api").SubmissionsResponse>("/submissions"),
   story: () => apiRequest<import("@/types/api").StoryEvent[]>("/story-events"),
 };
+
+export const executionApi = {
+  create: (payload: import("@/types/api").ExecutionCreate, signal?: AbortSignal) =>
+    apiRequest<import("@/types/api").ExecutionRecord>("/executions", {
+      method: "POST", body: JSON.stringify(payload), signal,
+    }),
+  history: (challengeId: string, limit = 20, offset = 0, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ challenge_id: challengeId, limit: String(limit), offset: String(offset) });
+    return apiRequest<import("@/types/api").ExecutionHistory>(`/executions?${query}`, { signal });
+  },
+  readiness: (signal?: AbortSignal) =>
+    apiRequest<import("@/types/api").ExecutionReadiness>("/executions/readiness", { signal }),
+  status: (executionId: string, signal?: AbortSignal) =>
+    apiRequest<import("@/types/api").ExecutionRecord>(`/executions/${encodeURIComponent(executionId)}`, { signal }),
+  result: (executionId: string, signal?: AbortSignal) =>
+    apiRequest<import("@/types/api").ExecutionResult>(`/executions/${encodeURIComponent(executionId)}/result`, { signal }),
+  cancel: (executionId: string) =>
+    apiRequest<import("@/types/api").ExecutionRecord>(`/executions/${encodeURIComponent(executionId)}/cancel`, { method: "POST" }),
+  artifactDownload: (executionId: string, artifactId: string) =>
+    apiRequest<import("@/types/api").SignedArtifactDownload>(
+      `/executions/${encodeURIComponent(executionId)}/artifacts/${encodeURIComponent(artifactId)}/download-url`,
+      { method: "POST" },
+    ),
+};
