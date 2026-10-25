@@ -36,6 +36,7 @@ try {
     await db.exec(await sql("migrations/20261022000200_rls_and_storage.sql"));
     await db.exec(await sql("migrations/20261022000300_phase3_competition.sql"));
     await db.exec(await sql("migrations/20261024000100_participant_intro.sql"));
+    await db.exec(await sql("migrations/20261025000100_execution_engine.sql"));
   });
   await check("schema security assertions pass", async () => db.exec(await sql("tests/verify-schema.sql")));
   await check("development seed is repeatable", async () => {
@@ -95,6 +96,36 @@ try {
   await check("suspended teams lose access", async () => {
     await db.query("update public.teams set status='suspended' where id=$1",[teamA]);
     await asUser(alice, async () => assert.equal((await db.query("select count(*)::int as n from public.submissions")).rows[0].n,0));
+  });
+  await check("execution queue enforces one active job per team", async () => {
+    await db.query("update public.teams set status='active' where id=$1",[teamA]);
+    const job = (await db.query(`insert into public.execution_jobs
+      (team_id,user_id,challenge_id,round_id,source_code,runtime_identifier)
+      values($1,$2,$3,$4,'print(1)','test-runtime') returning id`,[teamA,alice,challenge,round])).rows[0].id;
+    await assert.rejects(db.query(`insert into public.execution_jobs
+      (team_id,user_id,challenge_id,round_id,source_code,runtime_identifier)
+      values($1,$2,$3,$4,'print(2)','test-runtime')`,[teamA,alice,challenge,round]), /unique constraint/);
+    await db.query("update public.execution_jobs set status='cancelled',finished_at=now(),error_category='cancelled' where id=$1",[job]);
+  });
+  await check("execution state and terminal results are immutable", async () => {
+    const job = (await db.query(`insert into public.execution_jobs
+      (team_id,user_id,challenge_id,round_id,source_code,runtime_identifier)
+      values($1,$2,$3,$4,'print(3)','test-runtime') returning id`,[teamA,alice,challenge,round])).rows[0].id;
+    await assert.rejects(db.query("update public.execution_jobs set status='succeeded',finished_at=now() where id=$1",[job]), /Invalid execution state transition/);
+    await db.query("update public.execution_jobs set status='cancelled',finished_at=now(),error_category='cancelled' where id=$1",[job]);
+    await assert.rejects(db.query("update public.execution_jobs set error_category=null where id=$1",[job]), /Terminal execution jobs are immutable/);
+    await db.query(`insert into public.execution_results(execution_id,duration_ms,runtime_identifier)
+      values($1,0,'test-runtime')`,[job]);
+    await assert.rejects(db.query("update public.execution_results set stdout='changed' where execution_id=$1",[job]), /immutable/);
+    await assert.rejects(db.query(`insert into public.execution_results(execution_id,duration_ms,runtime_identifier)
+      values($1,0,'test-runtime')`,[job]), /unique constraint/);
+  });
+  await check("execution records are isolated by team RLS", async () => {
+    const bobJob = (await db.query(`insert into public.execution_jobs
+      (team_id,user_id,challenge_id,round_id,source_code,runtime_identifier,status,finished_at,error_category)
+      values($1,$2,$3,$4,'print(4)','test-runtime','cancelled',now(),'cancelled') returning id`,[teamB,bob,challenge,round])).rows[0].id;
+    await asUser(alice, async () => assert.equal((await db.query("select count(*)::int n from public.execution_jobs where id=$1",[bobJob])).rows[0].n,0));
+    await asUser(bob, async () => assert.equal((await db.query("select count(*)::int n from public.execution_jobs where id=$1",[bobJob])).rows[0].n,1));
   });
   console.log(`${passed} database checks passed. Embedded PostgreSQL only; remote Supabase is not verified.`);
 } finally { await db.close(); }
