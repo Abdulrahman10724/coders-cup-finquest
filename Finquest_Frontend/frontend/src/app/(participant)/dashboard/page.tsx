@@ -9,6 +9,7 @@ import {
   Clock3,
   Database,
   FileCheck2,
+  Film,
   Landmark,
   MessageSquareText,
   ShieldAlert,
@@ -46,10 +47,13 @@ export default function DashboardPage() {
         </h1>
         <p className="mt-2 font-spectral text-sm text-[var(--muted)]">Live competition authority for {me.team.name}</p>
       </div>
-      <div className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-2 font-mono text-xs text-[var(--muted)]">
-        <Clock3 size={14} className="text-[var(--gold)]" aria-hidden="true" />
-        <span>Server synchronized</span>
-        <strong className="text-[var(--foreground)]">{synchronizedAt}</strong>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <Link href="/story?replay=1" className="flex items-center gap-2 rounded border border-[var(--border)] bg-[var(--surface-interactive)] px-4 py-2 font-cinzel text-xs text-[var(--gold-light)] transition-colors hover:bg-[var(--surface-hover)]"><Film size={14} aria-hidden="true" /> Replay visual story</Link>
+        <div className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-2 font-mono text-xs text-[var(--muted)]">
+          <Clock3 size={14} className="text-[var(--gold)]" aria-hidden="true" />
+          <span>Server synchronized</span>
+          <strong className="text-[var(--foreground)]">{synchronizedAt}</strong>
+        </div>
       </div>
     </header>
 

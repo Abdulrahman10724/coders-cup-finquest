@@ -75,7 +75,7 @@ The shell shows participant identity, official countdown, unread messages, activ
 
 - **Landing and briefing:** wide editorial sections, Gringotts imagery, concise competition information, and one clear login action.
 - **Login:** two-column institutional identity and credential panel; authenticated visitors enter `/story`, which resolves first-time or returning state.
-- **Opening story:** protected full-screen cinematic. Skip and completion persist the introduction marker before navigation.
+- **Opening story:** protected full-screen cinematic. Skip and completion persist the introduction marker before navigation; dashboard and Round 1 expose an explicit replay action for returning participants.
 - **Dashboard and registers:** dossier summaries, status marks, backend loading/error/empty states, and links to official records.
 - **Round 1:** restored IDE-style workspace with official briefing, released dataset link, persisted Python draft, evidence attachments, finalization, and an explicit unavailable runner/results/tests state.
 - **Rounds 2 and 3:** backend-controlled access, official challenge links, and a labelled future simulation boundary. No fabricated outcome is shown.

@@ -18,7 +18,7 @@
 | Landing | `/` | `src/app/page.tsx` | Unified public design | Public navigation and login CTA | Informational only |
 | Briefing | `/briefing` | `src/app/briefing/page.tsx` | Unified public design | Competition overview; entry through login | Public copy is static by design |
 | Login | `/login` | `src/app/login/page.tsx`, `src/features/auth/login-form.tsx` | Unified credential design | Real Supabase password auth; successful and already-authenticated visits enter `/story`, which resolves the durable marker | No recovery route |
-| First-entry story | `/story` | `src/app/(participant)/story/page.tsx`, `story-player.tsx` | Unified cinematic | Protected; reads `/me`; skip/finish POSTs `/me/intro-complete`; returning participants redirect | Intro migration is deployed; completion POST still needs a manual browser journey check |
+| First-entry story | `/story` | `src/app/(participant)/story/page.tsx`, `story-player.tsx` | Unified cinematic | Protected; reads `/me`; skip/finish POSTs `/me/intro-complete`; returning participants redirect; `/story?replay=1` supports explicit replay | Intro migration is deployed; completion POST still needs a manual browser journey check |
 | Dashboard | `/dashboard` | `src/app/(participant)/dashboard/page.tsx` | Unified authenticated design | `/me`, `/rounds`, `/story-events` | No aggregate finance/simulation API |
 | Round register | `/rounds` | `src/app/(participant)/rounds/page.tsx` | Unified authenticated design | Real list, timing, status, and submission counts from `/rounds` | Completion remains challenge-submission based |
 | Round detail | `/rounds/[id]` | `src/app/(participant)/rounds/[id]/page.tsx` | Unified authenticated design | Real release gate and challenges from `/rounds/{id}` | Generic view |
