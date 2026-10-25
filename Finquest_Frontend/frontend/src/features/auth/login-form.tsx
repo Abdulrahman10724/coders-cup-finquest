@@ -18,7 +18,8 @@ export function LoginForm() {
       email: String(data.get("email") ?? "").trim(), password: String(data.get("password") ?? ""),
     });
     if (authError) { setError("The email or password was not accepted."); setPending(false); return; }
-    router.replace("/story"); router.refresh();
+    sessionStorage.removeItem("finquest-welcome-deadline");
+    router.replace("/welcome"); router.refresh();
   }
 
   return <form className="login-form" onSubmit={submit} aria-describedby={error ? "login-error" : undefined}>

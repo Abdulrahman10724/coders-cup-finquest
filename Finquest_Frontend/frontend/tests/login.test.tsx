@@ -17,7 +17,7 @@ vi.mock("@/lib/supabase/client", () => ({
 describe("participant login", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("submits normalized credentials and enters the protected introduction resolver", async () => {
+  it("submits normalized credentials and enters the protected welcome transition", async () => {
     mocks.signIn.mockResolvedValue({ error: null });
     const user = userEvent.setup();
     render(<LoginForm />);
@@ -25,7 +25,7 @@ describe("participant login", () => {
     await user.type(screen.getByLabelText("Access phrase"), "private phrase");
     await user.click(screen.getByRole("button", { name: "Enter investigation" }));
     expect(mocks.signIn).toHaveBeenCalledWith({ email: "ada@example.com", password: "private phrase" });
-    expect(mocks.replace).toHaveBeenCalledWith("/story");
+    expect(mocks.replace).toHaveBeenCalledWith("/welcome");
     expect(mocks.refresh).toHaveBeenCalled();
   });
 

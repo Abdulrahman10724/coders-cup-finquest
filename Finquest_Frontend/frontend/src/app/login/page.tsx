@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Participant access" };
 export default async function LoginPage() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
-  if (data?.claims) redirect("/story");
+  if (data?.claims) redirect("/dashboard");
   return <main id="main-content" className="login-page">
     <section className="login-identity" aria-labelledby="login-title">
       <Link href="/" className="login-wordmark"><Wordmark /></Link>
