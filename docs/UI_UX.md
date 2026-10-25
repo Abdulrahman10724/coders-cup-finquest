@@ -77,7 +77,7 @@ The shell shows participant identity, official countdown, unread messages, activ
 - **Login:** two-column institutional identity and credential panel; authenticated visitors enter `/story`, which resolves first-time or returning state.
 - **Opening story:** protected full-screen cinematic. Skip and completion persist the introduction marker before navigation.
 - **Dashboard and registers:** dossier summaries, status marks, backend loading/error/empty states, and links to official records.
-- **Round 1:** official briefing, released dataset link, structured draft/evidence/finalization workbench, and an explicit unavailable runner state.
+- **Round 1:** restored IDE-style workspace with official briefing, released dataset link, persisted Python draft, evidence attachments, finalization, and an explicit unavailable runner/results/tests state.
 - **Rounds 2 and 3:** backend-controlled access, official challenge links, and a labelled future simulation boundary. No fabricated outcome is shown.
 - **Dataset explorer:** private preview and signed-download actions within the authenticated shell.
 - **Submission workbench:** visible labels, recoverable drafts, private evidence upload, finalization confirmation, and inline feedback.
@@ -104,6 +104,7 @@ The competition workspace is desktop-first and intended for 1366, 1440, and 1920
 - `CompetitionShell`: navigation, countdown, identity, unread state, and sign-out.
 - `PageHeading`, `StatusMark`, and `InlineError`: participant page states.
 - `SubmissionWorkbench`: schema-driven draft, evidence, and finalization flow.
+- `RoundOneWorkspace`: IDE-style code draft, investigation notes, evidence, and official finalization using the same submission APIs.
 - `StoryPlayer`: protected opening-story sequencing, controls, and completion behavior.
 - `Brand`, `BankSeal`, `Wordmark`, `RuneLogo`, and `VaultBackdrop`: identity.
 - Shared buttons and Radix Dialog: keyboard-accessible controls and overlays.

@@ -22,7 +22,7 @@
 | Dashboard | `/dashboard` | `src/app/(participant)/dashboard/page.tsx` | Unified authenticated design | `/me`, `/rounds`, `/story-events` | No aggregate finance/simulation API |
 | Round register | `/rounds` | `src/app/(participant)/rounds/page.tsx` | Unified authenticated design | Real list, timing, status, and submission counts from `/rounds` | Completion remains challenge-submission based |
 | Round detail | `/rounds/[id]` | `src/app/(participant)/rounds/[id]/page.tsx` | Unified authenticated design | Real release gate and challenges from `/rounds/{id}` | Generic view |
-| Round 1 command | `/round-1` | `src/app/(participant)/round-1/page.tsx` | Unified round design | Uses official round/challenge/dataset data and real `SubmissionWorkbench` | Runner is visibly disabled because execution is absent |
+| Round 1 command | `/round-1` | route page + `features/rounds/round-one-workspace.tsx` | Restored IDE-style round design | Official round/challenge/dataset data, persisted code and notes, evidence upload, draft save, and finalization | Runner/results/tests honestly remain unavailable |
 | Round 2 boundary | `/round-2` | `src/app/(participant)/round-2/page.tsx`, `features/rounds/round-boundary.tsx` | Unified round design | Uses official state/detail and challenge links | Simulation and decisions are explicit future boundaries |
 | Round 3 boundary | `/round-3` | Same boundary component | Unified round design | Uses official state/detail and challenge links | Crisis simulation is not implemented |
 | Challenge register | `/challenges` | `src/app/(participant)/challenges/page.tsx` | Unified authenticated design | Real `/challenges` list and states | No organizer filters |
@@ -52,7 +52,7 @@ The redesign keeps useful dossier, ledger, parchment, and seal components while 
 
 ## B. Pages still using the old design
 
-None of the active application routes retain the former palette or competing sidebar. The old standalone navigation component and unused mock Round 1 workspace were removed.
+None of the active application routes retain the former palette or competing sidebar. The mock Round 1 implementation was replaced by a backend-connected workspace that preserves its IDE visual direction.
 
 ## C. Partially redesigned pages
 
@@ -91,7 +91,7 @@ No active route intentionally mixes two design systems. Round 2 and Round 3 are 
 - Type: Cinzel display, Spectral body, Marcellus SC labels, JetBrains Mono evidence/data.
 - Layout: one `CompetitionShell`, dark bordered panels, restrained document motifs, 4/8-derived spacing.
 - Motion: 120/190/260 ms tokens, transform/opacity transitions, interruptible story controls, reduced-motion support.
-- Components: `CompetitionShell`, `PageHeading`, `StatusMark`, `InlineError`, `SubmissionWorkbench`, `StoryPlayer`, brand primitives, shared buttons, and Radix Dialog.
+- Components: `CompetitionShell`, `PageHeading`, `StatusMark`, `InlineError`, `SubmissionWorkbench`, `RoundOneWorkspace`, `StoryPlayer`, brand primitives, shared buttons, and Radix Dialog.
 
 ## Verification
 
