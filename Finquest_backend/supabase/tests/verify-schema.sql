@@ -30,3 +30,26 @@ begin
   end if;
 end;
 $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['execution_jobs','execution_job_datasets','execution_results','execution_artifacts'] loop
+    if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      where n.nspname='public' and c.relname=t and c.relrowsecurity) then
+      raise exception 'Missing RLS-protected execution table: %',t;
+    end if;
+    if has_table_privilege('authenticated',format('public.%I',t),'INSERT')
+       or has_table_privilege('authenticated',format('public.%I',t),'UPDATE')
+       or has_table_privilege('authenticated',format('public.%I',t),'DELETE') then
+      raise exception 'Unexpected browser execution write privilege: %',t;
+    end if;
+  end loop;
+  if not exists(select 1 from storage.buckets where id='finquest-execution-artifacts' and public=false) then
+    raise exception 'Missing private execution artifact bucket';
+  end if;
+  if not exists(select 1 from pg_indexes where schemaname='public' and indexname='execution_one_active_team_idx') then
+    raise exception 'Missing cross-worker team concurrency constraint';
+  end if;
+end;
+$$;

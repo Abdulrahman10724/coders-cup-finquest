@@ -29,6 +29,27 @@ class Settings(BaseSettings):
     supabase_jwks_url: AnyHttpUrl | None = None
     database_url: SecretStr | None = None
 
+    execution_runtime_identifier: str = "python-3.12.8-numpy-2.1.3-pandas-2.2.3-v1"
+    execution_wall_seconds: int = Field(default=20, ge=1, le=120)
+    execution_memory_mb: int = Field(default=512, ge=128, le=2048)
+    execution_cpu_cores: float = Field(default=1.0, gt=0, le=4)
+    execution_pid_limit: int = Field(default=32, ge=8, le=128)
+    execution_max_source_bytes: int = Field(default=65536, ge=1024, le=65536)
+    execution_max_output_bytes: int = Field(default=102400, ge=4096, le=1048576)
+    execution_max_artifacts: int = Field(default=5, ge=0, le=20)
+    execution_max_artifact_bytes: int = Field(default=10485760, ge=1048576, le=10485760)
+    execution_concurrent_jobs_per_team: int = Field(default=1, ge=1, le=1)
+    execution_global_concurrency: int = Field(default=4, ge=1, le=64)
+    execution_lease_seconds: int = Field(default=45, ge=15, le=300)
+    execution_heartbeat_seconds: int = Field(default=5, ge=1, le=30)
+    execution_poll_seconds: float = Field(default=1.0, ge=0.1, le=30)
+    sandbox_engine: Literal["docker"] = "docker"
+    sandbox_docker_binary: str = "docker"
+    sandbox_image: str = "finquest-python-runtime:3.12.8-v1"
+    sandbox_docker_runtime: str | None = None
+    sandbox_seccomp_profile: str | None = None
+    sandbox_staging_root: Path = ROOT / "Finquest_backend" / ".execution-work"
+
     @field_validator("allowed_origins")
     @classmethod
     def explicit_origins(cls, origins: list[str]) -> list[str]:

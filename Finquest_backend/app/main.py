@@ -14,8 +14,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or get_settings()
     production = config.app_env == "production"
     application = FastAPI(
-        title="FinQuest API", version="0.3.0",
-        description="Authenticated participant competition, datasets, submissions and story API.",
+        title="FinQuest API", version="0.4.0",
+        description="Authenticated competition API with durable isolated Python execution.",
         docs_url=None if production else "/docs", redoc_url=None,
         openapi_url=None if production else "/openapi.json",
     )
