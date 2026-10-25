@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { InlineError, PageHeading, StatusMark } from "@/components/competition/shared";
+import { InlineError } from "@/components/competition/shared";
 import { useCompetition } from "@/features/competition/competition-provider";
 import { RoundOneWorkspace } from "@/features/rounds/round-one-workspace";
 import { competitionApi } from "@/lib/api/client";
@@ -23,7 +23,6 @@ export default function Round1Page() {
   const challenge = detail?.challenges[0];
 
   return <div className="round-one-live">
-    <PageHeading title={summary.title} description={summary.story_summary} action={<StatusMark state={summary.state} />} />
     {locked ? <section className="locked-panel"><h2>Round access is locked</h2><p>The backend has not released this round.</p></section> : null}
     {error ? <InlineError message={error} /> : null}
     {!locked && !detail && !error ? <div className="content-skeleton" /> : null}

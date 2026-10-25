@@ -129,7 +129,7 @@ export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; c
     else await workspace.current?.requestFullscreen();
   }
 
-  return <section ref={workspace} className="round-one-ide overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--workspace)] shadow-[var(--shadow-lg)]">
+  return <section ref={workspace} className="round-one-ide flex h-full min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--workspace)] shadow-[var(--shadow-lg)]">
     <header className="flex h-14 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--navigation)] px-5">
       <div className="flex items-center gap-2 font-mono text-xs text-[var(--muted)]">
         <span className="font-cinzel font-semibold text-[var(--gold-light)]">{round.title}</span>
@@ -148,7 +148,7 @@ export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; c
       </div>
     </header>
 
-    <div className="grid min-h-[470px] grid-cols-[190px_minmax(0,1fr)_300px] border-b border-[var(--border)] max-[1180px]:grid-cols-[170px_minmax(0,1fr)]">
+    <div className="grid min-h-0 flex-1 grid-cols-[190px_minmax(0,1fr)_300px] border-b border-[var(--border)] max-[1180px]:grid-cols-[170px_minmax(0,1fr)]">
       <aside className="border-r border-[var(--border)] bg-[var(--navigation)]/70">
         <div className="flex items-center gap-2 border-b border-[var(--divider)] p-3 font-cinzel text-[10px] uppercase tracking-wider text-[var(--muted)]"><Folder size={14} className="text-[var(--gold)]" aria-hidden="true" /> Files</div>
         <div className="space-y-5 p-3 font-mono text-[11px]">
@@ -172,7 +172,7 @@ export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; c
         <div className="flex h-9 items-center border-b border-[var(--border)] bg-[var(--navigation)] px-4">
           <div className="flex h-full items-center gap-2 border-t-2 border-[var(--gold)] bg-[var(--workspace)] px-3 font-mono text-xs text-[var(--gold-light)]"><FileCode size={13} aria-hidden="true" /> analysis.py</div>
         </div>
-        <textarea value={code} onChange={(event) => setCode(event.target.value)} spellCheck={false} aria-label="Python analysis draft" className="min-h-[430px] w-full flex-1 resize-none border-0 bg-[var(--workspace)] p-5 font-mono text-xs leading-6 text-[var(--gold-light)] outline-none selection:bg-[var(--alpha-gold-27)]" />
+        <textarea value={code} onChange={(event) => setCode(event.target.value)} spellCheck={false} aria-label="Python analysis draft" className="min-h-0 w-full flex-1 resize-none border-0 bg-[var(--workspace)] p-5 font-mono text-xs leading-6 text-[var(--gold-light)] outline-none selection:bg-[var(--alpha-gold-27)]" />
       </div>
 
       <aside className="flex flex-col border-l border-[var(--border)] bg-[var(--navigation)]/90 max-[1180px]:col-span-2 max-[1180px]:border-l-0 max-[1180px]:border-t">
@@ -201,7 +201,7 @@ export function RoundOneWorkspace({ round, challenge }: { round: RoundSummary; c
       </aside>
     </div>
 
-    <div className="h-52 bg-[var(--navigation)]">
+    <div className="h-52 shrink-0 bg-[var(--navigation)]">
       <div className="flex h-9 items-center gap-2 border-b border-[var(--border)] px-4">
         {(["terminal", "results", "tests"] as Panel[]).map((item) => <button key={item} onClick={() => setPanel(item)} className={panel === item ? "h-full border-b-2 border-[var(--gold)] px-3 font-mono text-xs capitalize text-[var(--gold-light)]" : "px-3 font-mono text-xs capitalize text-[var(--muted-quiet)]"}>{item}</button>)}
       </div>

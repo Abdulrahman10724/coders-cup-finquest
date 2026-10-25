@@ -34,6 +34,7 @@ function Countdown({ end, serverTime }: { end: string | null | undefined; server
 export function CompetitionShell({ children }: { children: ReactNode }) {
   const path = usePathname(); const router = useRouter();
   const { me, activeRound, messages } = useCompetition();
+  const immersiveWorkspace = path === "/round-1";
   const unread = messages.filter(message => !message.read_at).length;
   const segments = path.split("/").filter(Boolean);
   const section = sectionNames[segments[0] ?? "dashboard"] ?? "Competition record";
@@ -50,14 +51,14 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
       })}</nav>
       <div className="investigator-credential"><span>Authorized unit</span><strong>{me.team.name}</strong><small>{me.profile.display_name} · {me.team.role}</small></div>
     </aside>
-    <div className="competition-workspace">
-      <header className="competition-topbar">
+    <div className={immersiveWorkspace ? "competition-workspace competition-workspace-immersive" : "competition-workspace"}>
+      {!immersiveWorkspace ? <header className="competition-topbar">
         <div className="topbar-context"><nav className="shell-breadcrumb" aria-label="Breadcrumb"><Link href="/dashboard">Vault</Link><ChevronRight aria-hidden="true"/><span aria-current={segments.length === 1 ? "page" : undefined}>{section}</span>{segments.length > 1 ? <><ChevronRight aria-hidden="true"/><span aria-current="page">Dossier</span></> : null}</nav><strong>{activeRound?.title ?? "Awaiting release"}</strong></div>
         <div className="competition-countdown"><span>Official time remaining</span><strong><Countdown end={activeRound?.ends_at} serverTime={me.server_time} /></strong></div>
         <div className="topbar-actions"><Link href="/messages" className="icon-button" aria-label={`Open messages${unread ? `, ${unread} unread` : ""}`}><Bell aria-hidden="true" />{unread ? <i /> : null}</Link>
           <button className="account-button" onClick={signOut}><CircleUserRound aria-hidden="true" /><span>{me.profile.display_name}<small>Sign out</small></span><LogOut aria-hidden="true" /></button></div>
-      </header>
-      <main id="main-content" className="competition-main">{children}</main>
+      </header> : null}
+      <main id="main-content" className={immersiveWorkspace ? "competition-main competition-main-immersive" : "competition-main"}>{children}</main>
     </div>
   </div>;
 }
