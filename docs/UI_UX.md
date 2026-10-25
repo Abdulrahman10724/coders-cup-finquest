@@ -75,7 +75,7 @@ The shell shows participant identity, official countdown, unread messages, activ
 
 - **Landing and briefing:** wide editorial sections, Gringotts imagery, concise competition information, and one clear login action.
 - **Login:** two-column institutional identity and credential panel; authenticated visitors enter `/story`, which resolves first-time or returning state.
-- **Opening story:** protected full-screen cinematic. Skip and completion persist the introduction marker before navigation; dashboard and Round 1 expose an explicit replay action for returning participants.
+- **Opening story:** protected full-screen eight-scene Round 1 cinematic. It uses animated bank, ledger, vault and records artwork; timed titles and dialogue; ledger/stamp/parchment effects; a generated Web Audio score; and pause, mute, scene navigation and skip controls. Skip and completion persist the introduction marker before navigation; dashboard and Round 1 expose an explicit replay action for returning participants.
 - **Dashboard and registers:** dossier summaries, status marks, backend loading/error/empty states, and links to official records.
 - **Round 1:** restored IDE-style workspace with official briefing, released dataset link, persisted Python draft, evidence attachments, finalization, and an explicit unavailable runner/results/tests state.
 - **Rounds 2 and 3:** backend-controlled access, official challenge links, and a labelled future simulation boundary. No fabricated outcome is shown.
@@ -84,7 +84,7 @@ The shell shows participant identity, official countdown, unread messages, activ
 
 ## Motion
 
-Motion uses `motion/react` for cinematic and overlay state plus CSS transitions for control feedback. Shared durations are 120 ms for immediate feedback, 190 ms for normal state change, and 260 ms for reveals. Transform and opacity are preferred.
+The active opening cinematic uses CSS keyframes for Ken Burns movement, dust, fades, stamps, warning pulses and parchment reveals. Its scene timer drives dialogue, effects and progress, while the Web Audio score changes intensity by scene. Other UI motion uses `motion/react` and CSS transitions. Shared interface durations are 120 ms for immediate feedback, 190 ms for normal state change, and 260 ms for reveals.
 
 | Earlier behavior | Current behavior |
 |---|---|
@@ -93,7 +93,7 @@ Motion uses `motion/react` for cinematic and overlay state plus CSS transitions 
 | Round controls simulated success and output | Missing execution/simulation is an explicit disabled boundary |
 | Multiple palettes produced inconsistent transitions | Shared tokens and motion durations provide one rhythm |
 
-Timed story content includes pause/skip/navigation controls, responds to visibility, and respects reduced-motion preferences.
+Timed story content includes pause, mute, skip and direct scene-navigation controls. The CSS animation layer is disabled by `prefers-reduced-motion`; the timed scene controller remains available through its manual controls.
 
 ## Desktop and responsive requirements
 
@@ -105,7 +105,7 @@ The competition workspace is desktop-first and intended for 1366, 1440, and 1920
 - `PageHeading`, `StatusMark`, and `InlineError`: participant page states.
 - `SubmissionWorkbench`: schema-driven draft, evidence, and finalization flow.
 - `RoundOneWorkspace`: IDE-style code draft, investigation notes, evidence, and official finalization using the same submission APIs.
-- `StoryPlayer`: protected opening-story sequencing, controls, and completion behavior.
+- `RoundVisualStory`: protected eight-scene Round 1 cinematic, playback controls, generated score, visual effects, and completion handoff.
 - `Brand`, `BankSeal`, `Wordmark`, `RuneLogo`, and `VaultBackdrop`: identity.
 - Shared buttons and Radix Dialog: keyboard-accessible controls and overlays.
 

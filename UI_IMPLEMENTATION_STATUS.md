@@ -18,7 +18,7 @@
 | Landing | `/` | `src/app/page.tsx` | Unified public design | Public navigation and login CTA | Informational only |
 | Briefing | `/briefing` | `src/app/briefing/page.tsx` | Unified public design | Competition overview; entry through login | Public copy is static by design |
 | Login | `/login` | `src/app/login/page.tsx`, `src/features/auth/login-form.tsx` | Unified credential design | Real Supabase password auth; successful and already-authenticated visits enter `/story`, which resolves the durable marker | No recovery route |
-| First-entry story | `/story` | `src/app/(participant)/story/page.tsx`, `story-player.tsx` | Unified cinematic | Protected; reads `/me`; skip/finish POSTs `/me/intro-complete`; returning participants redirect; `/story?replay=1` supports explicit replay | Intro migration is deployed; completion POST still needs a manual browser journey check |
+| First-entry story | `/story` | `src/app/(participant)/story/page.tsx`, `src/components/cinema/RoundVisualStory.tsx`, `src/lib/score.ts` | Full-screen Round 1 cinematic restored from `bb316c8` | Protected; eight timed scenes use animated artwork, dialogue cues, generated Web Audio score and playback controls; skip/finish POSTs `/me/intro-complete`; returning participants redirect; `/story?replay=1` supports explicit replay | Intro migration is deployed; completion POST and browser audio policy still need a manual browser journey check |
 | Dashboard | `/dashboard` | `src/app/(participant)/dashboard/page.tsx` | Unified authenticated design | `/me`, `/rounds`, `/story-events` | No aggregate finance/simulation API |
 | Round register | `/rounds` | `src/app/(participant)/rounds/page.tsx` | Unified authenticated design | Real list, timing, status, and submission counts from `/rounds` | Completion remains challenge-submission based |
 | Round detail | `/rounds/[id]` | `src/app/(participant)/rounds/[id]/page.tsx` | Unified authenticated design | Real release gate and challenges from `/rounds/{id}` | Generic view |
@@ -90,8 +90,8 @@ No active route intentionally mixes two design systems. Round 2 and Round 3 are 
 - States: `#D64545` danger, `#D97706` warning, `#55C57A` success.
 - Type: Cinzel display, Spectral body, Marcellus SC labels, JetBrains Mono evidence/data.
 - Layout: one `CompetitionShell`, dark bordered panels, restrained document motifs, 4/8-derived spacing.
-- Motion: 120/190/260 ms tokens, transform/opacity transitions, interruptible story controls, reduced-motion support.
-- Components: `CompetitionShell`, `PageHeading`, `StatusMark`, `InlineError`, `SubmissionWorkbench`, `RoundOneWorkspace`, `StoryPlayer`, brand primitives, shared buttons, and Radix Dialog.
+- Motion: 120/190/260 ms tokens, transform/opacity transitions, plus CSS Ken Burns, reveal, stamp, dust and parchment animation for the eight-scene story; `prefers-reduced-motion` suppresses those CSS animations.
+- Components: `CompetitionShell`, `PageHeading`, `StatusMark`, `InlineError`, `SubmissionWorkbench`, `RoundOneWorkspace`, `RoundVisualStory`, brand primitives, shared buttons, and Radix Dialog.
 
 ## Verification
 
