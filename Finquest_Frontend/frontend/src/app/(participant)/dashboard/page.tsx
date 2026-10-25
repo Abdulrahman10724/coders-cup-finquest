@@ -1,45 +1,134 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
-import { ArrowRight, BookOpenCheck, Database, FileCheck2, Landmark, MessageSquareText, ShieldCheck } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { PageHeading, StatusMark, formatDate } from "@/components/competition/shared";
+import {
+  AlertTriangle,
+  ArrowRight,
+  BookOpenCheck,
+  CheckCircle2,
+  Clock3,
+  Database,
+  FileCheck2,
+  Landmark,
+  MessageSquareText,
+  ShieldAlert,
+  UsersRound,
+} from "lucide-react";
+import { StatusMark, formatDate } from "@/components/competition/shared";
 import { useCompetition } from "@/features/competition/competition-provider";
 
 export default function DashboardPage() {
-  const reduceMotion = useReducedMotion();
   const { me, activeRound, rounds, messages } = useCompetition();
-  const progress = rounds.reduce((sum, round) => sum + round.submitted_count, 0);
-  const total = rounds.reduce((sum, round) => sum + round.challenge_count, 0);
+  const submitted = rounds.reduce((sum, round) => sum + round.submitted_count, 0);
+  const challenges = rounds.reduce((sum, round) => sum + round.challenge_count, 0);
+  const progress = challenges ? Math.round(submitted / challenges * 100) : 0;
+  const unread = messages.filter((message) => !message.read_at);
   const latest = messages.slice(0, 3);
-  return <div className="dashboard-page">
-    <PageHeading title={`Welcome, ${me.team.name}`} description="Your unit has authority to examine released evidence and submit findings to the official ledger." />
-    <motion.section className="mission-dossier" initial={reduceMotion ? false : { opacity: 0, transform: "translateY(12px)" }} animate={{ opacity: 1, transform: "translateY(0)" }} transition={{ duration: .26, ease: "easeOut" }}>
-      <div className="dossier-spine"><ShieldCheck aria-hidden="true" /><span>Mission {activeRound?.sequence ?? "—"}</span></div>
-      <div className="dossier-copy"><div className="dossier-meta"><StatusMark state={activeRound?.state ?? "locked"} /><span>Deadline · {formatDate(activeRound?.ends_at ?? null)}</span></div>
-        <h2>{activeRound?.title ?? "Awaiting the next directive"}</h2>
-        <p>{activeRound?.story_summary ?? "The organizers have not released an active mission."}</p>
-        <div className="dossier-objective"><span>Investigation objective</span><strong>{activeRound?.objective ?? "Remain ready for official instructions."}</strong></div>
-        {activeRound ? <Link className="button button-gold" href={`/rounds/${activeRound.id}`}>Open mission dossier <ArrowRight aria-hidden="true" /></Link> : null}
-      </div>
-      <div className="dossier-seal"><Landmark aria-hidden="true" /><span>Authority verified</span><strong>{me.team.name}</strong><small>Unit {me.team.id.slice(0,8).toUpperCase()}</small></div>
-    </motion.section>
+  const released = rounds.filter((round) => ["active", "completed", "closed"].includes(round.state)).length;
+  const synchronizedAt = new Intl.DateTimeFormat("en", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(me.server_time));
 
-    <section className="dashboard-ledger-grid">
-      <div className="vault-status-panel"><header><div><p className="section-kicker">Vault status</p><h2>Competition access</h2></div><StatusMark state={activeRound ? "active" : "locked"} /></header>
-        <dl><div><dt>Team standing</dt><dd>{me.team.status}</dd></div><div><dt>Released rounds</dt><dd>{rounds.filter(round => ["active","completed","closed"].includes(round.state)).length} / 3</dd></div><div><dt>Official submissions</dt><dd>{progress}</dd></div></dl>
-        <p className="truth-note">Financial balances will appear only when the simulation engine becomes authoritative in a later phase.</p>
+  const metrics = [
+    { label: "Authorized team", value: me.team.name, detail: me.team.status, icon: UsersRound, tone: "text-[var(--gold-light)]" },
+    { label: "Active mission", value: activeRound ? "Round " + activeRound.sequence : "Awaiting release", detail: activeRound?.title ?? released + " of " + rounds.length + " rounds released", icon: Landmark, tone: "text-[var(--gold-light)]" },
+    { label: "Submission progress", value: progress + "%", detail: submitted + " of " + challenges + " findings filed", icon: CheckCircle2, tone: "text-[var(--color-success-text)]" },
+    { label: "Unread dispatches", value: String(unread.length), detail: unread.length ? "Official messages need review" : "Dispatch ledger is clear", icon: MessageSquareText, tone: unread.length ? "text-[var(--color-warning-text)]" : "text-[var(--color-success-text)]" },
+  ];
+
+  return <div className="space-y-8">
+    <header className="flex flex-col gap-4 border-b border-[var(--divider)] pb-6 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h1 className="flex items-center gap-3 font-cinzel text-2xl font-bold tracking-[0.12em] text-[var(--gold-light)] md:text-3xl">
+          <Landmark size={27} className="text-[var(--gold)]" aria-hidden="true" />
+          Gringotts Bank Overview
+        </h1>
+        <p className="mt-2 font-spectral text-sm text-[var(--muted)]">Live competition authority for {me.team.name}</p>
       </div>
-      <div className="progress-panel"><p className="section-kicker">Investigation progress</p><div className="progress-number"><strong>{total ? Math.round(progress / total * 100) : 0}%</strong><span>{progress} of {total} released challenges submitted</span></div>
-        <div className="progress-track"><span style={{ transform: `scaleX(${total ? progress / total : 0})` }} /></div>
-        <ol>{rounds.map(round => <li key={round.id}><span>{round.sequence}</span><div><strong>{round.title}</strong><small>{round.submitted_count}/{round.challenge_count} findings filed</small></div><StatusMark state={round.state} /></li>)}</ol>
+      <div className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-2 font-mono text-xs text-[var(--muted)]">
+        <Clock3 size={14} className="text-[var(--gold)]" aria-hidden="true" />
+        <span>Server synchronized</span>
+        <strong className="text-[var(--foreground)]">{synchronizedAt}</strong>
       </div>
+    </header>
+
+    <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4" aria-label="Competition indicators">
+      {metrics.map(({ label, value, detail, icon: Icon, tone }) => <article key={label} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-sm)]">
+        <div className="flex items-center justify-between">
+          <p className="font-spectral text-xs uppercase tracking-wider text-[var(--muted)]">{label}</p>
+          <Icon size={17} className="text-[var(--gold)]" aria-hidden="true" />
+        </div>
+        <p className={"mt-3 truncate font-cinzel text-2xl font-bold " + tone} title={value}>{value}</p>
+        <p className="mt-2 truncate font-mono text-[10px] text-[var(--muted-quiet)]" title={detail}>{detail}</p>
+      </article>)}
     </section>
 
-    <section className="dispatch-section"><header><div><p className="section-kicker">Owl Dispatch</p><h2>Official messages</h2></div><Link href="/messages">Open dispatch ledger <ArrowRight aria-hidden="true" /></Link></header>
-      <div className="dispatch-list">{latest.length ? latest.map(message => <Link href="/messages" key={message.id} className={!message.read_at ? "is-unread" : ""}><MessageSquareText aria-hidden="true" /><div><span>{message.speaker}</span><strong>{message.title}</strong><p>{message.content}</p></div><time>{formatDate(message.published_at)}</time></Link>) : <p className="empty-copy">No official messages have been published.</p>}</div>
+    <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+      <div className="space-y-6 xl:col-span-2">
+        <article className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-sm)]">
+          <div className="mb-6 flex items-start justify-between gap-5">
+            <div>
+              <p className="section-kicker">Current directive</p>
+              <h2 className="mt-2 font-cinzel text-xl font-semibold tracking-wide text-[var(--gold-light)]">{activeRound?.title ?? "Awaiting the next mission"}</h2>
+            </div>
+            <StatusMark state={activeRound?.state ?? "locked"} />
+          </div>
+          {activeRound ? <>
+            <p className="max-w-3xl font-spectral text-sm leading-7 text-[var(--muted)]">{activeRound.story_summary}</p>
+            <div className="my-6 border-l-2 border-[var(--gold)] bg-[var(--alpha-gold-03)] px-5 py-4">
+              <span className="font-mono text-[9px] uppercase tracking-widest text-[var(--gold)]">Investigation objective</span>
+              <strong className="mt-2 block font-spectral text-sm font-medium text-[var(--foreground)]">{activeRound.objective}</strong>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--divider)] pt-5">
+              <span className="font-mono text-[10px] text-[var(--muted)]">Deadline · {formatDate(activeRound.ends_at)}</span>
+              <Link href={"/rounds/" + activeRound.id} className="button button-gold">Open mission dossier <ArrowRight aria-hidden="true" /></Link>
+            </div>
+          </> : <p className="py-10 text-center font-spectral text-sm text-[var(--muted)]">Organizers have not released an active mission.</p>}
+        </article>
+
+        <article className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-sm)]">
+          <div className="mb-6 flex items-center justify-between gap-4">
+            <h2 className="font-cinzel text-base font-semibold tracking-wider text-[var(--gold-light)]">Round Progress</h2>
+            <span className="font-mono text-xs text-[var(--muted)]">{submitted}/{challenges} filed</span>
+          </div>
+          <div className="space-y-5">
+            {rounds.map((round) => {
+              const roundProgress = round.challenge_count ? round.submitted_count / round.challenge_count : 0;
+              return <div key={round.id}>
+                <div className="mb-2 flex items-center gap-3">
+                  <span className="grid h-8 w-8 place-items-center rounded border border-[var(--border)] font-cinzel text-sm text-[var(--gold)]">{round.sequence}</span>
+                  <div className="min-w-0 flex-1"><strong className="block truncate font-spectral text-sm text-[var(--foreground)]">{round.title}</strong><small className="font-mono text-[9px] text-[var(--muted)]">{round.submitted_count}/{round.challenge_count} findings filed</small></div>
+                  <StatusMark state={round.state} />
+                </div>
+                <div className="ml-11 h-1 overflow-hidden rounded bg-[var(--divider)]"><span className="block h-full origin-left bg-[var(--gold)] transition-transform duration-300" style={{ transform: "scaleX(" + roundProgress + ")" }} /></div>
+              </div>;
+            })}
+          </div>
+        </article>
+      </div>
+
+      <article className="flex flex-col rounded-lg border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-sm)]">
+        <h2 className="mb-5 flex items-center gap-2 font-cinzel text-base font-semibold tracking-wider text-[var(--gold-light)]">
+          <ShieldAlert size={18} className="text-[var(--color-warning-text)]" aria-hidden="true" />
+          Recent Alerts
+        </h2>
+        <div className="flex-1 space-y-4">
+          {latest.length ? latest.map((message) => <Link href="/messages" key={message.id} className={"flex items-start gap-3 rounded-lg border-l-2 bg-[var(--surface-elevated)] p-4 transition-colors hover:bg-[var(--surface-interactive)] " + (message.read_at ? "border-[var(--border)]" : "border-[var(--gold)]")}>
+            <AlertTriangle size={16} className={message.read_at ? "mt-0.5 shrink-0 text-[var(--muted)]" : "mt-0.5 shrink-0 text-[var(--color-warning-text)]"} aria-hidden="true" />
+            <span className="min-w-0"><span className="block font-mono text-[9px] uppercase tracking-wider text-[var(--gold)]">{message.speaker}</span><strong className="mt-1 block font-spectral text-xs text-[var(--foreground)]">{message.title}</strong><span className="mt-1 line-clamp-2 block font-spectral text-[11px] leading-5 text-[var(--muted)]">{message.content}</span><time className="mt-2 block font-mono text-[9px] text-[var(--muted-quiet)]">{formatDate(message.published_at)}</time></span>
+          </Link>) : <p className="rounded-lg bg-[var(--surface-elevated)] p-6 text-center font-spectral text-sm text-[var(--muted)]">No official alerts have been published.</p>}
+        </div>
+        <Link href="/messages" className="mt-6 flex items-center justify-center gap-2 rounded border border-[var(--border)] bg-[var(--surface-interactive)] px-4 py-3 font-cinzel text-xs text-[var(--gold-light)] transition-colors hover:bg-[var(--surface-hover)]">
+          View dispatch ledger <ArrowRight size={14} aria-hidden="true" />
+        </Link>
+      </article>
     </section>
 
-    <section className="quick-access"><Link href="/challenges"><BookOpenCheck aria-hidden="true" /><span>Mission files<strong>Review released challenges</strong></span><ArrowRight aria-hidden="true" /></Link><Link href="/datasets"><Database aria-hidden="true" /><span>Evidence vault<strong>Preview authorized datasets</strong></span><ArrowRight aria-hidden="true" /></Link><Link href="/submissions"><FileCheck2 aria-hidden="true" /><span>Official ledger<strong>Drafts and finalized findings</strong></span><ArrowRight aria-hidden="true" /></Link></section>
+    <section className="grid grid-cols-1 gap-4 md:grid-cols-3" aria-label="Quick access">
+      <Link href="/challenges" className="flex items-center gap-4 rounded-lg border border-[var(--border)] bg-[var(--alpha-gold-03)] p-5 hover:bg-[var(--alpha-gold-07)]"><BookOpenCheck className="text-[var(--gold)]" aria-hidden="true" /><span className="flex-1 text-xs text-[var(--muted)]"><strong className="mb-1 block font-cinzel text-sm text-[var(--foreground)]">Mission files</strong>Review released challenges</span><ArrowRight size={16} className="text-[var(--gold)]" aria-hidden="true" /></Link>
+      <Link href="/datasets" className="flex items-center gap-4 rounded-lg border border-[var(--border)] bg-[var(--alpha-gold-03)] p-5 hover:bg-[var(--alpha-gold-07)]"><Database className="text-[var(--gold)]" aria-hidden="true" /><span className="flex-1 text-xs text-[var(--muted)]"><strong className="mb-1 block font-cinzel text-sm text-[var(--foreground)]">Evidence vault</strong>Preview authorized datasets</span><ArrowRight size={16} className="text-[var(--gold)]" aria-hidden="true" /></Link>
+      <Link href="/submissions" className="flex items-center gap-4 rounded-lg border border-[var(--border)] bg-[var(--alpha-gold-03)] p-5 hover:bg-[var(--alpha-gold-07)]"><FileCheck2 className="text-[var(--gold)]" aria-hidden="true" /><span className="flex-1 text-xs text-[var(--muted)]"><strong className="mb-1 block font-cinzel text-sm text-[var(--foreground)]">Official ledger</strong>Drafts and final findings</span><ArrowRight size={16} className="text-[var(--gold)]" aria-hidden="true" /></Link>
+    </section>
   </div>;
 }
