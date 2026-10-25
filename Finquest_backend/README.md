@@ -1,8 +1,10 @@
 # FinQuest competition API
 
-Python 3.13 is tested. FastAPI provides verified participant identity, team,
+Python 3.13 is tested for the API. FastAPI provides verified participant identity, team,
 round, challenge, dataset, draft/final submission, private upload, and story-event
-endpoints. Code execution and financial simulation are intentionally absent.
+endpoints. Phase 4 Step A adds a durable Python-execution API and an independent,
+fail-closed Docker worker. See `docs/EXECUTION_ENGINE.md`; the frontend runner remains
+disconnected until Step B.
 
 ## Run locally
 
@@ -54,5 +56,5 @@ the names in its `.env.example`.
 
 The API uses psycopg request transactions for authoritative data, Supabase Auth
 verification for bearer tokens, and a server-only Storage client. Participant
-code must never run inside the API process; Phase 4 needs a dedicated queue and
-isolated worker.
+code never runs inside the API process. Build the pinned sandbox image and start the
+independent worker as described in `docs/EXECUTION_ENGINE.md`.

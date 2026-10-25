@@ -1,7 +1,9 @@
-# Execution boundary — not implemented in phases 1–2
-Never evaluate participant Python in FastAPI or an ordinary host subprocess.
-Use a durable queue and dedicated sandbox host (e.g. a hardened gVisor or
-microVM-backed worker). Enforce no network, no secrets, a read-only dataset,
-unprivileged identity, CPU/wall-clock/memory/PID/disk/output limits, concurrency
-limits and cleanup. Fail closed when the isolated worker is unavailable.
-Run and official Submit must remain distinct and answer keys stay API-private.
+# Execution boundary
+
+FastAPI validates and queues participant code in PostgreSQL. Only the independent
+worker in `scripts/execution_worker.py` may launch it, and the worker only launches
+the pinned container image through `DockerSandbox`. There is no host-Python fallback.
+
+The state machine, queue leases, dataset staging, sandbox controls, cancellation,
+artifact policy, deployment commands, and verification boundary are documented in
+`docs/EXECUTION_ENGINE.md`.

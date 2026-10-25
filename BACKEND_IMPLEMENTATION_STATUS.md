@@ -5,8 +5,8 @@
 
 ## Verification boundary
 
-- **Verified locally:** 25 pytest tests cover health/error contracts, Auth outage classification, CORS and configuration safeguards, migration checks, upload validation, authentication rejection, and round-state derivation.
-- **Verified in embedded PostgreSQL:** 10 migration, schema, RLS, isolation, immutability, and repeatability checks pass with all four tracked migrations.
+- **Verified locally:** 43 pytest tests pass for the existing API plus execution contracts, authorization rules, queue claiming, dataset integrity, fail-closed runtime handling, hardened container command construction, and bounded output. Five tests skip: four real-container probes because Docker is unavailable and one Windows symlink-policy probe because this account cannot create symlinks.
+- **Verified in embedded PostgreSQL:** 13 migration, schema, RLS, isolation, concurrency, state-transition, immutability, and repeatability checks pass with all five tracked migrations.
 - **Hosted Supabase:** all four migrations are applied and the schema/security assertions passed. Authenticated browser requests to `/me`, `/rounds`, and `/story-events` returned 200 after deployment.
 - **Not live end-to-end verified:** story completion POST, Storage upload/download, seeded content, and draft/finalize behavior against hosted Supabase.
 
@@ -42,6 +42,12 @@
 | `POST /api/v1/submissions/{challenge_id}/finalize` | Locked, versioned, idempotent finalization with audit record |
 | `GET /api/v1/story-events` | Released events with participant read time |
 | `POST /api/v1/story-events/{event_id}/read` | Idempotent read receipt |
+| `POST /api/v1/executions` | Validates authority and queues Python with HTTP 202; never runs it in FastAPI |
+| `GET /api/v1/executions` | Bounded team-owned execution history |
+| `GET /api/v1/executions/readiness` | Worker heartbeat readiness separate from API liveness |
+| `GET /api/v1/executions/{id}` | Team-owned authoritative execution status |
+| `GET /api/v1/executions/{id}/result` | Immutable terminal output, exit metadata and artifact metadata |
+| `POST /api/v1/executions/{id}/cancel` | Atomic queued cancellation or worker-coordinated running cancellation |
 
 These paths contain substantive database or Storage behavior; they do not return canned success responses. Local tests do not prove all of them against a real participant and hosted Storage.
 
@@ -76,18 +82,21 @@ Timing/release gates and generic challenge metadata exist. Completion is based o
 
 The API and migration persist one optional marker on `profiles`, and the endpoint remains idempotent for compatibility. The current frontend no longer uses that marker to choose authentication, Welcome, or round-cinematic navigation. Supabase server claims protect routes; the post-sign-in Welcome is ephemeral, and each round cinematic is gated by the existing round-detail endpoint.
 
+### Secure execution engine
+
+The PostgreSQL queue, state machine, fencing tokens, leases, cancellation, independent worker, streamed dataset staging, bounded/sanitized output, private artifact storage, and hardened Docker command are implemented. Docker is absent locally, so actual isolated Python/Pandas/NumPy execution and runtime enforcement are not demonstrated. The fifth migration is not deployed to hosted Supabase. This capability remains **implemented but operationally unverified**, not complete.
+
 ## 4. Mock or placeholder functionality
 
-- `app/execution/README.md`: runner, sandbox, artifacts, timeouts, and callbacks are absent.
 - `app/evaluation/README.md`: automated scoring and judge workflow are absent.
 - `app/simulation/README.md`: deterministic Round 2/3 simulation is absent.
-- `EXECUTION_QUEUE_URL` and `SANDBOX_ENDPOINT` are comments in `.env.example`; settings and runtime code do not consume them.
-- Tables for jobs, results, reviews, decisions, simulation states, scores, clues, and releases are schema scaffolding, not implemented services.
+- Evaluation, reviews, decisions, simulation states, scores, clues, and releases remain schema scaffolding rather than implemented services.
 - Development seed content is fixture data rather than a runtime mock API.
 
 ## 5. Missing backend modules
 
-- Isolated execution queue/worker and status/log/artifact/cancel/retry APIs.
+- Signed execution-artifact download API and immutable dataset cache.
+- Production sandbox deployment and real isolation verification, preferably with gVisor or a microVM boundary.
 - Automated evaluation and result APIs.
 - Judge assignment, review, feedback, and score release.
 - Round 2/3 decisions and deterministic simulations.
@@ -108,7 +117,7 @@ Connected:
 
 Gaps:
 
-- Runner, evaluation, score, leaderboard, judge, organizer, clues, simulation, and decision UI have no corresponding working APIs.
+- The execution API exists locally, but the frontend editor/console is deliberately not connected until Step B. Evaluation, score, leaderboard, judge, organizer, clues, simulation, and decision UI still have no corresponding working APIs.
 - Round 2/3 deliberately show a boundary instead of accepting fake decisions.
 - Dashboard cannot show simulated financial aggregates because no authoritative service exists.
 - Fresh-profile versus returning-session behavior and the Welcome handoff still need a manual multi-browser journey check against hosted Supabase.
@@ -121,22 +130,23 @@ Tracked migrations:
 2. `20261022000200_rls_and_storage.sql`: RLS, browser privilege restrictions, private buckets, and Storage read policies.
 3. `20261022000300_phase3_competition.sql`: profiles, richer competition fields, drafts/files, story receipts, finalized timestamp, and MIME restrictions.
 4. `20261024000100_participant_intro.sql`: nullable `profiles.intro_completed_at` marker.
+5. `20261025000100_execution_engine.sql`: durable execution queue/results/artifacts, state guards, leases, team isolation, concurrency constraint, worker registry, and private artifact bucket.
 
-All four migrations are recorded on the configured hosted project, and the post-apply schema/security assertions passed. There is still no current proof that development seeds or the tracked CSV object exist remotely.
+The first four migrations are recorded on the configured hosted project. The fifth migration passes the embedded PostgreSQL harness but has **not** been applied remotely. There is still no current proof that development seeds or the tracked CSV object exist remotely.
 
 ## 8. Security and architecture findings
 
 Positive controls include server-only secrets, safe error contracts, browser mutation revocation, private answer keys, private bucket paths, immutable evidence, idempotent finalization, locking, file validation, hashes, and short signed URLs.
 
-Remaining risks include the privileged database role, no rate limiting, Auth network dependency per request, full-object CSV parsing, best-effort Storage compensation, no structured production reporting, and no hosted isolation test suite.
+Remaining risks include the privileged database role, no API rate limiting, Auth network dependency per request, full-object CSV preview parsing, best-effort Storage compensation, no metrics exporter, Docker default isolation until a stronger runtime is deployed, and no hosted isolation test suite.
 
 ## 9. Recommended priorities
 
 1. Test fresh login → Welcome → dashboard, returning-session behavior, logout, and protected-route redirects in separate browser profiles against hosted Supabase.
 2. Add hosted tests for active/suspended membership, release gates, cross-team denial, dataset access, draft conflicts, uploads, finalization, and receipts.
 3. Introduce a least-privilege application database role.
-4. Implement execution and evaluation contracts before enabling Round 1 runner UI.
-5. Implement Round 2/3 decisions and deterministic simulation state.
-6. Add judge, organizer, score/leaderboard, clues, and participant feedback APIs.
-7. Replace whole-file CSV preview with a scalable strategy.
-8. Add rate limits, readiness, redacted observability, and orphan reconciliation.
+4. Install a dedicated Linux sandbox worker, build/promote the pinned image, prefer gVisor, apply the fifth migration with explicit authorization, and pass the real-container probes.
+5. Connect the Round 1 editor/console to the execution API in Step B after the sandbox is operationally verified.
+6. Implement automated evaluation, then Round 2/3 decisions and deterministic simulation state.
+7. Add judge, organizer, score/leaderboard, clues, and participant feedback APIs.
+8. Replace whole-file CSV preview with a scalable strategy and add rate limits, metrics, and orphan reconciliation.
