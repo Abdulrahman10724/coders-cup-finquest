@@ -3,7 +3,7 @@
 **Updated:** 2026-10-25
 **Scope:** `Finquest_Frontend/frontend/src` (the unrelated visualization directory is excluded)
 
-This document records the design currently implemented in FinQuest. The application now uses one Gringotts investigation system across public, authentication, and participant routes. The public landing and briefing establish the story; `/login` handles Supabase credentials; `/story` is a protected, first-entry cinematic; and `CompetitionShell` provides the authenticated workspace.
+This document records the design currently implemented in FinQuest. The application uses one Gringotts investigation system across public, authentication, and participant routes. The public landing and briefing establish the story; `/login` handles Supabase credentials; `/welcome` provides the short post-sign-in transition; `/dashboard` presents authoritative competition state; and each released round owns its protected cinematic and workspace.
 
 ## Visual direction
 
@@ -57,26 +57,19 @@ Lucide supplies the shared outline icon language. Decorative icons beside visibl
 
 Public navigation contains `/`, `/briefing`, and `/login`. Calls to action enter authentication.
 
-After authentication, the participant follows `/story` on first entry. Story completion is stored on the profile. Returning participants proceed to `/dashboard`.
+After a successful credential sign-in, the participant follows `/welcome` and is automatically sent to `/dashboard`. A valid returning Supabase session goes directly from `/login` to `/dashboard`. The Welcome sequence uses one guarded client timer and a tab-scoped deadline only to avoid replay on refresh; authentication and protected-route access always use Supabase server claims. `/story` is retained only as a protected redirect to `/dashboard`.
 
-`src/components/layout/competition-shell.tsx` is the single authenticated navigation shell:
+`src/components/layout/competition-shell.tsx` is the authenticated workspace shell. Its primary navigation contains exactly the active round workspace, Dataset Explorer, and Submissions. Compact Dashboard and sign-out controls remain in the rail footer. Dataset and submission pages keep this same shell. Cinematic and Welcome routes remove application chrome so their transitions remain focused.
 
-- Dashboard (`/dashboard`)
-- Mission chronology (`/rounds`)
-- Challenges (`/challenges`)
-- Dataset explorer (`/datasets`)
-- Submissions (`/submissions`)
-- Story messages (`/messages`)
-- Team information (`/team`)
-
-The shell shows participant identity, official countdown, unread messages, active route, and sign-out. Canonical aliases `/round-1`, `/round-2`, and `/round-3` are protected within this shell. Former preview and transition URLs redirect to canonical routes.
+Canonical workspaces `/round-1`, `/round-2`, and `/round-3` remain protected. Round entry uses `/rounds/[id]/cinematic`; that route verifies access through `GET /rounds/{id}` before rendering a story. Former preview and transition URLs still redirect to canonical routes.
 
 ## Page conventions
 
 - **Landing and briefing:** wide editorial sections, Gringotts imagery, concise competition information, and one clear login action.
-- **Login:** two-column institutional identity and credential panel; authenticated visitors enter `/story`, which resolves first-time or returning state.
-- **Opening story:** protected full-screen eight-scene Round 1 cinematic. It uses animated bank, ledger, vault and records artwork; timed titles and dialogue; ledger/stamp/parchment effects; a generated Web Audio score; and pause, mute, scene navigation and skip controls. Skip and completion persist the introduction marker before navigation; dashboard and Round 1 expose an explicit replay action for returning participants.
-- **Dashboard and registers:** dossier summaries, status marks, backend loading/error/empty states, and links to official records.
+- **Login:** two-column institutional identity and credential panel. A fresh browser profile sees the form; an existing valid Supabase session proceeds to the dashboard.
+- **Welcome:** short full-screen vault transition with institutional seal, title reveal, guarded automatic dashboard handoff, Skip control, and reduced-motion behavior.
+- **Round cinematic:** protected full-screen eight-scene sequence selected by backend-authorized round ID. It uses animated artwork, timed titles and dialogue, ledger/stamp/parchment effects, a generated Web Audio score, pause/mute/Next/Back/Replay/Skip controls, and automatic workspace entry after Scene 8.
+- **Dashboard:** intentionally limited to investigator identity/countdown, one active mission with three vault states and the authoritative Enter Round action, latest Owl Dispatch, current submission state, and one published-event intelligence bulletin.
 - **Round 1:** restored IDE-style workspace with official briefing, released dataset link, persisted Python draft, evidence attachments, finalization, and an explicit unavailable runner/results/tests state.
 - **Rounds 2 and 3:** backend-controlled access, official challenge links, and a labelled future simulation boundary. No fabricated outcome is shown.
 - **Dataset explorer:** private preview and signed-download actions within the authenticated shell.
@@ -84,11 +77,12 @@ The shell shows participant identity, official countdown, unread messages, activ
 
 ## Motion
 
-The active opening cinematic uses CSS keyframes for Ken Burns movement, dust, fades, stamps, warning pulses and parchment reveals. Its scene timer drives dialogue, effects and progress, while the Web Audio score changes intensity by scene. Other UI motion uses `motion/react` and CSS transitions. Shared interface durations are 120 ms for immediate feedback, 190 ms for normal state change, and 260 ms for reveals.
+Round cinematics use CSS keyframes for Ken Burns movement, dust, fades, stamps, warning pulses and parchment reveals. One cancellable deadline owns automatic scene advancement; a separate progress ticker cannot change scenes. Manual navigation invalidates the prior deadline, and unmount cancels both callbacks. The Web Audio score changes intensity by scene. Welcome uses Motion for React for a single title/seal entrance. Shared interface durations are 120 ms for immediate feedback, 190 ms for normal state change, and 260 ms for ordinary reveals.
 
 | Earlier behavior | Current behavior |
 |---|---|
-| Public story could lead into a mock round | Protected story persists completion and enters the real dashboard |
+| Login automatically launched the full Round 1 story | Login launches a short Welcome sequence, then the dashboard |
+| Interval state updater could advance a scene twice | One cancellable deadline advances exactly one scene |
 | Preview pages implied live competition state | Preview URLs redirect to canonical, backend-backed routes |
 | Round controls simulated success and output | Missing execution/simulation is an explicit disabled boundary |
 | Multiple palettes produced inconsistent transitions | Shared tokens and motion durations provide one rhythm |
@@ -101,18 +95,20 @@ The competition workspace is desktop-first and intended for 1366, 1440, and 1920
 
 ## Reusable patterns
 
-- `CompetitionShell`: navigation, countdown, identity, unread state, and sign-out.
+- `CompetitionShell`: exact round/dataset/submission navigation plus Dashboard and sign-out utilities.
+- `DashboardOverview`: authoritative identity, round, dispatch, submission, and bulletin composition.
+- `WelcomeTransition`: one guarded post-sign-in sequence and automatic dashboard handoff.
 - `PageHeading`, `StatusMark`, and `InlineError`: participant page states.
 - `SubmissionWorkbench`: schema-driven draft, evidence, and finalization flow.
 - `RoundOneWorkspace`: IDE-style code draft, investigation notes, evidence, and official finalization using the same submission APIs.
-- `RoundVisualStory`: protected eight-scene Round 1 cinematic, playback controls, generated score, visual effects, and completion handoff.
+- `RoundVisualStory` and `RoundCinematic`: deterministic eight-scene playback, generated score, backend access gate, and round-specific workspace handoff.
 - `Brand`, `BankSeal`, `Wordmark`, `RuneLogo`, and `VaultBackdrop`: identity.
 - Shared buttons and Radix Dialog: keyboard-accessible controls and overlays.
 
 ## Known limits
 
 - Round 2/3 simulations, execution output, evaluation, judge review, and leaderboard data do not yet have working backend services.
-- The fourth migration, which persists introduction completion, is applied on the configured Supabase project.
+- The deployed introduction-completion marker and endpoint remain compatible backend fields, but the new Welcome and round-cinematic flow does not require or mutate that marker.
 - Some cinematic artwork retains local effect colors. Product surfaces and controls use centralized semantic tokens.
 - Browser visual QA at the requested desktop widths could not run because the in-app browser kernel failed to initialize. Build, lint, type, unit, and embedded database checks cover code integrity but do not replace screenshot review.
 

@@ -72,9 +72,9 @@ Visibility, list, preview, and signed download exist. Preview downloads and pars
 
 Timing/release gates and generic challenge metadata exist. Completion is based on submissions. There is no prerequisite engine, scheduled transition service, automated story/clue release, or round-specific business logic. Story delivery polls rather than using realtime.
 
-### First-entry introduction
+### Legacy introduction marker
 
-The API and migration persist one marker on `profiles`. The endpoint is idempotent and the frontend uses it after skip or completion. The migration is deployed; authenticated profile, round, and story reads now succeed against hosted Supabase.
+The API and migration persist one optional marker on `profiles`, and the endpoint remains idempotent for compatibility. The current frontend no longer uses that marker to choose authentication, Welcome, or round-cinematic navigation. Supabase server claims protect routes; the post-sign-in Welcome is ephemeral, and each round cinematic is gated by the existing round-detail endpoint.
 
 ## 4. Mock or placeholder functionality
 
@@ -102,7 +102,7 @@ The API and migration persist one marker on `profiles`. The endpoint is idempote
 
 Connected:
 
-- Auth, profile/team, rounds, challenges, datasets, drafts, evidence, finalization, story events, read receipts, and introduction completion.
+- Auth, profile/team, rounds, challenges, datasets, drafts, evidence, finalization, story events, and read receipts. The legacy introduction-completion endpoint remains available but is not part of the current journey.
 - Canonical Round 1 now uses official challenge/dataset data and the real submission workbench.
 - Round 2/3 routes respect official backend access and link released challenge dossiers.
 
@@ -111,7 +111,7 @@ Gaps:
 - Runner, evaluation, score, leaderboard, judge, organizer, clues, simulation, and decision UI have no corresponding working APIs.
 - Round 2/3 deliberately show a boundary instead of accepting fake decisions.
 - Dashboard cannot show simulated financial aggregates because no authoritative service exists.
-- The intro completion mutation still needs a manual browser journey check after its hosted migration deployment.
+- Fresh-profile versus returning-session behavior and the Welcome handoff still need a manual multi-browser journey check against hosted Supabase.
 
 ## 7. Database and Supabase status
 
@@ -132,7 +132,7 @@ Remaining risks include the privileged database role, no rate limiting, Auth net
 
 ## 9. Recommended priorities
 
-1. Test story completion → dashboard and returning-participant behavior against hosted Supabase.
+1. Test fresh login → Welcome → dashboard, returning-session behavior, logout, and protected-route redirects in separate browser profiles against hosted Supabase.
 2. Add hosted tests for active/suspended membership, release gates, cross-team denial, dataset access, draft conflicts, uploads, finalization, and receipts.
 3. Introduce a least-privilege application database role.
 4. Implement execution and evaluation contracts before enabling Round 1 runner UI.
