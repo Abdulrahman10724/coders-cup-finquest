@@ -1,0 +1,207 @@
+{
+  "id": "66000000-0000-4000-8000-000000000001",
+  "key": "round-2-treasury-tools-test",
+  "type": "treasury_toolset",
+  "version": 1,
+  "state": "published",
+  "public": {
+    "round_key": "round-2",
+    "scenario_key": "round-2-treasury-400-test",
+    "supported_units": ["G", "percent", "ratio"],
+    "tools": [
+      {
+        "id": "67000000-0000-4000-8000-000000000001",
+        "key": "veritaserum",
+        "title": "Veritaserum Desk",
+        "interaction_type": "record_comparison",
+        "description": "Compare declared and verified financial records without inferring intent.",
+        "icon_key": "vial",
+        "capabilities": ["compare", "cite", "note"],
+        "available_actions": ["open", "compare"],
+        "access_policy": {"type": "round_open"},
+        "evidence": [
+          {"id": "68000000-0000-4000-8000-000000000001", "key": "verified-income-a", "type": "official_record", "subject_key": "borrower-a", "title": "Verified Income Record", "provenance": "Gringotts verification ledger", "verification_status": "verified"}
+        ],
+        "configuration": {
+          "comparisons": [{
+            "borrower_key": "borrower-a",
+            "records": [
+              {"id": "income-2026-09", "metric": "Monthly revenue", "declared_value": "100", "verified_value": "40", "declared_unit": "G", "verified_unit": "G", "declared_period": "2026-09", "verified_period": "2026-09", "evidence_ids": ["68000000-0000-4000-8000-000000000001"]},
+              {"id": "reserve-2026-09", "metric": "Cash reserve", "declared_value": "20", "verified_value": null, "declared_unit": "G", "verified_unit": "G", "declared_period": "2026-09", "verified_period": "2026-09", "evidence_ids": []}
+            ]
+          }]
+        }
+      },
+      {
+        "id": "67000000-0000-4000-8000-000000000002",
+        "key": "pensieve",
+        "title": "Pensieve Financial Memory",
+        "interaction_type": "financial_timeline",
+        "description": "Inspect reconciled historical cash-flow periods.",
+        "icon_key": "pensieve",
+        "capabilities": ["timeline", "cite", "note"],
+        "available_actions": ["open", "inspect_period"],
+        "access_policy": {"type": "round_open"},
+        "evidence": [
+          {"id": "68000000-0000-4000-8000-000000000002", "key": "cashflow-a-aug", "type": "official_record", "subject_key": "borrower-a", "title": "August Cash Flow", "provenance": "Gringotts statement archive", "verification_status": "official"},
+          {"id": "68000000-0000-4000-8000-000000000003", "key": "cashflow-a-sep", "type": "official_record", "subject_key": "borrower-a", "title": "September Cash Flow", "provenance": "Gringotts statement archive", "verification_status": "official"}
+        ],
+        "configuration": {
+          "histories": [{
+            "borrower_key": "borrower-a",
+            "frequency": "monthly",
+            "periods": [
+              {"period": "2026-08", "opening_balance": "20", "inflows": {"revenue": "80"}, "outflows": {"operations": "50"}, "debt_repayment": "10", "closing_balance": "40", "evidence_ids": ["68000000-0000-4000-8000-000000000002"]},
+              {"period": "2026-09", "opening_balance": "40", "inflows": {"revenue": "40"}, "outflows": {"operations": "55"}, "debt_repayment": "10", "closing_balance": "15", "evidence_ids": ["68000000-0000-4000-8000-000000000003"]}
+            ]
+          }]
+        }
+      },
+      {
+        "id": "67000000-0000-4000-8000-000000000003",
+        "key": "griphook",
+        "title": "Griphook's Records Desk",
+        "interaction_type": "document_catalog",
+        "description": "Browse authorized official borrower records.",
+        "icon_key": "filing-cabinet",
+        "capabilities": ["browse", "download", "cite", "note"],
+        "available_actions": ["open", "download"],
+        "access_policy": {"type": "round_open"},
+        "evidence": [
+          {"id": "68000000-0000-4000-8000-000000000004", "key": "statement-a", "type": "document", "subject_key": "borrower-a", "title": "Borrower A Statement", "provenance": "Gringotts records desk", "verification_status": "official"}
+        ],
+        "configuration": {
+          "documents": [
+            {"id": "statement-a-test", "borrower_key": "borrower-a", "document_type": "bank_statement", "title": "Borrower A Statement (TEST)", "period": "2026-09", "source": "Gringotts records desk", "released": true, "version": 1, "sha256": "test-fixture-computed-at-publication", "evidence_id": "68000000-0000-4000-8000-000000000004"}
+          ]
+        }
+      },
+      {
+        "id": "67000000-0000-4000-8000-000000000004",
+        "key": "marauders-map",
+        "title": "Marauder's Map: Financial Connections",
+        "interaction_type": "relationship_graph",
+        "description": "Explore released financial relationships and their provenance.",
+        "icon_key": "map",
+        "capabilities": ["filter", "inspect", "cite", "note"],
+        "available_actions": ["open", "filter"],
+        "access_policy": {"type": "round_open"},
+        "evidence": [
+          {"id": "68000000-0000-4000-8000-000000000005", "key": "ownership-a", "type": "relationship", "subject_key": "borrower-a", "title": "Declared Ownership Link", "provenance": "Ownership filing", "verification_status": "verified"}
+        ],
+        "configuration": {
+          "nodes": [
+            {"id": "borrower-a", "type": "borrower", "label": "Borrower A (TEST)", "released": true},
+            {"id": "organization-test", "type": "organization", "label": "Organization (TEST)", "released": true},
+            {"id": "hidden-node", "type": "account", "label": "CLASSIFIED", "released": false}
+          ],
+          "edges": [
+            {"id": "edge-a-org", "source": "borrower-a", "target": "organization-test", "type": "reported_affiliation", "directed": true, "verification_status": "verified", "released": true, "evidence_id": "68000000-0000-4000-8000-000000000005"},
+            {"id": "edge-hidden", "source": "organization-test", "target": "hidden-node", "type": "transfer", "directed": true, "verification_status": "unverified", "released": false}
+          ]
+        }
+      },
+      {
+        "id": "67000000-0000-4000-8000-000000000005",
+        "key": "goblins-balance",
+        "title": "Goblin's Balance",
+        "interaction_type": "financial_calculator",
+        "description": "Run deterministic financial metrics from approved inputs and assumptions.",
+        "icon_key": "balance",
+        "capabilities": ["calculate", "compare", "note"],
+        "available_actions": ["open", "calculate"],
+        "access_policy": {"type": "round_open"},
+        "evidence": [
+          {"id": "68000000-0000-4000-8000-000000000006", "key": "balance-input-a", "type": "financial_metric", "subject_key": "borrower-a", "title": "Verified Balance Inputs", "provenance": "Gringotts financial record", "verification_status": "verified"}
+        ],
+        "configuration": {
+          "borrowers": [{
+            "borrower_key": "borrower-a",
+            "inputs": [
+              {"id": "cash_inflow", "label": "Cash inflow", "unit": "G", "verified_value": "40", "participant_editable": false},
+              {"id": "operating_outflow", "label": "Operating outflow", "unit": "G", "verified_value": "25", "participant_editable": false},
+              {"id": "debt_payment", "label": "Debt payment assumption", "unit": "G", "verified_value": "10", "participant_editable": true}
+            ],
+            "metrics": [
+              {"id": "net_cash_flow", "label": "Net cash flow", "unit": "G", "formula": "subtract", "inputs": ["cash_inflow", "operating_outflow", "debt_payment"], "source_evidence_ids": ["68000000-0000-4000-8000-000000000006"]},
+              {"id": "debt_coverage", "label": "Debt coverage", "unit": "ratio", "formula": "ratio", "inputs": ["cash_inflow", "debt_payment"], "source_evidence_ids": ["68000000-0000-4000-8000-000000000006"]}
+            ]
+          }]
+        }
+      },
+      {
+        "id": "67000000-0000-4000-8000-000000000006",
+        "key": "time-turner",
+        "title": "Time-Turner Strategy Lab",
+        "interaction_type": "allocation_strategy",
+        "description": "Compare current-known allocation trade-offs without future outcomes.",
+        "icon_key": "time-turner",
+        "capabilities": ["save", "compare", "restore"],
+        "available_actions": ["open", "save", "compare", "restore"],
+        "access_policy": {"type": "round_open"},
+        "evidence": [],
+        "configuration": {"maximum_saved_strategies": 20, "maximum_comparison_size": 5, "future_outcomes_available": false}
+      },
+      {
+        "id": "67000000-0000-4000-8000-000000000007",
+        "key": "wizengamot",
+        "title": "Wizengamot Financial Hearing",
+        "interaction_type": "structured_hearing",
+        "description": "Ask deterministic, organizer-authored due-diligence questions.",
+        "icon_key": "hearing",
+        "capabilities": ["ask", "transcript", "cite", "note"],
+        "available_actions": ["open", "ask"],
+        "access_policy": {"type": "round_open"},
+        "evidence": [
+          {"id": "68000000-0000-4000-8000-000000000007", "key": "hearing-a-purpose", "type": "hearing_response", "subject_key": "borrower-a", "title": "Loan Purpose Testimony", "provenance": "Wizengamot transcript", "verification_status": "unverified"}
+        ],
+        "configuration": {
+          "questions": [
+            {"id": "purpose-a", "borrower_key": "borrower-a", "question": "What is the declared purpose of this loan?", "answer": "The applicant states that the funds will support inventory purchases. This is a claim, not a verified conclusion.", "speaker": "Borrower A representative (TEST)", "released": true, "evidence_ids": ["68000000-0000-4000-8000-000000000007"]}
+          ]
+        }
+      },
+      {
+        "id": "67000000-0000-4000-8000-000000000008",
+        "key": "ministry-audit",
+        "title": "Ministry Audit Chamber",
+        "interaction_type": "audit_checklist",
+        "description": "Record team findings against a versioned due-diligence checklist.",
+        "icon_key": "audit-ledger",
+        "capabilities": ["review", "cite", "save"],
+        "available_actions": ["open", "save_progress"],
+        "access_policy": {"type": "round_open"},
+        "evidence": [],
+        "configuration": {
+          "items": [
+            {"id": "income-support", "title": "Income support", "description": "Assess whether the declared income has supporting evidence.", "subject_key": "borrower-a", "response_type": "finding", "evidence_required": true, "released": true},
+            {"id": "ownership-review", "title": "Ownership review", "description": "Record the team's interpretation of released ownership records.", "subject_key": "borrower-a", "response_type": "finding", "evidence_required": false, "released": true}
+          ]
+        }
+      },
+      {
+        "id": "67000000-0000-4000-8000-000000000009",
+        "key": "snape-clues",
+        "title": "Snape's Sealed Clues",
+        "interaction_type": "sealed_clues",
+        "description": "Read only officially released cryptic investigation guidance.",
+        "icon_key": "wax-seal",
+        "capabilities": ["read", "receipt"],
+        "available_actions": ["open", "mark_read"],
+        "access_policy": {"type": "round_open"},
+        "evidence": [],
+        "configuration": {
+          "clues": [
+            {"id": "clue-a-test", "title": "Sealed Note (TEST)", "text": "A declaration and a ledger entry may describe different periods. Confirm the dates before drawing a conclusion.", "borrower_key": "borrower-a", "released": true, "release_at": null, "prerequisite": null},
+            {"id": "clue-hidden-test", "title": "Hidden Note (TEST)", "text": "This content must not appear before release.", "borrower_key": "borrower-a", "released": false, "release_at": null, "prerequisite": null}
+          ]
+        }
+      }
+    ]
+  },
+  "private": {
+    "document_sources": [
+      {"document_key": "statement-a-test", "source_file": "records/statement-a-test.csv", "storage_object": "test-v1/statement-a-test.csv", "filename": "statement-a-test.csv", "media_type": "text/csv"}
+    ]
+  }
+}

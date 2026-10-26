@@ -5,7 +5,10 @@ declare expected_tables text[] := array['teams','team_members','rounds','dataset
   'team_decisions','simulation_states','scores','story_events','clues','clue_releases','audit_logs',
   'profiles','submission_drafts','submission_draft_files','story_event_reads',
   'competition_content_versions','financial_scenarios','financial_borrowers',
-  'financial_decision_drafts','loan_contracts','loan_contract_lines','round3_financial_baselines'];
+  'financial_decision_drafts','loan_contracts','loan_contract_lines','round3_financial_baselines',
+  'treasury_tool_definitions','treasury_evidence_catalog','treasury_tool_receipts',
+  'investigation_notes','treasury_strategies','treasury_hearing_transcripts',
+  'treasury_audit_progress','treasury_clue_receipts'];
   t text;
 begin
   foreach t in array expected_tables loop
@@ -20,8 +23,8 @@ begin
     end if;
   end loop;
   if (select count(*) from storage.buckets where id in
-    ('finquest-datasets','finquest-submissions','finquest-story') and public = false) <> 3 then
-    raise exception 'Expected three private FinQuest storage buckets';
+    ('finquest-datasets','finquest-submissions','finquest-story','finquest-treasury-records') and public = false) <> 4 then
+    raise exception 'Expected four private FinQuest storage buckets';
   end if;
   if has_table_privilege('authenticated', 'private.challenge_secrets', 'SELECT') then
     raise exception 'Participant role can read private answer keys';

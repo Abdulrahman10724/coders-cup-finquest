@@ -38,6 +38,7 @@ try {
     await db.exec(await sql("migrations/20261024000100_participant_intro.sql"));
     await db.exec(await sql("migrations/20261025000100_execution_engine.sql"));
     await db.exec(await sql("migrations/20261026000100_phase5a_content_finance.sql"));
+    await db.exec(await sql("migrations/20261026000200_phase5b_treasury_tools.sql"));
   });
   await check("schema security assertions pass", async () => db.exec(await sql("tests/verify-schema.sql")));
   await check("development seed is repeatable", async () => {
@@ -199,6 +200,35 @@ try {
       await db.exec("rollback");
     }
     assert.equal((await db.query("select count(*)::int n from public.loan_contracts where team_id=$1",[teamB])).rows[0].n,0);
+  });
+  await check("Phase 5B investigation workspaces enforce team isolation and revision constraints", async () => {
+    const scenario = "49000000-0000-4000-8000-000000000001";
+    const toolVersion = "4c000000-0000-4000-8000-000000000001";
+    const tool = "4d000000-0000-4000-8000-000000000001";
+    const evidence = "4e000000-0000-4000-8000-000000000001";
+    await db.query(`insert into public.competition_content_versions
+      (id,content_key,content_type,version,state,public_payload,checksum,published_at)
+      values($1,'phase5b-tools','treasury_toolset',1,'published','{}',$2,now())`,[toolVersion,"b".repeat(64)]);
+    await db.query(`insert into public.treasury_tool_definitions
+      (id,content_version_id,scenario_id,tool_key,title,interaction_type,description,icon_key,configuration)
+      values($1,$2,$3,'veritaserum','TEST Tool','record_comparison','TEST','vial','{}')`,[tool,toolVersion,scenario]);
+    await db.query(`insert into public.treasury_evidence_catalog
+      (id,content_version_id,scenario_id,tool_id,evidence_key,evidence_type,title,provenance,verification_status)
+      values($1,$2,$3,$4,'evidence-test','official_record','TEST Evidence','TEST','official')`,[evidence,toolVersion,scenario,tool]);
+    const noteA = (await db.query(`insert into public.investigation_notes
+      (team_id,scenario_id,content_version_id,tool_key,observation,evidence_references,author_user_id)
+      values($1,$2,$3,'veritaserum','Team A note',$4,$5) returning id`,[teamA,scenario,toolVersion,JSON.stringify([evidence]),alice])).rows[0].id;
+    await db.query(`insert into public.investigation_notes
+      (team_id,scenario_id,content_version_id,tool_key,observation,author_user_id)
+      values($1,$2,$3,'veritaserum','Team B note',$4)`,[teamB,scenario,toolVersion,bob]);
+    await db.query(`insert into public.treasury_strategies
+      (team_id,scenario_id,content_version_id,name,allocations)
+      values($1,$2,$3,'Plan A','{"a":"50"}'),($4,$2,$3,'Plan B','{"a":"25"}')`,[teamA,scenario,toolVersion,teamB]);
+    await asUser(alice, async () => {
+      assert.deepEqual((await db.query("select observation from public.investigation_notes")).rows,[{observation:"Team A note"}]);
+      assert.deepEqual((await db.query("select name from public.treasury_strategies")).rows,[{name:"Plan A"}]);
+      await assert.rejects(db.query("update public.investigation_notes set observation='tamper' where id=$1",[noteA]),/permission denied/);
+    });
   });
   console.log(`${passed} database checks passed. Embedded PostgreSQL only; remote Supabase is not verified.`);
 } finally { await db.close(); }

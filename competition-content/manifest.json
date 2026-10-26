@@ -10,6 +10,7 @@
     "round-2/datasets/borrower-sample.dataset.json",
     "round-2/scenarios/treasury-400-test.json",
     "round-2/scenarios/treasury-600-test.json",
+    "round-2/tools/treasury-tools-test.json",
     "round-3/round.json",
     "round-3/questions/question-01.json",
     "round-3/datasets/liquidity-sample.dataset.json",

@@ -8,7 +8,11 @@ from uuid import UUID
 
 
 STATES = {"draft", "test", "published", "archived"}
-TYPES = {"round", "question", "dataset", "scenario"}
+TYPES = {"round", "question", "dataset", "scenario", "treasury_toolset"}
+TREASURY_TOOLS = {
+    "veritaserum", "pensieve", "griphook", "marauders-map", "goblins-balance",
+    "time-turner", "wizengamot", "ministry-audit", "snape-clues",
+}
 
 
 class ContentValidationError(ValueError):
@@ -62,6 +66,118 @@ def _validate_scenario(item: AuthoredContent) -> None:
             _decimal(borrower.get("requested_amount"), f"{item.key}.{key}.requested_amount")
 
 
+def _validate_toolset(item: AuthoredContent, by_key: dict[str, AuthoredContent]) -> None:
+    public = item.public
+    scenario = by_key.get(str(public.get("scenario_key")))
+    if not scenario or scenario.type != "scenario" or scenario.public.get("round_key") != "round-2":
+        raise ContentValidationError(f"{item.key} references an unknown Round 2 scenario")
+    borrower_keys = {value["key"] for value in scenario.public.get("borrowers", [])}
+    supported_units = set(public.get("supported_units", []))
+    if not supported_units:
+        raise ContentValidationError(f"{item.key} requires supported_units")
+    tools = public.get("tools")
+    if not isinstance(tools, list) or {tool.get("key") for tool in tools} != TREASURY_TOOLS:
+        raise ContentValidationError(f"{item.key} must define each of the nine treasury tools exactly once")
+    tool_ids: set[str] = set()
+    evidence_ids: set[str] = set()
+    dependencies: dict[str, str] = {}
+    allowed_release = {"round_open", "scheduled", "organizer_release", "receipt"}
+    for tool in tools:
+        try:
+            tool_id = str(UUID(str(tool["id"])))
+        except (KeyError, ValueError) as exc:
+            raise ContentValidationError(f"{item.key} has an invalid tool ID") from exc
+        if tool_id in tool_ids:
+            raise ContentValidationError(f"{item.key} contains a duplicate tool ID")
+        tool_ids.add(tool_id)
+        policy = tool.get("access_policy", {"type": "round_open"})
+        if policy.get("type") not in allowed_release:
+            raise ContentValidationError(f"{tool['key']} has an invalid release rule")
+        if policy.get("type") == "receipt":
+            dependency = policy.get("tool_key")
+            if dependency not in TREASURY_TOOLS or dependency == tool["key"]:
+                raise ContentValidationError(f"{tool['key']} has an invalid prerequisite")
+            dependencies[tool["key"]] = dependency
+        for evidence in tool.get("evidence", []):
+            try:
+                evidence_id = str(UUID(str(evidence["id"])))
+            except (KeyError, ValueError) as exc:
+                raise ContentValidationError(f"{tool['key']} has an invalid evidence ID") from exc
+            if evidence_id in evidence_ids:
+                raise ContentValidationError(f"{item.key} contains duplicate evidence IDs")
+            evidence_ids.add(evidence_id)
+            evidence_policy = evidence.get("release_policy", {"type": "round_open"})
+            if evidence_policy.get("type") not in allowed_release:
+                raise ContentValidationError(f"{tool['key']} evidence has an invalid release rule")
+    for origin in dependencies:
+        seen = {origin}; cursor = origin
+        while cursor in dependencies:
+            cursor = dependencies[cursor]
+            if cursor in seen:
+                raise ContentValidationError(f"{item.key} contains circular tool prerequisites")
+            seen.add(cursor)
+    evidence_references: set[str] = set()
+    for tool in tools:
+        config = tool.get("configuration", {})
+        for collection in ("comparisons", "histories", "borrowers"):
+            for subject in config.get(collection, []):
+                if subject.get("borrower_key") not in borrower_keys:
+                    raise ContentValidationError(f"{tool['key']} references an unknown borrower")
+        for comparison in config.get("comparisons", []):
+            for record in comparison.get("records", []):
+                evidence_references.update(map(str, record.get("evidence_ids", [])))
+                for key in ("declared_unit", "verified_unit"):
+                    if record.get(key) not in supported_units:
+                        raise ContentValidationError(f"{tool['key']} uses unsupported unit {record.get(key)}")
+        for history in config.get("histories", []):
+            periods = [period.get("period") for period in history.get("periods", [])]
+            if periods != sorted(periods) or len(periods) != len(set(periods)):
+                raise ContentValidationError(f"{tool['key']} has invalid chronology")
+            for period in history.get("periods", []):
+                evidence_references.update(map(str, period.get("evidence_ids", [])))
+        for document in config.get("documents", []):
+            if document.get("borrower_key") not in borrower_keys:
+                raise ContentValidationError(f"{tool['key']} references an unknown borrower")
+            if document.get("evidence_id"):
+                evidence_references.add(str(document["evidence_id"]))
+        node_ids = {node.get("id") for node in config.get("nodes", [])}
+        if len(node_ids) != len(config.get("nodes", [])):
+            raise ContentValidationError(f"{tool['key']} contains duplicate graph nodes")
+        edge_ids: set[str] = set()
+        for edge in config.get("edges", []):
+            if edge.get("id") in edge_ids or edge.get("source") not in node_ids or edge.get("target") not in node_ids:
+                raise ContentValidationError(f"{tool['key']} contains a broken graph")
+            edge_ids.add(edge["id"])
+            if edge.get("evidence_id"):
+                evidence_references.add(str(edge["evidence_id"]))
+        for borrower in config.get("borrowers", []):
+            input_ids = {definition.get("id") for definition in borrower.get("inputs", [])}
+            for definition in borrower.get("inputs", []):
+                if definition.get("unit") not in supported_units:
+                    raise ContentValidationError(f"{tool['key']} uses an unsupported calculator unit")
+            for metric in borrower.get("metrics", []):
+                if metric.get("formula") not in {"add", "subtract", "ratio", "minimum"}:
+                    raise ContentValidationError(f"{tool['key']} uses an invalid financial formula")
+                if not set(metric.get("inputs", [])).issubset(input_ids):
+                    raise ContentValidationError(f"{tool['key']} metric references an unknown input")
+                evidence_references.update(map(str, metric.get("source_evidence_ids", [])))
+        for question in config.get("questions", []):
+            if question.get("borrower_key") not in borrower_keys:
+                raise ContentValidationError(f"{tool['key']} references an unknown borrower")
+            evidence_references.update(map(str, question.get("evidence_ids", [])))
+    unknown = evidence_references - evidence_ids
+    if unknown:
+        raise ContentValidationError(f"{item.key} references unknown evidence {sorted(unknown)[0]}")
+    document_ids = {document["id"] for tool in tools for document in tool.get("configuration", {}).get("documents", [])}
+    source_ids = {source.get("document_key") for source in item.private.get("document_sources", [])}
+    if document_ids != source_ids:
+        raise ContentValidationError(f"{item.key} document catalog and private sources do not match")
+    for source in item.private.get("document_sources", []):
+        source_path = (item.path.parent / str(source.get("source_file", ""))).resolve()
+        if item.path.parent.resolve() not in source_path.parents or not source_path.is_file():
+            raise ContentValidationError(f"{item.key} treasury document source is missing")
+
+
 def load_content(root: Path) -> list[AuthoredContent]:
     manifest_path = root / "manifest.json"
     try:
@@ -103,6 +219,7 @@ def load_content(root: Path) -> list[AuthoredContent]:
             _validate_scenario(item)
         loaded.append(item)
     keys = {item.key for item in loaded}
+    by_key = {item.key: item for item in loaded}
     for item in loaded:
         for reference in (item.public.get("round_key"), item.public.get("question_key")):
             if reference and reference not in keys:
@@ -110,6 +227,8 @@ def load_content(root: Path) -> list[AuthoredContent]:
         for dataset_key in item.public.get("dataset_keys", []):
             if dataset_key not in keys:
                 raise ContentValidationError(f"{item.key} references unknown dataset {dataset_key}")
+        if item.type == "treasury_toolset":
+            _validate_toolset(item, by_key)
     if {item.public.get("sequence") for item in loaded if item.type == "round"} != {1, 2, 3}:
         raise ContentValidationError("All three round definitions are required")
     published_round2 = [item for item in loaded if item.type == "scenario"

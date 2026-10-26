@@ -58,3 +58,47 @@ export const executionApi = {
       { method: "POST" },
     ),
 };
+
+export const financeApi = {
+  scenario: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundTwoScenario>("/round-2/scenario", { signal }),
+  draft: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundTwoDraft>("/round-2/draft", { signal }),
+  saveDraft: (payload: { allocations: Record<string, string>; justification: string; evidence_references: string[]; expected_revision: number | null }) =>
+    apiRequest<import("@/types/api").RoundTwoDraft>("/round-2/draft", { method: "PUT", body: JSON.stringify(payload) }),
+  finalize: (payload: { idempotency_key: string; expected_revision: number }) =>
+    apiRequest<import("@/types/api").RoundTwoContract>("/round-2/finalize", { method: "POST", body: JSON.stringify(payload) }),
+  contract: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundTwoContract>("/round-2/contract", { signal }),
+};
+
+const treasuryQuery = (values: Record<string, string | undefined>) => {
+  const query = new URLSearchParams();
+  Object.entries(values).forEach(([key, value]) => { if (value) query.set(key, value); });
+  const encoded = query.toString();
+  return encoded ? `?${encoded}` : "";
+};
+
+export const treasuryApi = {
+  tools: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolRegistry>("/treasury/tools", { signal }),
+  evidence: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryEvidence[]>("/treasury/evidence", { signal }),
+  receipt: (toolKey: string, action: "opened" | "viewed" | "reviewed", subjectKey = "") =>
+    apiRequest<Record<string, unknown>>(`/treasury/tools/${encodeURIComponent(toolKey)}/receipts`, { method: "POST", body: JSON.stringify({ action, subject_key: subjectKey }) }),
+  comparisons: (borrowerKey: string, signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>(`/treasury/borrowers/${encodeURIComponent(borrowerKey)}/comparisons`, { signal }),
+  history: (borrowerKey: string, signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>(`/treasury/borrowers/${encodeURIComponent(borrowerKey)}/history`, { signal }),
+  documents: (borrowerKey: string, signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>(`/treasury/borrowers/${encodeURIComponent(borrowerKey)}/documents`, { signal }),
+  documentDownload: (documentKey: string) => apiRequest<import("@/types/api").SignedTreasuryDownload>(`/treasury/documents/${encodeURIComponent(documentKey)}/download-url`, { method: "POST" }),
+  relationships: (borrowerKey?: string, relationshipType?: string, signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>(`/treasury/relationships${treasuryQuery({ borrower_key: borrowerKey, relationship_type: relationshipType })}`, { signal }),
+  analyze: (borrowerKey: string, inputs: Record<string, string>) => apiRequest<import("@/types/api").TreasuryToolData>("/treasury/analysis/calculate", { method: "POST", body: JSON.stringify({ borrower_key: borrowerKey, inputs }) }),
+  strategies: (signal?: AbortSignal) => apiRequest<import("@/types/api").StrategyRecord[]>("/treasury/strategies", { signal }),
+  createStrategy: (payload: { name: string; allocations: Record<string, string>; assumptions: Record<string, unknown> }) => apiRequest<import("@/types/api").StrategyRecord>("/treasury/strategies", { method: "POST", body: JSON.stringify(payload) }),
+  updateStrategy: (id: string, payload: { name: string; allocations: Record<string, string>; assumptions: Record<string, unknown>; expected_revision: number }) => apiRequest<import("@/types/api").StrategyRecord>(`/treasury/strategies/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) }),
+  compareStrategies: (strategyIds: string[]) => apiRequest<Record<string, unknown>>("/treasury/strategies/compare", { method: "POST", body: JSON.stringify({ strategy_ids: strategyIds }) }),
+  restoreStrategy: (id: string, payload: { expected_strategy_revision: number; expected_draft_revision: number | null }) => apiRequest<import("@/types/api").RoundTwoDraft>(`/treasury/strategies/${encodeURIComponent(id)}/restore`, { method: "POST", body: JSON.stringify(payload) }),
+  hearings: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>("/treasury/hearings", { signal }),
+  ask: (questionKey: string, idempotencyKey: string) => apiRequest<Record<string, unknown>>(`/treasury/hearings/${encodeURIComponent(questionKey)}/ask`, { method: "POST", body: JSON.stringify({ idempotency_key: idempotencyKey }) }),
+  audits: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>("/treasury/audits", { signal }),
+  saveAudit: (itemKey: string, payload: { response: string; finding: string; evidence_references: string[]; expected_revision: number | null }) => apiRequest<Record<string, unknown>>(`/treasury/audits/${encodeURIComponent(itemKey)}/progress`, { method: "PUT", body: JSON.stringify(payload) }),
+  clues: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>("/treasury/clues", { signal }),
+  readClue: (clueKey: string, idempotencyKey: string) => apiRequest<Record<string, unknown>>(`/treasury/clues/${encodeURIComponent(clueKey)}/read`, { method: "POST", body: JSON.stringify({ idempotency_key: idempotencyKey }) }),
+  notes: (toolKey?: string, borrowerKey?: string, signal?: AbortSignal) => apiRequest<import("@/types/api").InvestigationNote[]>(`/treasury/notes${treasuryQuery({ tool_key: toolKey, borrower_key: borrowerKey })}`, { signal }),
+  createNote: (payload: { tool_key: string; subject_key: string | null; observation: string; evidence_references: string[] }) => apiRequest<import("@/types/api").InvestigationNote>("/treasury/notes", { method: "POST", body: JSON.stringify(payload) }),
+  updateNote: (id: string, payload: { observation: string; evidence_references: string[]; expected_revision: number }) => apiRequest<import("@/types/api").InvestigationNote>(`/treasury/notes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) }),
+};

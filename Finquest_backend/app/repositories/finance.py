@@ -81,7 +81,27 @@ class FinanceRepository:
             """select count(distinct evidence.id)::int count from (
                  select id from public.submission_draft_files where team_id=%s
                  union all select id from public.submission_files where team_id=%s
-               ) evidence where evidence.id=any(%s)""", (self.team_id(), self.team_id(), references),
+                 union all select id from public.investigation_notes where team_id=%s
+                 union all select e.id from public.treasury_evidence_catalog e
+                   join public.financial_scenarios s on s.id=e.scenario_id
+                   join public.competition_content_versions cv on cv.id=e.content_version_id
+                   join public.rounds r on r.id=s.round_id
+                   where cv.state='published' and cv.published_at<=now()
+                     and r.status in ('open','closed') and (r.starts_at is null or r.starts_at<=now())
+                     and (
+                       coalesce(e.release_policy->>'type','round_open')='round_open'
+                       or (e.release_policy->>'type'='organizer_release' and e.release_policy->>'released'='true')
+                       or (e.release_policy->>'type'='scheduled' and (e.release_policy->>'release_at')::timestamptz<=now())
+                       or (e.release_policy->>'type'='receipt' and exists(
+                         select 1 from public.treasury_tool_receipts tr
+                         join public.treasury_tool_definitions td on td.id=tr.tool_id
+                         where tr.team_id=%s and tr.scenario_id=e.scenario_id
+                           and td.tool_key=e.release_policy->>'tool_key'
+                           and tr.action=coalesce(e.release_policy->>'action','viewed')
+                       ))
+                     )
+               ) evidence where evidence.id=any(%s)""",
+            (self.team_id(), self.team_id(), self.team_id(), self.team_id(), references),
         ).fetchone()["count"]
         if count != len(set(references)):
             raise HTTPException(422, "One or more evidence references do not belong to this team draft.")

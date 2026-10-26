@@ -3,9 +3,11 @@
 **Updated:** 2026-10-26
 **Backend:** `Finquest_backend`
 
+> **Phase 5A/5B addendum:** The older Round 2 “missing” statements later in this audit predate Phase 5. Round 2 now has content publication, versioned financial scenarios, revision-safe drafts, immutable/idempotent final loan contracts, Round 3 baseline handoff, and nine protected treasury investigation tool APIs. The Phase 5C frontend consumes these APIs. Hosted migration/content publication and authenticated hosted verification remain pending; no future-outcome lending simulation or automatic borrower scoring was added. See `PHASE_5A_IMPLEMENTATION_REPORT.md`, `PHASE_5B_IMPLEMENTATION_REPORT.md`, and `PHASE_5C_IMPLEMENTATION_REPORT.md`.
+
 ## Verification boundary
 
-- **Verified locally:** 46 pytest tests pass for the existing API plus execution contracts, authorization rules, queue claiming, dataset integrity, fail-closed runtime handling, artifact authorization, hardened container command construction, bounded output, and safe startup diagnostics. Five tests skip: four real-container probes because the test process cannot access the Docker engine and one Windows symlink-policy probe because this account cannot create symlinks.
+- **Verified locally:** 73 pytest tests pass for the existing API, execution contracts, Phase 5A finance, Phase 5B treasury tools, authorization rules, queue claiming, dataset integrity, fail-closed runtime handling, artifact authorization, hardened container command construction, bounded output, and safe startup diagnostics. Five tests skip because their required Docker/Windows capabilities are unavailable to the test process.
 - **Verified in embedded PostgreSQL:** 13 migration, schema, RLS, isolation, concurrency, state-transition, immutability, and repeatability checks pass with all five tracked migrations.
 - **Hosted Supabase:** all five tracked migrations are applied (`5 applied, 0 pending`) and the schema/security assertions pass.
 - **Execution deployment boundary:** Docker Desktop and the pinned image were visible to the normal user session, and a worker previously reported `ready`. The first authenticated queue-to-worker probe reached the worker but failed during sandbox startup. The currently observed worker heartbeat is stale and reports `unavailable`; API and worker processes must be restarted with the current code before repeating the probe.

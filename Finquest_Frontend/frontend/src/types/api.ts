@@ -120,3 +120,75 @@ export interface SignedArtifactDownload {
   expires_in: number;
   filename: string;
 }
+
+export interface RoundTwoBorrower {
+  id: string; key: string; name: string; requested_amount: string;
+  minimum_loan: string; maximum_loan: string | null; dataset_id: string | null;
+  context: Record<string, unknown>;
+}
+
+export interface RoundTwoScenario {
+  id: string; content_version_id: string; content_key: string; content_version: number;
+  ruleset_version: string; round_id: string; challenge_id: string; currency_unit: string;
+  treasury_amount: string; amount_policy: "integer" | "fractional"; allow_partial: boolean;
+  minimum_loan: string; maximum_loan: string | null; reserve_requirement: string;
+  interest_policy: Record<string, unknown>; required_submission_fields: string[];
+  borrowers: RoundTwoBorrower[];
+}
+
+export interface FinancialCalculation {
+  total_allocated: string; remaining_treasury: string; treasury_utilization: string;
+  borrower_shortfalls: Record<string, string>;
+}
+
+export interface RoundTwoDraft {
+  id: string; team_id: string; scenario_id: string; content_version_id: string;
+  allocations: Record<string, string>; justification: string; evidence_references: string[];
+  revision: number; updated_at: string; calculations: FinancialCalculation;
+}
+
+export interface LoanLine {
+  borrower_id: string; borrower_key: string; requested_amount: string;
+  approved_amount: string; shortfall: string;
+}
+
+export interface RoundTwoContract {
+  id: string; team_id: string; scenario_id: string; content_version_id: string;
+  draft_revision: number; currency_unit: string; treasury_amount: string;
+  total_allocated: string; remaining_treasury: string; treasury_utilization: string;
+  justification: string; evidence_references: string[]; evaluation_status: "pending";
+  finalized_at: string; lines: LoanLine[]; baseline_id: string;
+}
+
+export type TreasuryToolStatus = "available" | "locked" | "unreleased";
+export interface TreasuryToolSummary {
+  id: string; key: string; title: string; status: TreasuryToolStatus;
+  interaction_type: string | null; description: string | null; icon_key: string | null;
+  content_version: number | null; capabilities: string[]; available_actions: string[];
+}
+export interface TreasuryToolRegistry {
+  scenario_id: string; content_version_id: string; content_version: number;
+  tools: TreasuryToolSummary[];
+}
+export interface TreasuryToolData {
+  tool_id: string; tool_key: string; scenario_id: string; content_version_id: string;
+  content_version: number; subject_id: string | null; data: Record<string, unknown>;
+  evidence_references: string[]; warnings: string[];
+}
+export interface TreasuryEvidence {
+  id: string; title: string; type: string; subject_key: string | null;
+  provenance: string; verification_status: string; source_kind: string;
+  metadata: Record<string, unknown>;
+}
+export interface InvestigationNote {
+  id: string; team_id: string; scenario_id: string; content_version_id: string;
+  tool_key: string; subject_key: string | null; observation: string;
+  evidence_references: string[]; author_user_id: string; revision: number;
+  created_at: string; updated_at: string;
+}
+export interface StrategyRecord {
+  id: string; team_id: string; scenario_id: string; content_version_id: string;
+  name: string; allocations: Record<string, string>; assumptions: Record<string, unknown>;
+  calculations: FinancialCalculation; revision: number; created_at: string; updated_at: string;
+}
+export interface SignedTreasuryDownload { url: string; expires_in: number }

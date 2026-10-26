@@ -29,6 +29,9 @@
 @media(max-width:900px){.login-page{grid-template-columns:1fr}.login-identity{display:none}.competition-sidebar{width:74px;padding:16px 8px}.competition-shell{grid-template-columns:74px 1fr}.shell-brand .wordmark,.competition-sidebar nav span,.investigator-credential{display:none}.shell-brand{justify-content:center;padding:0}.competition-sidebar nav a{justify-content:center;padding:0}.competition-sidebar nav b{position:absolute;margin:0 0 26px 25px}.competition-topbar>div:first-child{display:none}.competition-topbar{grid-template-columns:1fr auto}.workspace-heading{align-items:flex-start}.round-ledger-copy dl{grid-template-columns:1fr}.submission-columns{grid-template-columns:1fr}.dataset-workspace{grid-template-columns:1fr}.dataset-register{display:flex;overflow:auto;border-right:0;border-bottom:1px solid var(--border)}.dataset-register>header{display:none}.dataset-register button{min-width:220px}.team-credential{grid-template-columns:90px 1fr}.team-credential dl{grid-column:2}.briefing-columns{grid-template-columns:1fr}.briefing-columns section+section{border-left:0;border-top:1px solid var(--alpha-ink-20)}}
 @media(prefers-reduced-motion:reduce){.spin,.vault-loader,.content-skeleton,.welcome-architecture,.welcome-progress span{animation:none}.progress-track span,.mission-dossier,.message-letter,.message-overlay,.welcome-skip{transition:none}}
 
+/* Round 2 is intentionally unframed but must retain document scrolling. */
+.competition-main-treasury{min-height:100svh;max-width:none;margin:0;padding:0}
+
 /* Round I execution workbench */
 .round-one-ide{height:100%;min-height:0;display:grid;grid-template-rows:56px minmax(300px,1fr) 250px;overflow:hidden;border:1px solid var(--border);background:var(--workspace);box-shadow:var(--shadow-lg)}
 .round-one-toolbar{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:0 18px;border-bottom:1px solid var(--border);background:var(--navigation)}

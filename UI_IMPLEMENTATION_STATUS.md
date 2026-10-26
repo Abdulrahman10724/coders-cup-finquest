@@ -21,11 +21,11 @@
 | Welcome | `/welcome` | route page + `features/auth/welcome-transition.tsx` | Short cinematic transition | Protected; one guarded timer, automatic dashboard navigation, Skip, refresh continuation, and reduced-motion path; does not control authentication | Browser timing still needs visual QA |
 | Legacy story alias | `/story` | `src/app/(participant)/story/page.tsx` | Protected redirect | Redirects to `/dashboard`; no duplicate onboarding controller | Retained only for old links |
 | Dashboard | `/dashboard` | route page + `features/dashboard/*` | Minimal authenticated command view | `/me`, `/rounds`, active `/rounds/{id}`, `/submissions`, `/story-events`, and read receipts; locked titles are concealed | No aggregate finance/simulation API |
-| Round cinematic | `/rounds/[id]/cinematic` | route page + `round-cinematic.tsx`, `RoundVisualStory.tsx`, `score.ts` | Full-screen eight-scene cinematic | Calls `/rounds/{id}` before playback; deterministic Next/Back/Replay/Skip/auto-exit; routes to the matching workspace | Browser audio autoplay policy still needs manual verification |
+| Round cinematic | `/rounds/[id]/cinematic` | route page + `round-cinematic.tsx`, `RoundVisualStory.tsx`, `features/round-two/round-two-cinematic.tsx` | Full-screen cinematic | Calls `/rounds/{id}` before playback. Round 2 also loads the authorized financial scenario and renders a five-scene, scenario-driven sequence; other rounds retain the eight-scene controller | Hosted authenticated browser playback and audio policy still need manual verification |
 | Round register | `/rounds` | `src/app/(participant)/rounds/page.tsx` | Unified authenticated design | Real list, timing, status, and submission counts from `/rounds` | Completion remains challenge-submission based |
 | Round detail | `/rounds/[id]` | `src/app/(participant)/rounds/[id]/page.tsx` | Unified authenticated design | Real release gate and challenges from `/rounds/{id}` | Generic view |
 | Round 1 command | `/round-1` | route page + `features/rounds/round-one-workspace.tsx`, `features/execution/*` | IDE-style unified round design | Official challenge/dataset data, Monaco Python editor, real execution queue/poll/cancel/history/results/artifacts, persisted code and notes, evidence upload, and revision-safe draft save | Unit/build verified; successful browser-to-Docker execution is not yet operationally verified; finalization remains a separate challenge action |
-| Round 2 boundary | `/round-2` | `src/app/(participant)/round-2/page.tsx`, `features/rounds/round-boundary.tsx` | Unified round design | Uses official state/detail and challenge links | Simulation and decisions are explicit future boundaries |
+| Round 2 treasury workspace | `/round-2` | route page + `features/round-two/*`, `styles/round-two.css` | Unified responsive investigation workspace | Real Phase 5A scenario/draft/finalization APIs plus all nine Phase 5B treasury tools, evidence, notes, strategies, receipts and immutable contract status | Hosted migration/content publication and authenticated browser E2E remain unverified; no future outcome simulation by design |
 | Round 3 boundary | `/round-3` | Same boundary component | Unified round design | Uses official state/detail and challenge links | Crisis simulation is not implemented |
 | Challenge register | `/challenges` | `src/app/(participant)/challenges/page.tsx` | Unified authenticated design | Real `/challenges` list and states | No organizer filters |
 | Challenge and response | `/challenges/[id]` | challenge page + `SubmissionWorkbench` | Unified authenticated design | Real challenge, draft, evidence upload, and finalization APIs | No execution/evaluation feedback |
@@ -58,28 +58,28 @@ None of the active application routes retain the former palette or competing sid
 
 ## C. Partially redesigned pages
 
-No active route intentionally mixes two design systems. Round 2 and Round 3 are complete visual boundary screens but remain **functionally partial** because their planned decision/simulation services do not exist. Round 1 now includes the Phase 4B execution workbench, but the real browser-to-Docker path remains operationally unverified.
+No active route intentionally mixes two design systems. Round 2 is now a functional backend-connected treasury workspace; Round 3 remains a visual boundary because its crisis simulation UI is not implemented. Round 1 includes the Phase 4B execution workbench, but the real browser-to-Docker path remains operationally unverified.
 
 ## D. Missing UI screens
 
 - Organizer/admin management for users, teams, rounds, challenges, datasets, story events, clues, and releases.
 - Judge queue, evaluation detail, feedback, and score release.
 - Automated evaluation feedback and scored test results after an execution or final submission.
-- Persisted Round 2/3 decision entry, simulation outcome, and replay/history.
+- Round 3 crisis decision, simulation outcome, and replay/history UI.
 - API-backed leaderboard and released score detail.
 - Clue inventory and release surfaces.
 - Submission evidence retrieval and evaluator feedback detail.
 - Password recovery.
-- Fully adapted mobile competition workspace.
+- Mobile visual QA on authenticated Round 2 content (the responsive rail and stacked panels are implemented but not browser-verified against hosted data).
 
 ## E. UI/UX improvements remaining
 
 1. Run the full fresh-login → Welcome → dashboard → returning-login browser journey against hosted Supabase in genuinely separate browser profiles.
 2. Restart the current API/worker and pass the authenticated execution and browser verification probes before declaring the runner production-ready.
-3. Build deterministic Round 2/3 services before adding interactive financial decisions.
+3. Apply and publish the Phase 5A/5B migrations and content in a non-production environment, then run authenticated Round 2 browser verification.
 4. Add organizer, judge, leaderboard, clue, and feedback screens only with authoritative APIs.
 5. Perform visual regression review at 1366, 1440, and 1920 px once browser automation is available.
-6. Complete mobile navigation and dense workspace behavior.
+6. Run mobile and tablet visual regression checks for the implemented Round 2 drawer, tables, charts and contract controls.
 7. Audit remaining cinematic artwork colors and source-encoding artifacts.
 8. Add route-change focus management and broaden authenticated integration tests.
 
@@ -93,11 +93,15 @@ No active route intentionally mixes two design systems. Round 2 and Round 3 are 
 - Type: Cinzel display, Spectral body, Marcellus SC labels, JetBrains Mono evidence/data.
 - Layout: one `CompetitionShell`, dark bordered panels, restrained document motifs, 4/8-derived spacing.
 - Motion: 120/190/260 ms interface tokens, one Motion-based Welcome reveal, and CSS Ken Burns/reveal/stamp/dust/parchment effects. One cancellable deadline controls cinematic advancement; `prefers-reduced-motion` suppresses decorative motion.
-- Components: `CompetitionShell`, `DashboardOverview`, `WelcomeTransition`, `RoundCinematic`, `RoundVisualStory`, `RoundOneWorkspace`, `PythonCodeEditor`, `ExecutionConsole`, `SubmissionWorkbench`, brand primitives, shared buttons, and Radix Dialog.
+- Components: `CompetitionShell`, `DashboardOverview`, `WelcomeTransition`, `RoundCinematic`, `RoundTwoCinematic`, `TreasuryWorkspace`, nine treasury tool panels, `RoundVisualStory`, `RoundOneWorkspace`, `PythonCodeEditor`, `ExecutionConsole`, `SubmissionWorkbench`, brand primitives, shared buttons, and Radix Dialog.
 
 ## Verification
 
-- Backend tests: 46 passed and 5 skipped; four skips are Docker probes inaccessible to the test process and one is the Windows symlink-policy probe.
+- Backend tests: 73 passed and 5 skipped; skipped probes require unavailable Docker/Windows capabilities.
+- Frontend component tests: 27 passed across 8 files.
+- Frontend typecheck and production build: passed.
+- Full lint: Phase 5C files pass targeted lint; repository-wide lint remains failed by pre-existing `react-hooks/set-state-in-effect` findings in Round 1/execution files.
+- Browser E2E: not verified because the local runner could not reach hosted Supabase Auth (`AuthRetryableFetchError: fetch failed`).
 - Embedded PostgreSQL migration/security checks: 13 passed with all five migrations; hosted migration status is 5 applied and 0 pending.
 - Frontend unit tests: 22 passed across 7 files, including Welcome, dashboard data, cinematic control, execution source validation, stale polling protection, cancellation, and separate draft/finalization behavior.
 - Frontend lint: passed.

@@ -45,6 +45,27 @@ def _stage_dataset(bucket, item) -> dict:
     return {"storage_object": target, "source_sha256": digest, "size_bytes": len(body)}
 
 
+def _stage_treasury_documents(bucket, item) -> dict[str, dict]:
+    staged: dict[str, dict] = {}
+    for source in item.private.get("document_sources", []):
+        path = (item.path.parent / source["source_file"]).resolve()
+        if item.path.parent.resolve() not in path.parents or not path.is_file():
+            raise ContentValidationError(f"Treasury document source is missing: {source['document_key']}")
+        body = path.read_bytes()
+        digest = hashlib.sha256(body).hexdigest()
+        target = source["storage_object"]
+        try:
+            existing = bucket.download(target)
+        except Exception:
+            existing = None
+        if existing is not None and hashlib.sha256(existing).hexdigest() != digest:
+            raise ContentValidationError(f"Treasury record exists with different bytes: {target}")
+        if existing is None:
+            bucket.upload(target, body, {"content-type": source["media_type"], "upsert": "false"})
+        staged[source["document_key"]] = {"sha256": digest, "size_bytes": len(body)}
+    return staged
+
+
 def publish(settings: Settings, items, confirmation: str) -> list[dict]:
     if not settings.supabase_url or not settings.supabase_service_role_key:
         raise ContentValidationError("SUPABASE_URL and SUPABASE_SECRET_KEY are required")
@@ -57,10 +78,19 @@ def publish(settings: Settings, items, confirmation: str) -> list[dict]:
     client = create_client(str(settings.supabase_url).rstrip("/"), settings.supabase_service_role_key.get_secret_value())
     bucket = client.storage.from_("finquest-datasets")
     staged = {item.key: _stage_dataset(bucket, item) for item in selected if item.type == "dataset"}
+    records_bucket = client.storage.from_("finquest-treasury-records")
+    staged_records = {item.key: _stage_treasury_documents(records_bucket, item)
+                      for item in selected if item.type == "treasury_toolset"}
     published: list[dict] = []
     with _database(settings) as connection:
         for item in selected:
             payload = {**item.public, **staged.get(item.key, {})}
+            if item.type == "treasury_toolset":
+                payload = json.loads(json.dumps(payload))
+                document_metadata = staged_records.get(item.key, {})
+                for tool in payload.get("tools", []):
+                    for document in tool.get("configuration", {}).get("documents", []):
+                        document.update(document_metadata.get(document["id"], {}))
             connection.execute("update public.competition_content_versions set state='archived' where content_key=%s and state='published' and id<>%s", (item.key, item.id))
             connection.execute(
                 """insert into public.competition_content_versions
@@ -188,6 +218,42 @@ def publish(settings: Settings, items, confirmation: str) -> list[dict]:
                     (borrower["id"], item.id, borrower["key"], borrower["name"], borrower["requested_amount"],
                      borrower.get("minimum_loan", 0), borrower.get("maximum_loan"), Jsonb(borrower.get("context", {})), order),
                 )
+        for item in selected:
+            if item.type != "treasury_toolset":
+                continue
+            scenario = connection.execute(
+                """select fs.id from public.financial_scenarios fs
+                   join public.competition_content_versions cv on cv.id=fs.content_version_id
+                   where cv.content_key=%s and cv.state='published'""",
+                (item.public["scenario_key"],),
+            ).fetchone()
+            if not scenario:
+                raise ContentValidationError(f"Published toolset lacks its published scenario: {item.key}")
+            persisted = connection.execute(
+                "select public_payload from public.competition_content_versions where id=%s", (item.id,)
+            ).fetchone()["public_payload"]
+            for order, tool in enumerate(persisted["tools"]):
+                connection.execute(
+                    """insert into public.treasury_tool_definitions
+                       (id,content_version_id,scenario_id,tool_key,title,interaction_type,description,icon_key,
+                        capabilities,available_actions,access_policy,configuration,sort_order)
+                       values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict(id) do nothing""",
+                    (tool["id"], item.id, scenario["id"], tool["key"], tool["title"], tool["interaction_type"],
+                     tool["description"], tool["icon_key"], Jsonb(tool.get("capabilities", [])),
+                     Jsonb(tool.get("available_actions", [])), Jsonb(tool.get("access_policy", {"type": "round_open"})),
+                     Jsonb(tool.get("configuration", {})), order),
+                )
+                for evidence in tool.get("evidence", []):
+                    connection.execute(
+                        """insert into public.treasury_evidence_catalog
+                           (id,content_version_id,scenario_id,tool_id,evidence_key,evidence_type,subject_key,
+                            title,provenance,verification_status,release_policy,metadata)
+                           values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict(id) do nothing""",
+                        (evidence["id"], item.id, scenario["id"], tool["id"], evidence["key"], evidence["type"],
+                         evidence.get("subject_key"), evidence["title"], evidence["provenance"],
+                         evidence["verification_status"], Jsonb(evidence.get("release_policy", {"type": "round_open"})),
+                         Jsonb(evidence.get("metadata", {}))),
+                    )
     return published
 
 

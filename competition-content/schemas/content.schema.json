@@ -6,7 +6,7 @@
   "properties": {
     "id": {"type": "string", "format": "uuid"},
     "key": {"type": "string", "minLength": 1},
-    "type": {"enum": ["round", "question", "dataset", "scenario"]},
+    "type": {"enum": ["round", "question", "dataset", "scenario", "treasury_toolset"]},
     "version": {"type": "integer", "minimum": 1},
     "state": {"enum": ["draft", "test", "published", "archived"]},
     "public": {"type": "object"},

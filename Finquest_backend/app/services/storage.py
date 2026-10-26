@@ -71,6 +71,22 @@ def signed_download(settings: Settings, path: str) -> str:
         raise HTTPException(502, "A secure download link could not be created.") from exc
 
 
+def signed_treasury_document(settings: Settings, path: str) -> str:
+    """Sign one server-authorized private treasury document for 60 seconds."""
+    try:
+        response: Any = storage_client(settings).storage.from_("finquest-treasury-records").create_signed_url(
+            path, 60, {"download": True}
+        )
+        url = response.get("signedURL") or response.get("signedUrl") or response.get("signed_url")
+        if not url:
+            raise ValueError("Missing signed URL")
+        return url
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, "The treasury record is temporarily unavailable.") from exc
+
+
 async def validate_upload(file: UploadFile) -> tuple[str, str, bytes, str]:
     filename = Path(file.filename or "").name.strip()
     suffix = Path(filename).suffix.lower()
