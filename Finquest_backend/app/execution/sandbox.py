@@ -141,13 +141,16 @@ class DockerSandbox:
         return [*command, self.settings.sandbox_image]
 
     def _docker(self, *args: str, timeout: int = 10) -> subprocess.CompletedProcess:
+        operation = " ".join(args[:2]) or "command"
         try:
             return subprocess.run(
                 [str(self.binary), *args], stdin=subprocess.DEVNULL, capture_output=True,
                 timeout=timeout, env=self.clean_environment, check=False,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise SandboxUnavailable("The Docker daemon is unavailable.") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise SandboxUnavailable(f"Docker control operation '{operation}' timed out.") from exc
+        except OSError as exc:
+            raise SandboxUnavailable(f"Docker control operation '{operation}' could not start.") from exc
 
     def container_exists(self, execution_id: str) -> bool:
         name = self.container_name(execution_id)
@@ -168,7 +171,6 @@ class DockerSandbox:
         self, execution_id: str, code_dir: Path, datasets_dir: Path, outputs_dir: Path,
         *, cancel_requested: Callable[[], bool], heartbeat: Callable[[], None],
     ) -> SandboxResult:
-        self.assert_available()
         started = time.monotonic()
         output = _BoundedOutput(self.limits.output_bytes)
         try:
@@ -188,17 +190,20 @@ class DockerSandbox:
 
         forced_status: str | None = None
         last_heartbeat = 0.0
+        last_control_check = 0.0
         try:
             while process.poll() is None:
                 elapsed = time.monotonic() - started
-                if elapsed - last_heartbeat >= self.settings.execution_heartbeat_seconds:
+                if elapsed >= self.settings.execution_heartbeat_seconds and elapsed - last_heartbeat >= self.settings.execution_heartbeat_seconds:
                     heartbeat()
                     last_heartbeat = elapsed
-                if cancel_requested():
+                if elapsed - last_control_check >= 0.5 and cancel_requested():
                     forced_status = "cancelled"
                     self._docker("stop", "--time", "1", self.container_name(execution_id), timeout=5)
                     self._docker("kill", self.container_name(execution_id), timeout=5)
                     break
+                if elapsed - last_control_check >= 0.5:
+                    last_control_check = elapsed
                 if output.truncated:
                     forced_status = "output_limit"
                     self._docker("kill", self.container_name(execution_id), timeout=5)

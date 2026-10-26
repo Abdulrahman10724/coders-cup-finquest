@@ -1,5 +1,6 @@
 """Run the independent FinQuest execution worker."""
 import argparse
+from dataclasses import replace
 from datetime import datetime, timezone
 import json
 import logging
@@ -65,6 +66,7 @@ class ExecutionWorker:
         artifacts: list[dict] = []
         preserve_staging = False
         try:
+            worker_started = time.monotonic()
             queue_wait_ms = max(0, round((datetime.now(timezone.utc) - job["created_at"]).total_seconds() * 1000))
             log("execution_claimed", execution_id=execution_id, team_id=job["team_id"],
                 challenge_id=job["challenge_id"], queue_wait_ms=queue_wait_ms)
@@ -77,23 +79,38 @@ class ExecutionWorker:
             source = code_dir / "main.py"
             source.write_text(job["source_code"], encoding="utf-8", newline="\n")
             source.chmod(0o444)
+            dataset_stage_started = time.monotonic()
             for dataset in job["datasets"]:
                 stage_dataset(
                     self.settings, dataset, datasets_dir,
                     progress=lambda: self.repository.heartbeat(job),
                 )
+            dataset_stage_ms = round((time.monotonic() - dataset_stage_started) * 1000)
             if self.repository.cancel_requested(job):
                 self.repository.finish(job, failure("cancelled", "Execution was cancelled.", status="cancelled"))
                 log("execution_cancelled", execution_id=execution_id, team_id=job["team_id"])
                 return True
             self.repository.mark_running(job)
+            sandbox_started = time.monotonic()
             log("execution_started", execution_id=execution_id, team_id=job["team_id"], challenge_id=job["challenge_id"])
             result = self.sandbox.run(
                 execution_id, code_dir, datasets_dir, outputs_dir,
                 cancel_requested=lambda: self.repository.cancel_requested(job),
                 heartbeat=lambda: self.repository.heartbeat(job),
             )
+            sandbox_ms = round((time.monotonic() - sandbox_started) * 1000)
+            result = replace(result, resource_usage={
+                **result.resource_usage,
+                "timing_ms": {
+                    "queue_wait": queue_wait_ms,
+                    "worker_preparation": round((sandbox_started - worker_started) * 1000),
+                    "dataset_staging": dataset_stage_ms,
+                    "sandbox_lifecycle": sandbox_ms,
+                    "worker_total": round((time.monotonic() - worker_started) * 1000),
+                },
+            })
             if result.status == "succeeded":
+                artifact_started = time.monotonic()
                 try:
                     artifacts = collect_and_upload_artifacts(
                         self.settings, execution_id=job["id"], team_id=job["team_id"], output_dir=outputs_dir,
@@ -105,10 +122,17 @@ class ExecutionWorker:
                         duration_ms=result.duration_ms, output_truncated=result.output_truncated,
                         resource_usage=result.resource_usage,
                     )
+                result = replace(result, resource_usage={
+                    **result.resource_usage,
+                    "timing_ms": {
+                        **result.resource_usage.get("timing_ms", {}),
+                        "artifact_collection": round((time.monotonic() - artifact_started) * 1000),
+                    },
+                })
             self.repository.finish(job, result, artifacts)
             log("execution_finished", execution_id=execution_id, team_id=job["team_id"],
                 challenge_id=job["challenge_id"], status=result.status, duration_ms=result.duration_ms,
-                output_truncated=result.output_truncated)
+                timing_ms=result.resource_usage.get("timing_ms", {}), output_truncated=result.output_truncated)
             if result.status == "infrastructure_error":
                 detail = result.infrastructure_diagnostic or "docker_process_failure"
                 self.repository.register("unavailable", diagnostic=f"Sandbox startup failed ({detail}).")
@@ -118,15 +142,16 @@ class ExecutionWorker:
             self.repository.finish(job, failure("dataset_preparation", "The authorized dataset could not be prepared."))
             log("dataset_preparation_failed", execution_id=execution_id, team_id=job["team_id"])
             return True
-        except SandboxUnavailable:
+        except SandboxUnavailable as exc:
             if artifacts:
                 remove_uploaded_artifacts(self.settings, artifacts)
             try:
                 self.repository.finish(job, failure("sandbox_unavailable", "The isolated execution service is unavailable."))
             except LeaseLost:
                 pass
-            self.repository.register("unavailable", diagnostic="The Docker sandbox became unavailable.")
-            log("sandbox_unavailable", execution_id=execution_id, team_id=job["team_id"])
+            diagnostic = str(exc)
+            self.repository.register("unavailable", diagnostic=diagnostic)
+            log("sandbox_unavailable", execution_id=execution_id, team_id=job["team_id"], diagnostic=diagnostic)
             return False
         except LeaseLost:
             if artifacts:
@@ -137,14 +162,14 @@ class ExecutionWorker:
             preserve_staging = True
             log("sandbox_cleanup_pending", execution_id=execution_id, team_id=job["team_id"])
             raise
-        except Exception:
+        except Exception as exc:
             if artifacts:
                 remove_uploaded_artifacts(self.settings, artifacts)
             try:
                 self.repository.finish(job, failure("persistence_error", "The execution worker could not persist the result."))
             except Exception:
                 pass
-            log("execution_infrastructure_error", execution_id=execution_id, team_id=job["team_id"])
+            log("execution_infrastructure_error", execution_id=execution_id, team_id=job["team_id"], error_type=type(exc).__name__)
             try:
                 self.repository.register("unavailable", diagnostic="Worker persistence failed.")
             except Exception:

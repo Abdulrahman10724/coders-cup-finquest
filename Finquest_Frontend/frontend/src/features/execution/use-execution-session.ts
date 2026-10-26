@@ -67,7 +67,7 @@ export function useExecutionSession(challengeId: string) {
             await retrieveResult(current, token, controller.signal);
             return;
           }
-          await delay(current.status === "queued" ? 900 : 500, controller.signal);
+          await delay(current.status === "queued" ? 400 : 250, controller.signal);
         } catch (reason) {
           if (controller.signal.aborted || generation.current !== token) return;
           if (reason instanceof ApiError && reason.status === 401) throw reason;

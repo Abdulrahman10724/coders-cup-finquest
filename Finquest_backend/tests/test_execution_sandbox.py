@@ -1,5 +1,6 @@
 from io import BytesIO
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -51,3 +52,14 @@ def test_startup_diagnostic_classifies_without_returning_host_details():
     assert _startup_diagnostic("invalid mount config for type bind: source path C:\\secret", 125) == "docker_mount_configuration"
     assert _startup_diagnostic("permission denied while trying to connect", 125) == "docker_permission_denied"
     assert _startup_diagnostic("unexpected docker failure", 125) == "docker_exit_125"
+
+
+def test_docker_control_timeout_identifies_the_safe_operation(monkeypatch):
+    sandbox = DockerSandbox(settings())
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs["timeout"])
+
+    monkeypatch.setattr("app.execution.sandbox.subprocess.run", timeout)
+    with pytest.raises(SandboxUnavailable, match="container inspect.*timed out"):
+        sandbox._docker("container", "inspect", "finquest-exec-test")

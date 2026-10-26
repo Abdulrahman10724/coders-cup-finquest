@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, FileClock, LoaderCircle } from "lucide-react";
 import { executionApi } from "@/lib/api/client";
 import type { ExecutionRecord, ExecutionResult } from "@/types/api";
@@ -48,6 +48,12 @@ export function ExecutionConsole({ record, result, history, historyTotal, loadin
   const [downloadError, setDownloadError] = useState("");
   const active = record && ["queued", "preparing", "running"].includes(record.status);
 
+  useEffect(() => {
+    if (result && result.status !== "succeeded" && (result.stderr || result.error_category)) {
+      setTab("errors");
+    }
+  }, [result]);
+
   async function download(artifactId: string) {
     if (!record) return;
     setDownloadError("");
@@ -86,7 +92,7 @@ export function ExecutionConsole({ record, result, history, historyTotal, loadin
     <div className="execution-console-body">
       {tab === "output" ? <div className="console-stream">
         <p className="console-command">$ finquest-run analysis.py</p>
-        {result?.stdout ? <pre data-testid="execution-stdout">{result.stdout}</pre> : <p className="console-empty">{active ? `${labels[record.status]}…` : "Run Python to display authoritative stdout."}</p>}
+        {result?.stdout ? <pre data-testid="execution-stdout">{result.stdout}</pre> : <p className="console-empty">{active ? `${labels[record.status]}…` : result?.status === "succeeded" ? "Execution completed successfully but wrote no stdout. Use print(...) to display a value or table." : "Run Python to display authoritative stdout."}</p>}
         {result?.output_truncated ? <p className="console-warning">Output reached the configured limit and was truncated.</p> : null}
       </div> : null}
 
@@ -118,7 +124,7 @@ export function ExecutionConsole({ record, result, history, historyTotal, loadin
       {tab === "history" ? <div className="execution-history">
         {loadingHistory ? <p className="console-empty">Reading execution ledger…</p> : history.length ? history.map((item) => <button
           key={item.execution_id}
-          onClick={() => { onOpenResult(item); setTab("output"); }}
+          onClick={() => { onOpenResult(item); setTab(item.status === "succeeded" ? "output" : "errors"); }}
           className={record?.execution_id === item.execution_id ? "is-selected" : ""}
         >
           <FileClock aria-hidden="true" />

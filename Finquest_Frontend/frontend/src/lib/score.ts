@@ -62,6 +62,7 @@ export function startScore(mode: ScoreMode = "ledger"): Score {
     bassGain.gain.value = 0.16;
     bass.connect(bassGain).connect(master);
     bass.start();
+    let stopped = false;
 
     return {
       setScene(_id: number, intensity: number) {
@@ -86,13 +87,18 @@ export function startScore(mode: ScoreMode = "ledger"): Score {
         }
       },
       stop() {
+        if (stopped) return;
+        stopped = true;
         try {
           master.gain.cancelScheduledValues(ctx.currentTime);
           master.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.2);
-          setTimeout(() => {
-            voices.forEach((v) => v.o.stop());
-            bass.stop();
-            ctx.close();
+          window.setTimeout(() => {
+            if (ctx.state === "closed") return;
+            voices.forEach((v) => {
+              try { v.o.stop(); } catch { /* oscillator was already stopped */ }
+            });
+            try { bass.stop(); } catch { /* oscillator was already stopped */ }
+            void ctx.close().catch(() => { /* context was closed during teardown */ });
           }, 1400);
         } catch {
           // Ignore audio shutdown errors
