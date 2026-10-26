@@ -11,7 +11,7 @@ The single authoring source is [`competition-content/`](competition-content/). F
 - `round-N/datasets/*.dataset.json`: immutable dataset identity and versioned Storage target.
 - `round-N/datasets/*`: authored source files.
 - `round-2/scenarios/*.json`: exact-money treasury and borrower rules.
-- `round-3/scenarios/*`: placeholders only; Phase 5A does not implement crisis calculations.
+- `round-3/scenarios/*`: Phase 6A crisis-scenario fixtures. They define public opening balances, assets, action categories and four public chapter briefs; future attack parameters remain private.
 - `round-2/tools/treasury-tools-*.json`: versioned Phase 5B registry containing nine tool definitions, borrower-linked records, evidence metadata, and private document mappings.
 
 Every undecided bundled example is `state: "test"`. Production publishing ignores `draft`, `test`, and `archived` entries.
@@ -137,6 +137,12 @@ Add stable item ID, title, description, subject, response type, `evidence_requir
 Add stable clue ID, title/text, optional borrower, `released`, optional ISO UTC `release_at`, and optional approved prerequisite. Locked clue text is filtered by the API. Changed official text requires a new content version.
 
 ### Validate and publish Phase 5B content
+
+## Phase 6A Round 3 crisis authoring
+
+`round-3/scenarios/*.json` is versioned competition content. A valid scenario supplies `round_key`, `question_key`, `ruleset_version`, `round2_contract_policy`, an exact-decimal `opening` ledger, permitted action categories, uniquely keyed assets, four public chapter briefs, and an initial chapter key. Do not put solutions, scoring formulas, unreleased events, attack parameters, or judge instructions in `public`; those belong in `private` and are never returned by the participant API.
+
+Keep development material at `state: test`. Publishing requires the Round 3 round and its question to be published in the same approved content release, after the Phase 6A migration has been applied to the intended environment. A published scenario creates a `round3_crisis_scenarios` record; it does not itself open the round or bypass the existing release gate.
 
 ```powershell
 cd Finquest_backend

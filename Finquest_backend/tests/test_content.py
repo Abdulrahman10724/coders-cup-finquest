@@ -12,8 +12,19 @@ from scripts.content import publish
 CONTENT = Path(__file__).resolve().parents[2] / "competition-content"
 
 
-def test_all_three_rounds_and_references_validate():
-    items = load_content(CONTENT)
+def isolated_test_content(tmp_path):
+    copied = tmp_path / "competition-content"
+    shutil.copytree(CONTENT, copied)
+    manifest = json.loads((copied / "manifest.json").read_text(encoding="utf-8"))
+    for relative in manifest["content"]:
+        path = copied / relative
+        value = json.loads(path.read_text(encoding="utf-8")); value["state"] = "test"
+        path.write_text(json.dumps(value), encoding="utf-8")
+    return copied
+
+
+def test_all_three_rounds_and_references_validate(tmp_path):
+    items = load_content(isolated_test_content(tmp_path))
     assert {item.public.get("sequence") for item in items if item.type == "round"} == {1, 2, 3}
     assert all(item.state == "test" for item in items)
     assert all(plan["action"] == "validate-only" for plan in publication_plan(items))
@@ -43,10 +54,10 @@ def test_private_answers_are_not_part_of_public_payload():
     assert "answer_key" in question.private
 
 
-def test_test_fixtures_cannot_be_published():
+def test_test_fixtures_cannot_be_published(tmp_path):
     with pytest.raises(ContentValidationError, match="No content is marked published"):
         publish(Settings(_env_file=None, SUPABASE_URL="https://example.supabase.co",
-                         SUPABASE_SECRET_KEY="test-secret"), load_content(CONTENT), "example")
+                         SUPABASE_SECRET_KEY="test-secret"), load_content(isolated_test_content(tmp_path)), "example")
 
 
 def test_two_published_round2_scenarios_are_rejected(tmp_path):

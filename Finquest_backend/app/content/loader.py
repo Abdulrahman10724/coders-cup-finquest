@@ -9,6 +9,7 @@ from uuid import UUID
 
 STATES = {"draft", "test", "published", "archived"}
 TYPES = {"round", "question", "dataset", "scenario", "treasury_toolset"}
+CRISIS_ACTIONS = {"pay_withdrawal", "recover_loan", "sell_asset", "emergency_financing", "security_commitment"}
 TREASURY_TOOLS = {
     "veritaserum", "pensieve", "griphook", "marauders-map", "goblins-balance",
     "time-turner", "wizengamot", "ministry-audit", "snape-clues",
@@ -64,6 +65,49 @@ def _validate_scenario(item: AuthoredContent) -> None:
             borrower_keys.add(key)
             borrower_ids.add(str(borrower["id"]))
             _decimal(borrower.get("requested_amount"), f"{item.key}.{key}.requested_amount")
+    elif public.get("round_key") == "round-3":
+        if public.get("round2_contract_policy") not in {"require_finalized", "deny_without_contract"}:
+            raise ContentValidationError(f"{item.key} has an invalid Round 2 contract policy")
+        if not isinstance(public.get("ruleset_version"), str) or not public["ruleset_version"].strip():
+            raise ContentValidationError(f"{item.key} requires a ruleset version")
+        opening = public.get("opening")
+        if not isinstance(opening, dict):
+            raise ContentValidationError(f"{item.key} requires opening financial state")
+        for name in ("unrestricted_cash", "restricted_cash", "minimum_required_reserves", "outstanding_withdrawals", "financing_cost_rate"):
+            _decimal(opening.get(name), f"{item.key}.opening.{name}")
+        categories = set(public.get("allowed_action_categories", []))
+        if not categories or not categories.issubset(CRISIS_ACTIONS):
+            raise ContentValidationError(f"{item.key} contains invalid crisis action categories")
+        chapters = public.get("chapters")
+        if not isinstance(chapters, list) or len(chapters) != 4:
+            raise ContentValidationError(f"{item.key} requires exactly four public chapters")
+        chapter_keys = [str(chapter.get("key", "")).strip() for chapter in chapters]
+        if not all(chapter_keys) or len(chapter_keys) != len(set(chapter_keys)):
+            raise ContentValidationError(f"{item.key} has invalid chapter keys")
+        if public.get("initial_chapter_key") not in chapter_keys:
+            raise ContentValidationError(f"{item.key} initial chapter is missing")
+        chapter_by_key = {chapter["key"]: chapter for chapter in chapters}
+        if chapter_by_key[public["initial_chapter_key"]].get("released") is not True:
+            raise ContentValidationError(f"{item.key} initial chapter must be released")
+        if any(chapter.get("released") is not True and ("objective" in chapter or "events" in chapter) for chapter in chapters):
+            raise ContentValidationError(f"{item.key} exposes an unreleased chapter objective")
+        assets = public.get("assets", [])
+        asset_keys = [str(asset.get("key", "")).strip() for asset in assets]
+        if len(asset_keys) != len(set(asset_keys)) or not all(asset_keys):
+            raise ContentValidationError(f"{item.key} has invalid asset keys")
+        for asset in assets:
+            _decimal(asset.get("book_value"), f"{item.key}.asset.book_value")
+            _decimal(asset.get("sale_value"), f"{item.key}.asset.sale_value")
+            if not str(asset.get("owner", "")).strip() or "encumbered_by" not in asset:
+                raise ContentValidationError(f"{item.key} asset ownership/encumbrance is incomplete")
+            if not isinstance(asset.get("settlement_turns", 0), int) or asset.get("settlement_turns", 0) < 0:
+                raise ContentValidationError(f"{item.key} has an invalid asset settlement delay")
+        if any(event.get("released") is not True for event in public.get("released_events", [])):
+            raise ContentValidationError(f"{item.key} public events must already be released")
+        for key in ("allowed_round2_content_version_ids",):
+            for value in public.get(key, []):
+                try: UUID(str(value))
+                except ValueError as exc: raise ContentValidationError(f"{item.key} has an invalid compatible content version") from exc
 
 
 def _validate_toolset(item: AuthoredContent, by_key: dict[str, AuthoredContent]) -> None:
@@ -235,6 +279,10 @@ def load_content(root: Path) -> list[AuthoredContent]:
                         and item.state == "published" and item.public.get("round_key") == "round-2"]
     if len(published_round2) > 1:
         raise ContentValidationError("Only one Round 2 scenario may be published at a time")
+    published_round3 = [item for item in loaded if item.type == "scenario"
+                        and item.state == "published" and item.public.get("round_key") == "round-3"]
+    if len(published_round3) > 1:
+        raise ContentValidationError("Only one Round 3 crisis scenario may be published at a time")
     return loaded
 
 

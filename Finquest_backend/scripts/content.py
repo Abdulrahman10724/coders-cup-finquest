@@ -219,6 +219,22 @@ def publish(settings: Settings, items, confirmation: str) -> list[dict]:
                      borrower.get("minimum_loan", 0), borrower.get("maximum_loan"), Jsonb(borrower.get("context", {})), order),
                 )
         for item in selected:
+            if item.type != "scenario" or item.public.get("round_key") != "round-3":
+                continue
+            question = by_key.get(item.public["question_key"])
+            if not question:
+                raise ContentValidationError(f"Published crisis scenario lacks its published question: {item.key}")
+            challenge = connection.execute("select id,round_id from public.challenges where id=%s", (question_ids.get(question.key),)).fetchone()
+            if not challenge:
+                raise ContentValidationError(f"Challenge row is missing for {question.key}")
+            p = item.public
+            connection.execute(
+                """insert into public.round3_crisis_scenarios(id,round_id,challenge_id,ruleset_version,round2_contract_policy,configuration)
+                   values(%s,%s,%s,%s,%s,%s) on conflict(id) do nothing""",
+                (item.id, challenge["round_id"], challenge["id"], p["ruleset_version"],
+                 p["round2_contract_policy"], Jsonb(p)),
+            )
+        for item in selected:
             if item.type != "treasury_toolset":
                 continue
             scenario = connection.execute(
@@ -262,9 +278,11 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Print the validated publication plan")
     parser.add_argument("--publish", action="store_true", help="Publish only entries explicitly marked published")
     parser.add_argument("--confirm-project-ref", default="")
+    parser.add_argument("--content-root", type=Path, default=CONTENT_ROOT,
+                        help="Alternate competition-content directory (useful for isolated verification fixtures)")
     args = parser.parse_args()
     try:
-        items = load_content(CONTENT_ROOT)
+        items = load_content(args.content_root.resolve())
         if args.publish:
             result = publish(Settings(), items, args.confirm_project_ref)
         else:

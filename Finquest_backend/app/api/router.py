@@ -3,6 +3,7 @@ from app.api.v1.competition import router as competition_router
 from app.api.v1.executions import router as execution_router
 from app.api.v1.finance import router as finance_router
 from app.api.v1.treasury import router as treasury_router
+from app.api.v1.round3 import router as round3_router
 from app.schemas.common import HealthResponse
 
 router = APIRouter(prefix="/api/v1")
@@ -18,3 +19,4 @@ router.include_router(competition_router)
 router.include_router(execution_router)
 router.include_router(finance_router)
 router.include_router(treasury_router)
+router.include_router(round3_router)

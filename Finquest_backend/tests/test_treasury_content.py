@@ -23,8 +23,12 @@ def mutate_toolset(root, callback):
     path.write_text(json.dumps(value), encoding="utf-8")
 
 
-def test_all_nine_tools_and_private_document_source_validate():
-    item = next(value for value in load_content(CONTENT) if value.type == "treasury_toolset")
+def test_all_nine_tools_and_private_document_source_validate(tmp_path):
+    root = copied_content(tmp_path)
+    path = root / "round-2/tools/treasury-tools-test.json"
+    value = json.loads(path.read_text(encoding="utf-8")); value["state"] = "test"
+    path.write_text(json.dumps(value), encoding="utf-8")
+    item = next(value for value in load_content(root) if value.type == "treasury_toolset")
     assert len(item.public["tools"]) == 9
     assert item.state == "test"
     assert "storage_object" not in str(item.public)
