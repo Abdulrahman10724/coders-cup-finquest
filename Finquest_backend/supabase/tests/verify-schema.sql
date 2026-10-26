@@ -3,7 +3,9 @@ do $$
 declare expected_tables text[] := array['teams','team_members','rounds','datasets','challenges',
   'submissions','submission_files','evaluation_jobs','evaluation_results','judge_reviews',
   'team_decisions','simulation_states','scores','story_events','clues','clue_releases','audit_logs',
-  'profiles','submission_drafts','submission_draft_files','story_event_reads'];
+  'profiles','submission_drafts','submission_draft_files','story_event_reads',
+  'competition_content_versions','financial_scenarios','financial_borrowers',
+  'financial_decision_drafts','loan_contracts','loan_contract_lines','round3_financial_baselines'];
   t text;
 begin
   foreach t in array expected_tables loop
@@ -23,6 +25,9 @@ begin
   end if;
   if has_table_privilege('authenticated', 'private.challenge_secrets', 'SELECT') then
     raise exception 'Participant role can read private answer keys';
+  end if;
+  if has_table_privilege('authenticated', 'private.competition_content_private', 'SELECT') then
+    raise exception 'Participant role can read private versioned content';
   end if;
   if not exists(select 1 from information_schema.columns where table_schema='public'
     and table_name='profiles' and column_name='intro_completed_at') then

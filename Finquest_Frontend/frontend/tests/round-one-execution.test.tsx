@@ -74,7 +74,7 @@ describe("Round I real execution integration", () => {
 
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
     expect(mocks.create).toHaveBeenCalledWith({
-      challenge_id: challenge.id, language: "python", source_code: "print(10 + 20)", dataset_ids: ["dataset-1"],
+      challenge_id: challenge.id, language: "python", source_code: "print(10 + 20)", dataset_ids: [],
     }, expect.any(AbortSignal));
     expect(await screen.findByTestId("execution-stdout")).toHaveTextContent("30");
     expect(mocks.apiRequest).not.toHaveBeenCalledWith(expect.stringContaining("finalize"), expect.anything());

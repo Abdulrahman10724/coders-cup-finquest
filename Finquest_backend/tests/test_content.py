@@ -1,0 +1,61 @@
+import json
+from pathlib import Path
+import shutil
+
+import pytest
+
+from app.content.loader import ContentValidationError, load_content, publication_plan
+from app.core.config import Settings
+from scripts.content import publish
+
+
+CONTENT = Path(__file__).resolve().parents[2] / "competition-content"
+
+
+def test_all_three_rounds_and_references_validate():
+    items = load_content(CONTENT)
+    assert {item.public.get("sequence") for item in items if item.type == "round"} == {1, 2, 3}
+    assert all(item.state == "test" for item in items)
+    assert all(plan["action"] == "validate-only" for plan in publication_plan(items))
+
+
+def test_missing_dataset_source_is_rejected(tmp_path):
+    copied = tmp_path / "competition-content"
+    shutil.copytree(CONTENT, copied)
+    (copied / "round-1/datasets/ledger-sample.csv").unlink()
+    with pytest.raises(ContentValidationError, match="source is missing"):
+        load_content(copied)
+
+
+def test_duplicate_content_identity_is_rejected(tmp_path):
+    copied = tmp_path / "competition-content"
+    shutil.copytree(CONTENT, copied)
+    manifest = json.loads((copied / "manifest.json").read_text())
+    manifest["content"].append(manifest["content"][0])
+    (copied / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(ContentValidationError, match="Duplicate"):
+        load_content(copied)
+
+
+def test_private_answers_are_not_part_of_public_payload():
+    question = next(item for item in load_content(CONTENT) if item.key == "round-1-question-01")
+    assert "answer_key" not in question.public
+    assert "answer_key" in question.private
+
+
+def test_test_fixtures_cannot_be_published():
+    with pytest.raises(ContentValidationError, match="No content is marked published"):
+        publish(Settings(_env_file=None, SUPABASE_URL="https://example.supabase.co",
+                         SUPABASE_SECRET_KEY="test-secret"), load_content(CONTENT), "example")
+
+
+def test_two_published_round2_scenarios_are_rejected(tmp_path):
+    copied = tmp_path / "competition-content"
+    shutil.copytree(CONTENT, copied)
+    for name in ("treasury-400-test.json", "treasury-600-test.json"):
+        path = copied / "round-2/scenarios" / name
+        value = json.loads(path.read_text())
+        value["state"] = "published"
+        path.write_text(json.dumps(value))
+    with pytest.raises(ContentValidationError, match="Only one Round 2 scenario"):
+        load_content(copied)

@@ -1,0 +1,18 @@
+{
+  "format_version": 1,
+  "competition_key": "finquest-development",
+  "content": [
+    "round-1/round.json",
+    "round-1/questions/question-01.json",
+    "round-1/datasets/ledger-sample.dataset.json",
+    "round-2/round.json",
+    "round-2/questions/question-01.json",
+    "round-2/datasets/borrower-sample.dataset.json",
+    "round-2/scenarios/treasury-400-test.json",
+    "round-2/scenarios/treasury-600-test.json",
+    "round-3/round.json",
+    "round-3/questions/question-01.json",
+    "round-3/datasets/liquidity-sample.dataset.json",
+    "round-3/scenarios/crisis-test.json"
+  ]
+}

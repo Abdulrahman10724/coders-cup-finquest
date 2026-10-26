@@ -37,6 +37,7 @@ try {
     await db.exec(await sql("migrations/20261022000300_phase3_competition.sql"));
     await db.exec(await sql("migrations/20261024000100_participant_intro.sql"));
     await db.exec(await sql("migrations/20261025000100_execution_engine.sql"));
+    await db.exec(await sql("migrations/20261026000100_phase5a_content_finance.sql"));
   });
   await check("schema security assertions pass", async () => db.exec(await sql("tests/verify-schema.sql")));
   await check("development seed is repeatable", async () => {
@@ -126,6 +127,78 @@ try {
       values($1,$2,$3,$4,'print(4)','test-runtime','cancelled',now(),'cancelled') returning id`,[teamB,bob,challenge,round])).rows[0].id;
     await asUser(alice, async () => assert.equal((await db.query("select count(*)::int n from public.execution_jobs where id=$1",[bobJob])).rows[0].n,0));
     await asUser(bob, async () => assert.equal((await db.query("select count(*)::int n from public.execution_jobs where id=$1",[bobJob])).rows[0].n,1));
+  });
+  await check("Phase 5A drafts, contracts and baselines enforce ownership and immutability", async () => {
+    const round2 = "20000000-0000-4000-8000-000000000002";
+    const challenge2 = "47000000-0000-4000-8000-000000000001";
+    const scenario = "49000000-0000-4000-8000-000000000001";
+    const borrowerA = "4a000000-0000-4000-8000-000000000001";
+    const borrowerB = "4a000000-0000-4000-8000-000000000002";
+    await db.query("update public.rounds set status='open',starts_at=now(),ends_at=now()+interval '1 day' where id=$1",[round2]);
+    await db.query("insert into public.challenges(id,round_id,slug,title,description,published_at) values($1,$2,'phase5a-test','Phase 5A TEST','TEST',now())",[challenge2,round2]);
+    await db.query(`insert into public.competition_content_versions
+      (id,content_key,content_type,version,state,public_payload,checksum,published_at)
+      values($1,'phase5a-scenario','scenario',1,'published','{}',$2,now())`,[scenario,"a".repeat(64)]);
+    await db.query(`insert into public.financial_scenarios
+      (id,content_version_id,round_id,challenge_id,currency_unit,treasury_amount,amount_policy,
+       allow_partial,reserve_requirement,ruleset_version)
+      values($1,$1,$2,$3,'G',400,'integer',true,0,'test-v1')`,[scenario,round2,challenge2]);
+    await db.query(`insert into public.financial_borrowers
+      (id,scenario_id,borrower_key,display_name,requested_amount,sort_order)
+      values($1,$3,'a','Borrower A',100,1),($2,$3,'b','Borrower B',300,2)`,[borrowerA,borrowerB,scenario]);
+    await db.query(`insert into public.financial_decision_drafts
+      (team_id,scenario_id,content_version_id,allocations,justification,revision)
+      values($1,$3,$3,'{"a":"100","b":"200"}','Team A',2),
+            ($2,$3,$3,'{"a":"0","b":"100"}','Team B',1)`,[teamA,teamB,scenario]);
+    await asUser(alice, async () => {
+      assert.deepEqual((await db.query("select team_id,revision from public.financial_decision_drafts")).rows,[{team_id:teamA,revision:2}]);
+      assert.equal((await db.query("select count(*)::int n from public.financial_scenarios")).rows[0].n,1);
+      await assert.rejects(db.query("update public.financial_decision_drafts set revision=99"),/permission denied/);
+    });
+    const contract = (await db.query(`insert into public.loan_contracts
+      (team_id,scenario_id,content_version_id,draft_revision,idempotency_key,currency_unit,
+       treasury_amount,total_allocated,remaining_treasury,treasury_utilization,justification,evidence_references)
+      values($1,$2,$2,2,$3,'G',400,300,100,.75,'Team A','[]') returning id`,
+      [teamA,scenario,"4b000000-0000-4000-8000-000000000001"])).rows[0].id;
+    await db.query(`insert into public.loan_contract_lines
+      (contract_id,borrower_id,scenario_id,requested_amount,approved_amount,shortfall)
+      values($1,$2,$4,100,100,0),($1,$3,$4,300,200,100)`,[contract,borrowerA,borrowerB,scenario]);
+    const baseline = (await db.query(`insert into public.round3_financial_baselines
+      (team_id,source_contract_id,scenario_id,content_version_id,ruleset_version,
+       treasury_amount,total_allocated,remaining_treasury,exposures)
+      values($1,$2,$3,$3,'test-v1',400,300,100,$4) returning id`,
+      [teamA,contract,scenario,JSON.stringify({[borrowerA]:"100",[borrowerB]:"200"})])).rows[0].id;
+    await db.query("insert into public.audit_logs(action,resource_type,resource_id,metadata) values('round2_contract_finalized','loan_contract',$1,'{}')",[contract]);
+    await asUser(alice, async () => {
+      assert.equal((await db.query("select count(*)::int n from public.loan_contracts")).rows[0].n,1);
+      assert.equal((await db.query("select count(*)::int n from public.round3_financial_baselines where id=$1",[baseline])).rows[0].n,1);
+    });
+    await asUser(bob, async () => assert.equal((await db.query("select count(*)::int n from public.loan_contracts where id=$1",[contract])).rows[0].n,0));
+    await assert.rejects(db.query("update public.loan_contracts set justification='changed' where id=$1",[contract]),/immutable/);
+    await assert.rejects(db.query("delete from public.round3_financial_baselines where id=$1",[baseline]),/immutable/);
+    await assert.rejects(db.query(`insert into public.loan_contracts
+      (team_id,scenario_id,content_version_id,draft_revision,idempotency_key,currency_unit,
+       treasury_amount,total_allocated,remaining_treasury,treasury_utilization,justification,evidence_references)
+      values($1,$2,$2,2,$3,'G',400,300,100,.75,'duplicate','[]')`,
+      [teamA,scenario,"4b000000-0000-4000-8000-000000000001"]),/unique constraint/);
+  });
+  await check("Phase 5A failed finalization transaction rolls back", async () => {
+    const scenario = "49000000-0000-4000-8000-000000000001";
+    const key = "4b000000-0000-4000-8000-000000000002";
+    await db.exec("begin");
+    try {
+      const contract = (await db.query(`insert into public.loan_contracts
+        (team_id,scenario_id,content_version_id,draft_revision,idempotency_key,currency_unit,
+         treasury_amount,total_allocated,remaining_treasury,treasury_utilization,justification,evidence_references)
+        values($1,$2,$2,1,$3,'G',400,100,300,.25,'Team B','[]') returning id`,[teamB,scenario,key])).rows[0].id;
+      await db.query(`insert into public.loan_contract_lines
+        (contract_id,borrower_id,scenario_id,requested_amount,approved_amount,shortfall)
+        values($1,'ffffffff-ffff-4fff-8fff-ffffffffffff',$2,100,100,0)`,[contract,scenario]);
+      assert.fail("foreign-key failure expected");
+    } catch {
+      await db.exec("rollback");
+    }
+    assert.equal((await db.query("select count(*)::int n from public.loan_contracts where team_id=$1",[teamB])).rows[0].n,0);
   });
   console.log(`${passed} database checks passed. Embedded PostgreSQL only; remote Supabase is not verified.`);
 } finally { await db.close(); }

@@ -1,0 +1,1 @@
+{"id":"64000000-0000-4000-8000-000000000003","key":"round-3-crisis-test","type":"scenario","version":1,"state":"test","public":{"round_key":"round-3","question_key":"round-3-question-01","status":"placeholder-no-simulation","assumptions":{}},"private":{"future_attack_parameters":{"status":"not-authored"}}}

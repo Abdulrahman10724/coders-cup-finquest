@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from app.api.v1.competition import router as competition_router
 from app.api.v1.executions import router as execution_router
+from app.api.v1.finance import router as finance_router
 from app.schemas.common import HealthResponse
 
 router = APIRouter(prefix="/api/v1")
@@ -14,3 +15,4 @@ def health() -> HealthResponse:
 
 router.include_router(competition_router)
 router.include_router(execution_router)
+router.include_router(finance_router)
