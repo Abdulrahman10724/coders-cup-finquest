@@ -144,6 +144,8 @@ Add stable clue ID, title/text, optional borrower, `released`, optional ISO UTC 
 
 Keep development material at `state: test`. Publishing requires the Round 3 round and its question to be published in the same approved content release, after the Phase 6A migration has been applied to the intended environment. A published scenario creates a `round3_crisis_scenarios` record; it does not itself open the round or bypass the existing release gate.
 
+Phase 6B Living Vault rules are authored under the scenario's private `gameplay` object so future chapters, events and threats are absent from public version payloads. Define all five station keys, four ordered chapters, bounded graph/resource sizes, explicit financial terms and stable object keys. Validate with `scripts.content --dry-run` and run `scripts.verify_phase6b_puzzles` before any isolated publication. See `PHASE_6_SCENARIO_AUTHORING_GUIDE.md` for the complete contract.
+
 ```powershell
 cd Finquest_backend
 .venv\Scripts\python.exe -m scripts.content --dry-run

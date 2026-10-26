@@ -70,3 +70,15 @@ def test_two_published_round2_scenarios_are_rejected(tmp_path):
         path.write_text(json.dumps(value))
     with pytest.raises(ContentValidationError, match="Only one Round 2 scenario"):
         load_content(copied)
+
+def test_living_vault_broken_graph_and_future_public_details_are_rejected(tmp_path):
+    copied=tmp_path/"graph"; shutil.copytree(CONTENT,copied)
+    path=copied/"round-3/scenarios/crisis-test.json"; value=json.loads(path.read_text(encoding="utf-8"))
+    value["private"]["gameplay"]["stations"]["gold_flow"]["channels"][0]["target"]="missing-vault"
+    path.write_text(json.dumps(value),encoding="utf-8")
+    with pytest.raises(ContentValidationError,match="broken transfer graph"): load_content(copied)
+    copied=tmp_path/"leak"; shutil.copytree(CONTENT,copied)
+    path=copied/"round-3/scenarios/crisis-test.json"; value=json.loads(path.read_text(encoding="utf-8"))
+    value["public"]["chapters"][1]["objective"]="secret future objective"
+    path.write_text(json.dumps(value),encoding="utf-8")
+    with pytest.raises(ContentValidationError,match="exposes an unreleased"): load_content(copied)

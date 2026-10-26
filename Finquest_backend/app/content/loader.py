@@ -9,7 +9,8 @@ from uuid import UUID
 
 STATES = {"draft", "test", "published", "archived"}
 TYPES = {"round", "question", "dataset", "scenario", "treasury_toolset"}
-CRISIS_ACTIONS = {"pay_withdrawal", "recover_loan", "sell_asset", "emergency_financing", "security_commitment"}
+CRISIS_ACTIONS = {"pay_withdrawal", "recover_loan", "sell_asset", "emergency_financing", "security_commitment",
+                  "route_gold", "pay_obligation", "draw_financing", "recover_debt", "deploy_defense"}
 TREASURY_TOOLS = {
     "veritaserum", "pensieve", "griphook", "marauders-map", "goblins-balance",
     "time-turner", "wizengamot", "ministry-audit", "snape-clues",
@@ -66,32 +67,32 @@ def _validate_scenario(item: AuthoredContent) -> None:
             borrower_ids.add(str(borrower["id"]))
             _decimal(borrower.get("requested_amount"), f"{item.key}.{key}.requested_amount")
     elif public.get("round_key") == "round-3":
+        gameplay = item.private.get("gameplay", {})
+        configured = {**public, **gameplay}
         if public.get("round2_contract_policy") not in {"require_finalized", "deny_without_contract"}:
             raise ContentValidationError(f"{item.key} has an invalid Round 2 contract policy")
         if not isinstance(public.get("ruleset_version"), str) or not public["ruleset_version"].strip():
             raise ContentValidationError(f"{item.key} requires a ruleset version")
-        opening = public.get("opening")
+        opening = configured.get("opening")
         if not isinstance(opening, dict):
             raise ContentValidationError(f"{item.key} requires opening financial state")
         for name in ("unrestricted_cash", "restricted_cash", "minimum_required_reserves", "outstanding_withdrawals", "financing_cost_rate"):
             _decimal(opening.get(name), f"{item.key}.opening.{name}")
-        categories = set(public.get("allowed_action_categories", []))
+        categories = set(configured.get("allowed_action_categories", []))
         if not categories or not categories.issubset(CRISIS_ACTIONS):
             raise ContentValidationError(f"{item.key} contains invalid crisis action categories")
-        chapters = public.get("chapters")
+        public_chapters = public.get("chapters", [])
+        if any(chapter.get("released") is not True and ("objective" in chapter or "events" in chapter) for chapter in public_chapters):
+            raise ContentValidationError(f"{item.key} exposes an unreleased chapter objective")
+        chapters = configured.get("chapters")
         if not isinstance(chapters, list) or len(chapters) != 4:
             raise ContentValidationError(f"{item.key} requires exactly four public chapters")
         chapter_keys = [str(chapter.get("key", "")).strip() for chapter in chapters]
         if not all(chapter_keys) or len(chapter_keys) != len(set(chapter_keys)):
             raise ContentValidationError(f"{item.key} has invalid chapter keys")
-        if public.get("initial_chapter_key") not in chapter_keys:
+        if configured.get("initial_chapter_key") not in chapter_keys:
             raise ContentValidationError(f"{item.key} initial chapter is missing")
-        chapter_by_key = {chapter["key"]: chapter for chapter in chapters}
-        if chapter_by_key[public["initial_chapter_key"]].get("released") is not True:
-            raise ContentValidationError(f"{item.key} initial chapter must be released")
-        if any(chapter.get("released") is not True and ("objective" in chapter or "events" in chapter) for chapter in chapters):
-            raise ContentValidationError(f"{item.key} exposes an unreleased chapter objective")
-        assets = public.get("assets", [])
+        assets = configured.get("assets", [])
         asset_keys = [str(asset.get("key", "")).strip() for asset in assets]
         if len(asset_keys) != len(set(asset_keys)) or not all(asset_keys):
             raise ContentValidationError(f"{item.key} has invalid asset keys")
@@ -105,9 +106,36 @@ def _validate_scenario(item: AuthoredContent) -> None:
         if any(event.get("released") is not True for event in public.get("released_events", [])):
             raise ContentValidationError(f"{item.key} public events must already be released")
         for key in ("allowed_round2_content_version_ids",):
-            for value in public.get(key, []):
+            for value in configured.get(key, []):
                 try: UUID(str(value))
                 except ValueError as exc: raise ContentValidationError(f"{item.key} has an invalid compatible content version") from exc
+        stations = configured.get("stations")
+        if not isinstance(stations, dict) or set(stations) != {"gold_flow","bank_run","debt_recovery","emergency_auction","vault_defense"}:
+            raise ContentValidationError(f"{item.key} must define all five living-bank stations")
+        nodes = {node.get("key") for node in stations["gold_flow"].get("nodes", [])}
+        channels = stations["gold_flow"].get("channels", [])
+        if not nodes or len(nodes) != len(stations["gold_flow"].get("nodes", [])):
+            raise ContentValidationError(f"{item.key} has duplicate or missing vault nodes")
+        channel_keys: set[str] = set()
+        for channel in channels:
+            if channel.get("key") in channel_keys or channel.get("source") not in nodes or channel.get("target") not in nodes:
+                raise ContentValidationError(f"{item.key} has a broken transfer graph")
+            channel_keys.add(channel["key"]); _decimal(channel.get("capacity"), f"{item.key}.channel.capacity")
+        for chapter in chapters:
+            unknown=set(chapter.get("stations",[]))-{"gold-flow","bank-run","debt-recovery","emergency-auction","vault-defense"}
+            if unknown: raise ContentValidationError(f"{item.key} chapter references an unknown station")
+        sectors={sector.get("key") for sector in stations["vault_defense"].get("sectors",[])}
+        defenses={resource.get("key") for resource in stations["vault_defense"].get("resources",[])}
+        event_keys:set[str]=set()
+        for event in configured.get("events",[]):
+            if event.get("key") in event_keys or event.get("type")!="threat" or event.get("sector_key") not in sectors:
+                raise ContentValidationError(f"{item.key} has an invalid crisis event")
+            if int(event.get("release_turn",0))<1 or int(event.get("resolve_turn",0))<=int(event.get("release_turn",0)):
+                raise ContentValidationError(f"{item.key} has invalid event ordering")
+            if not set(event.get("eligible_defenses",[])).issubset(defenses):
+                raise ContentValidationError(f"{item.key} event references an unknown defense")
+            _decimal(event.get("loss_if_unprotected"),f"{item.key}.event.loss")
+            event_keys.add(event["key"])
 
 
 def _validate_toolset(item: AuthoredContent, by_key: dict[str, AuthoredContent]) -> None:

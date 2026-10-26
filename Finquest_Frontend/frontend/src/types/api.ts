@@ -192,3 +192,41 @@ export interface StrategyRecord {
   calculations: FinancialCalculation; revision: number; created_at: string; updated_at: string;
 }
 export interface SignedTreasuryDownload { url: string; expires_in: number }
+
+export type RoundThreeStationId = "gold-flow" | "bank-run" | "debt-recovery" | "emergency-auction" | "vault-defense";
+export type CrisisActionKind = "route_gold" | "pay_obligation" | "draw_financing" | "recover_debt" | "sell_asset" | "deploy_defense";
+export interface CrisisAction {
+  action_id?: string; kind: CrisisActionKind; amount?: string; borrower_id?: string;
+  asset_key?: string; source_id?: string; target_id?: string; resource_id?: string;
+  option_id?: string; depends_on?: string[];
+}
+export interface RoundThreeChapter {
+  key: string; title?: string; objective?: string; stations?: RoundThreeStationId[];
+  objectives?: Array<{ key: string; metric: string; comparator: "gte" | "lte"; threshold: string }>;
+}
+export interface RoundThreeScenario {
+  id: string; content_version: number; ruleset_version: string;
+  current_chapter: RoundThreeChapter | null; allowed_action_categories: CrisisActionKind[];
+  released_events: Array<Record<string, unknown>>;
+}
+export interface CrisisState {
+  session_id: string; scenario_id: string; state_revision: number; current_chapter_key: string;
+  current_turn: number; turn_status: string; source_contract_id: string;
+  source_round2_content_version_id: string; source_round2_ruleset_version: string;
+  round3_ruleset_version: string; state: Record<string, unknown>; available_liquidity: string;
+  public_scenario: RoundThreeScenario;
+}
+export interface StationContract {
+  scenario_id: string; content_version: number; chapter_id: string; turn_id: number;
+  state_revision: number; station_id: RoundThreeStationId; objects: Record<string, unknown>;
+  available_actions: CrisisActionKind[]; constraints: string[];
+  objectives: Array<Record<string, unknown>>; known_events: Array<Record<string, unknown>>;
+  warnings: string[]; financial_summary: Record<string, string>;
+}
+export interface CrisisPreviewResponse { state: CrisisState; ledger_preview: Array<Record<string, unknown>> }
+export interface CrisisReceipt { receipt_id: string; state: CrisisState; idempotent_replay: boolean }
+export interface CrisisHistoryEntry {
+  id: string; expected_revision: number; resulting_revision: number; action_plan: Array<Record<string, unknown>>;
+  before_state: Record<string, unknown>; after_state: Record<string, unknown>; actor_user_id: string;
+  committed_at: string; ledger: Array<Record<string, unknown>>;
+}

@@ -102,3 +102,15 @@ export const treasuryApi = {
   createNote: (payload: { tool_key: string; subject_key: string | null; observation: string; evidence_references: string[] }) => apiRequest<import("@/types/api").InvestigationNote>("/treasury/notes", { method: "POST", body: JSON.stringify(payload) }),
   updateNote: (id: string, payload: { observation: string; evidence_references: string[]; expected_revision: number }) => apiRequest<import("@/types/api").InvestigationNote>(`/treasury/notes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) }),
 };
+
+export const livingVaultApi = {
+  scenario: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundThreeScenario>("/round-3/scenario", { signal }),
+  initialize: (scenarioId: string, signal?: AbortSignal) => apiRequest<import("@/types/api").CrisisState>(`/round-3/sessions/${encodeURIComponent(scenarioId)}/initialize`, { method: "POST", signal }),
+  state: (scenarioId: string, signal?: AbortSignal) => apiRequest<import("@/types/api").CrisisState>(`/round-3/sessions/${encodeURIComponent(scenarioId)}/state`, { signal }),
+  station: (scenarioId: string, stationId: import("@/types/api").RoundThreeStationId, signal?: AbortSignal) => apiRequest<import("@/types/api").StationContract>(`/round-3/sessions/${encodeURIComponent(scenarioId)}/stations/${encodeURIComponent(stationId)}`, { signal }),
+  preview: (payload: { scenario_id: string; expected_revision: number; actions: import("@/types/api").CrisisAction[] }) => apiRequest<import("@/types/api").CrisisPreviewResponse>("/round-3/actions/preview", { method: "POST", body: JSON.stringify(payload) }),
+  commit: (payload: { scenario_id: string; expected_revision: number; actions: import("@/types/api").CrisisAction[]; idempotency_key: string }) => apiRequest<import("@/types/api").CrisisReceipt>("/round-3/actions/commit", { method: "POST", body: JSON.stringify(payload) }),
+  advanceTurn: (payload: { scenario_id: string; expected_revision: number; idempotency_key: string }) => apiRequest<import("@/types/api").CrisisReceipt>("/round-3/turns/advance", { method: "POST", body: JSON.stringify(payload) }),
+  closeChapter: (payload: { scenario_id: string; expected_revision: number; idempotency_key: string }) => apiRequest<import("@/types/api").CrisisReceipt>("/round-3/chapters/close", { method: "POST", body: JSON.stringify(payload) }),
+  history: (scenarioId: string, signal?: AbortSignal) => apiRequest<import("@/types/api").CrisisHistoryEntry[]>(`/round-3/sessions/${encodeURIComponent(scenarioId)}/history`, { signal }),
+};

@@ -19,6 +19,9 @@ class FakeRepo:
     def preview(self,payload): return {"state":response(),"ledger_preview":[],"received":payload.expected_revision}
     def commit(self,payload): return {"receipt_id":UUID("82000000-0000-4000-8000-000000000001"),"state":response(),"idempotent_replay":False}
     def history(self,_): return []
+    def station(self,scenario_id,station_id): return {"scenario_id":scenario_id,"content_version":1,"chapter_id":"bells-of-gringotts","turn_id":1,"state_revision":1,"station_id":station_id,"objects":{},"available_actions":[],"constraints":[],"objectives":[],"known_events":[],"warnings":[],"financial_summary":{}}
+    def advance_turn(self,payload): return {"receipt_id":UUID("82000000-0000-4000-8000-000000000001"),"state":response(),"idempotent_replay":False}
+    def close_chapter(self,payload): return self.advance_turn(payload)
 
 def test_round3_routes_require_authentication():
     client=TestClient(app)
@@ -43,3 +46,14 @@ def test_action_payload_is_bounded_and_strict():
         arbitrary=client.post("/api/v1/round-3/actions/preview",json={"scenario_id":str(SCENARIO),"expected_revision":1,"actions":[{"kind":"pay_withdrawal","amount":"1","formula":"cash = 999"}]})
     finally: app.dependency_overrides.clear()
     assert invalid.status_code == arbitrary.status_code == 422
+
+def test_phase6b_station_and_transition_contracts_are_reachable():
+    client=TestClient(app); app.dependency_overrides[repository]=lambda:FakeRepo()
+    body={"scenario_id":str(SCENARIO),"expected_revision":1,"idempotency_key":"83000000-0000-4000-8000-000000000001"}
+    try:
+        station=client.get(f"/api/v1/round-3/sessions/{SCENARIO}/stations/gold-flow")
+        turn=client.post("/api/v1/round-3/turns/advance",json=body)
+        chapter=client.post("/api/v1/round-3/chapters/close",json=body)
+    finally: app.dependency_overrides.clear()
+    assert station.status_code==turn.status_code==chapter.status_code==200
+    assert station.json()["station_id"]=="gold-flow"

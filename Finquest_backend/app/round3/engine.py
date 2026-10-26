@@ -3,6 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
+from app.round3.living_vault import ACTIONS as STATION_ACTIONS, LivingVaultError, apply_station_action, initialize_gameplay
 
 
 ZERO = Decimal("0")
@@ -22,7 +23,7 @@ def opening_state(baseline: dict[str, Any], config: dict[str, Any]) -> dict[str,
     exposure_total = sum((money(value) for value in baseline["exposures"].values()), ZERO)
     if total_allocated + remaining != treasury or exposure_total != total_allocated:
         raise CrisisRuleError("The finalized Round 2 baseline does not reconcile.")
-    return {
+    state = {
         "original_round2_treasury": treasury,
         "unrestricted_cash": money(opening["unrestricted_cash"]),
         "unallocated_round2_reserve": money(baseline["remaining_treasury"]),
@@ -38,6 +39,7 @@ def opening_state(baseline: dict[str, Any], config: dict[str, Any]) -> dict[str,
         "released_event_keys": [event["key"] for event in config.get("released_events", []) if event.get("released") is True],
         "pending_consequences": [],
     }
+    return initialize_gameplay(state, config)
 
 
 def money(value: Any) -> Decimal:
@@ -132,8 +134,20 @@ def apply_action(state: dict[str, Any], action: dict[str, Any], config: dict[str
     return ledger
 
 
-def simulate(state: dict[str, Any], actions: list[dict[str, Any]], config: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def simulate(state: dict[str, Any], actions: list[dict[str, Any]], config: dict[str, Any], *, chapter_key: str | None = None, turn: int = 1) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     working = deepcopy(state); ledger: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for action in actions:
-        ledger.extend(apply_action(working, action, config))
+        action_id = str(action.get("action_id") or "")
+        dependencies = {str(value) for value in action.get("depends_on", [])}
+        if action_id and action_id in seen: raise CrisisRuleError("Duplicate action ID in plan.")
+        if not dependencies.issubset(seen): raise CrisisRuleError("Action dependencies must reference earlier actions in the same plan.")
+        if action["kind"] in STATION_ACTIONS and config.get("stations"):
+            if not chapter_key: raise CrisisRuleError("Station action requires an active chapter.")
+            try: events=apply_station_action(working,action,config,chapter_key,turn)
+            except LivingVaultError as exc: raise CrisisRuleError(str(exc)) from exc
+            ledger.extend({"entry_type":event["type"],"resource_key":event["object_ids"][0] if event["object_ids"] else "bank","amount":Decimal("0"),"direction":"memo","metadata":event} for event in events)
+        else:
+            ledger.extend(apply_action(working, action, config))
+        if action_id: seen.add(action_id)
     return working, ledger

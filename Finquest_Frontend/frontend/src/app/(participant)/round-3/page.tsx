@@ -1,5 +1,5 @@
-import { RoundBoundary } from "@/features/rounds/round-boundary";
+import { LivingVaultGame } from "@/features/round-three/living-vault-game";
 
 export default function Round3Page() {
-  return <RoundBoundary sequence={3} />;
+  return <LivingVaultGame />;
 }

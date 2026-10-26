@@ -228,11 +228,12 @@ def publish(settings: Settings, items, confirmation: str) -> list[dict]:
             if not challenge:
                 raise ContentValidationError(f"Challenge row is missing for {question.key}")
             p = item.public
+            configuration = {**p, **item.private.get("gameplay", {})}
             connection.execute(
                 """insert into public.round3_crisis_scenarios(id,round_id,challenge_id,ruleset_version,round2_contract_policy,configuration)
                    values(%s,%s,%s,%s,%s,%s) on conflict(id) do nothing""",
                 (item.id, challenge["round_id"], challenge["id"], p["ruleset_version"],
-                 p["round2_contract_policy"], Jsonb(p)),
+                 p["round2_contract_policy"], Jsonb(configuration)),
             )
         for item in selected:
             if item.type != "treasury_toolset":
