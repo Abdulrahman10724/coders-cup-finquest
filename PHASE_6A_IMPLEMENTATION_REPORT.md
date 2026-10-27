@@ -10,7 +10,7 @@ Verification run on 2026-10-26:
 .\.venv\Scripts\python.exe -m scripts.content --dry-run
 ```
 
-Follow-up verification and fixes are documented in `PHASE_6A_VERIFICATION_REPORT.md`. The full local backend suite now passes with no failures; the test crisis content remains `state: test` and was not published. Real PostgreSQL/Supabase persistence, concurrency and RLS behavior remain unverified.
+Follow-up  verification and fixes are documented in `PHASE_6A_VERIFICATION_REPORT.md`. The full local backend suite now passes with no failures; the test crisis content remains `state: test` and was not published. Real PostgreSQL/Supabase persistence, concurrency and RLS behavior remain unverified.
 
 Hosted Supabase migration/application and authenticated end-to-end verification remain NOT VERIFIED and require organizer authorization.
 
