@@ -126,9 +126,9 @@ Gaps:
 - Dashboard cannot show simulated financial aggregates because no authoritative service exists.
 - Fresh-profile versus returning-session behavior and the Welcome handoff still need a manual multi-browser journey check against hosted Supabase.
 
-## 7. Database and Supabase status
+## 7. Database, Supabase status
 
-Tracked migrations:
+ migrations:
 
 1. `20261022000100_initial_schema.sql`: competition entities, submissions, execution/evaluation/simulation/score scaffolding, stories, clues, and audit log.
 2. `20261022000200_rls_and_storage.sql`: RLS, browser privilege restrictions, private buckets, and Storage read policies.
