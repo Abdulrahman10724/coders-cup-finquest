@@ -26,7 +26,7 @@
 | Round detail | `/rounds/[id]` | `src/app/(participant)/rounds/[id]/page.tsx` | Unified authenticated design | Real release gate and challenges from `/rounds/{id}` | Generic view |
 | Round 1 command | `/round-1` | route page + `features/rounds/round-one-workspace.tsx`, `features/execution/*` | IDE-style unified round design | Official challenge/dataset data, Monaco Python editor, real execution queue/poll/cancel/history/results/artifacts, persisted code and notes, evidence upload, and revision-safe draft save | Unit/build verified; successful browser-to-Docker execution is not yet operationally verified; finalization remains a separate challenge action |
 | Round 2 treasury workspace | `/round-2` | route page + `features/round-two/*`, `styles/round-two.css` | Unified responsive investigation workspace | Real Phase 5A scenario/draft/finalization APIs plus all nine Phase 5B treasury tools, evidence, notes, strategies, receipts and immutable contract status | Hosted migration/content publication and authenticated browser E2E remain unverified; no future outcome simulation by design |
-| Round 3 boundary | `/round-3` | Same boundary component | Unified round design | Uses official state/detail and challenge links | Crisis simulation is not implemented |
+| Round 3 Living Vault | `/round-3` | `features/round-three/*`, `styles/round-three.css` | Immersive spatial Gringotts game | Real Phase 6A/6B scenario, session, station, preview, commit, turn, chapter and history APIs; five-scene opening; five interactive stations; shared canonical HUD and immutable ledger | Local tests/build pass; hosted migrations, published scenario, authenticated persistence, multi-user conflict and browser visual QA remain unverified |
 | Challenge register | `/challenges` | `src/app/(participant)/challenges/page.tsx` | Unified authenticated design | Real `/challenges` list and states | No organizer filters |
 | Challenge and response | `/challenges/[id]` | challenge page + `SubmissionWorkbench` | Unified authenticated design | Real challenge, draft, evidence upload, and finalization APIs | No execution/evaluation feedback |
 | Dataset explorer | `/datasets` | `src/app/(participant)/datasets/page.tsx` | Unified authenticated design | Real list, private CSV preview, and signed download | Search applies to the loaded preview page |
@@ -58,14 +58,13 @@ None of the active application routes retain the former palette or competing sid
 
 ## C. Partially redesigned pages
 
-No active route intentionally mixes two design systems. Round 2 is now a functional backend-connected treasury workspace; Round 3 remains a visual boundary because its crisis simulation UI is not implemented. Round 1 includes the Phase 4B execution workbench, but the real browser-to-Docker path remains operationally unverified.
+No active route intentionally mixes two design systems. Round 2 is a backend-connected treasury workspace and Round 3 is an immersive Living Vault game. Round 1 includes the Phase 4B execution workbench, but the real browser-to-Docker path remains operationally unverified. Round 3's hosted database-dependent journey is also not yet verified.
 
 ## D. Missing UI screens
 
 - Organizer/admin management for users, teams, rounds, challenges, datasets, story events, clues, and releases.
 - Judge queue, evaluation detail, feedback, and score release.
 - Automated evaluation feedback and scored test results after an execution or final submission.
-- Round 3 crisis decision, simulation outcome, and replay/history UI.
 - API-backed leaderboard and released score detail.
 - Clue inventory and release surfaces.
 - Submission evidence retrieval and evaluator feedback detail.
@@ -78,10 +77,11 @@ No active route intentionally mixes two design systems. Round 2 is now a functio
 2. Restart the current API/worker and pass the authenticated execution and browser verification probes before declaring the runner production-ready.
 3. Apply and publish the Phase 5A/5B migrations and content in a non-production environment, then run authenticated Round 2 browser verification.
 4. Add organizer, judge, leaderboard, clue, and feedback screens only with authoritative APIs.
-5. Perform visual regression review at 1366, 1440, and 1920 px once browser automation is available.
-6. Run mobile and tablet visual regression checks for the implemented Round 2 drawer, tables, charts and contract controls.
-7. Audit remaining cinematic artwork colors and source-encoding artifacts.
-8. Add route-change focus management and broaden authenticated integration tests.
+5. Apply the Phase 6A/6B migrations and publish isolated development Round 3 content, then verify the complete Round 2 contract → five stations → four chapters → final ledger journey with two team members.
+6. Perform visual regression review at 1366, 1440, and 1920 px once authenticated Round 3 data is available.
+7. Run mobile and tablet visual regression checks for the implemented Round 2 drawer, tables, charts and contract controls.
+8. Audit remaining cinematic artwork colors and source-encoding artifacts.
+9. Add route-change focus management and broaden authenticated integration tests.
 
 ## F. Current design system
 
@@ -93,12 +93,12 @@ No active route intentionally mixes two design systems. Round 2 is now a functio
 - Type: Cinzel display, Spectral body, Marcellus SC labels, JetBrains Mono evidence/data.
 - Layout: one `CompetitionShell`, dark bordered panels, restrained document motifs, 4/8-derived spacing.
 - Motion: 120/190/260 ms interface tokens, one Motion-based Welcome reveal, and CSS Ken Burns/reveal/stamp/dust/parchment effects. One cancellable deadline controls cinematic advancement; `prefers-reduced-motion` suppresses decorative motion.
-- Components: `CompetitionShell`, `DashboardOverview`, `WelcomeTransition`, `RoundCinematic`, `RoundTwoCinematic`, `TreasuryWorkspace`, nine treasury tool panels, `RoundVisualStory`, `RoundOneWorkspace`, `PythonCodeEditor`, `ExecutionConsole`, `SubmissionWorkbench`, brand primitives, shared buttons, and Radix Dialog.
+- Components: `CompetitionShell`, `DashboardOverview`, `WelcomeTransition`, `RoundCinematic`, `RoundTwoCinematic`, `TreasuryWorkspace`, nine treasury tool panels, `LivingVaultGame`, `SiegeIntro`, five Round 3 station panels, `RoundVisualStory`, `RoundOneWorkspace`, `PythonCodeEditor`, `ExecutionConsole`, `SubmissionWorkbench`, brand primitives, shared buttons, and Radix Dialog.
 
 ## Verification
 
 - Backend tests: 73 passed and 5 skipped; skipped probes require unavailable Docker/Windows capabilities.
-- Frontend component tests: 27 passed across 8 files.
+- Frontend component tests: 31 passed across 9 files.
 - Frontend typecheck and production build: passed.
 - Full lint: Phase 5C files pass targeted lint; repository-wide lint remains failed by pre-existing `react-hooks/set-state-in-effect` findings in Round 1/execution files.
 - Browser E2E: not verified because the local runner could not reach hosted Supabase Auth (`AuthRetryableFetchError: fetch failed`).

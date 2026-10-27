@@ -28,8 +28,8 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
   const { me, activeRound } = useCompetition();
   // Round 1 is an IDE with its own scroll regions. Round 2 is a document-like
   // investigation desk and needs normal page scrolling.
-  const immersiveWorkspace = path === "/round-1";
-  const unframedWorkspace = path === "/round-1" || path === "/round-2";
+  const immersiveWorkspace = path === "/round-1" || path === "/round-3";
+  const unframedWorkspace = path === "/round-1" || path === "/round-2" || path === "/round-3";
   const dashboard = path === "/dashboard";
   const roundSequence = activeRound?.sequence && [1, 2, 3].includes(activeRound.sequence) ? activeRound.sequence : 1;
   const nav = [
