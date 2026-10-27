@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mocks.replace, refresh: mocks.refresh }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mocks.replace, refresh: mocks.refresh }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({ auth: { signInWithPassword: mocks.signIn } }),
 }));
@@ -21,7 +21,7 @@ describe("participant login", () => {
     mocks.signIn.mockResolvedValue({ error: null });
     const user = userEvent.setup();
     render(<LoginForm />);
-    await user.type(screen.getByLabelText("Investigator email"), "  ada@example.com  ");
+    await user.type(screen.getByLabelText("Team Login ID or admin email"), "  ada@example.com  ");
     await user.type(screen.getByLabelText("Access phrase"), "private phrase");
     await user.click(screen.getByRole("button", { name: "Enter investigation" }));
     expect(mocks.signIn).toHaveBeenCalledWith({ email: "ada@example.com", password: "private phrase" });
@@ -33,10 +33,22 @@ describe("participant login", () => {
     mocks.signIn.mockResolvedValue({ error: { message: "provider detail must stay hidden" } });
     const user = userEvent.setup();
     render(<LoginForm />);
-    await user.type(screen.getByLabelText("Investigator email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Team Login ID or admin email"), "ada@example.com");
     await user.type(screen.getByLabelText("Access phrase"), "incorrect");
     await user.click(screen.getByRole("button", { name: "Enter investigation" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The email or password was not accepted.");
     expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("maps an issued team login ID to the backend-managed Supabase identity", async () => {
+    mocks.signIn.mockResolvedValue({ error: null });
+    const user = userEvent.setup();
+    render(<LoginForm />);
+    await user.type(screen.getByLabelText("Team Login ID or admin email"), "team-phoenix");
+    await user.type(screen.getByLabelText("Access phrase"), "temporary secret");
+    await user.click(screen.getByRole("button", { name: "Enter investigation" }));
+    expect(mocks.signIn).toHaveBeenCalledWith({
+      email: "team-phoenix@teams.finquest.invalid", password: "temporary secret",
+    });
   });
 });

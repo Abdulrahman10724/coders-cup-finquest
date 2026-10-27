@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, KeyRound, LoaderCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 export function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -14,17 +15,20 @@ export function LoginForm() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setPending(true);
     const data = new FormData(event.currentTarget);
+    const identifier = String(data.get("identifier") ?? "").trim().toLowerCase();
+    const email = identifier.includes("@") ? identifier : `${identifier}@teams.finquest.invalid`;
     const { error: authError } = await createClient().auth.signInWithPassword({
-      email: String(data.get("email") ?? "").trim(), password: String(data.get("password") ?? ""),
+      email, password: String(data.get("password") ?? ""),
     });
     if (authError) { setError("The email or password was not accepted."); setPending(false); return; }
     sessionStorage.removeItem("finquest-welcome-deadline");
-    router.replace("/welcome"); router.refresh();
+    const next = searchParams.get("next");
+    router.replace(next === "/admin" ? "/admin" : "/welcome"); router.refresh();
   }
 
   return <form className="login-form" onSubmit={submit} aria-describedby={error ? "login-error" : undefined}>
-    <div className="field-group"><label htmlFor="email">Investigator email</label>
-      <input id="email" name="email" type="email" autoComplete="email" required /></div>
+    <div className="field-group"><label htmlFor="identifier">Team Login ID or admin email</label>
+      <input id="identifier" name="identifier" type="text" autoComplete="username" spellCheck={false} required /></div>
     <div className="field-group"><label htmlFor="password">Access phrase</label>
       <div className="password-field"><input id="password" name="password" type={visible ? "text" : "password"} autoComplete="current-password" required />
         <button type="button" className="icon-button" onClick={() => setVisible(value => !value)} aria-label={visible ? "Hide password" : "Show password"} aria-pressed={visible}>

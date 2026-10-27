@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     )
     supabase_jwks_url: AnyHttpUrl | None = None
     database_url: SecretStr | None = None
+    participant_login_url: AnyHttpUrl = "http://localhost:3000/login"
 
     execution_runtime_identifier: str = "python-3.12.8-numpy-2.1.3-pandas-2.2.3-v1"
     execution_wall_seconds: int = Field(default=20, ge=1, le=120)

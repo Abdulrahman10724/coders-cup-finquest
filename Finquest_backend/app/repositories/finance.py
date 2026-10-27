@@ -33,8 +33,9 @@ class FinanceRepository:
                from public.financial_scenarios s
                join public.competition_content_versions cv on cv.id=s.content_version_id
                join public.rounds r on r.id=s.round_id
+               left join public.round_runtime_controls rc on rc.round_id=r.id
                where cv.state='published' and cv.published_at<=now()
-                 and r.status='open' and (r.starts_at is null or r.starts_at<=now())
+                 and r.status='open' and coalesce(rc.state,'open')='open' and (r.starts_at is null or r.starts_at<=now())
                  and (r.ends_at is null or r.ends_at>now())
                order by cv.published_at desc limit 1"""
         ).fetchone()

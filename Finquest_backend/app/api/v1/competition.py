@@ -47,6 +47,11 @@ def rounds(repo: CompetitionRepository = Depends(repository)):
     return repo.rounds()
 
 
+@router.get("/rounds/official-timers")
+def official_timers(repo: CompetitionRepository = Depends(repository)):
+    return repo.official_timers()
+
+
 @router.get("/rounds/{round_id}", response_model=RoundDetail)
 def round_detail(round_id: UUID, repo: CompetitionRepository = Depends(repository)):
     return repo.round_detail(round_id)

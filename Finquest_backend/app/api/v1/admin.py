@@ -1,0 +1,161 @@
+from pathlib import Path
+from urllib.parse import urlparse
+from uuid import UUID
+
+import psycopg
+from fastapi import APIRouter, Depends, Query
+
+from app.core.config import Settings, get_settings
+from app.core.database import get_database
+from app.core.security import AuthenticatedUser, get_current_user
+from app.repositories.admin import AdminRepository
+from app.schemas.admin import (
+    AdminIdentity, AnnouncementCreate, CredentialIssue, RoundControlCommand,
+    ScheduleWrite, TeamAdminSummary, TeamCreate,
+)
+from app.services.credentials import CredentialService, generate_temporary_password
+from app.content.loader import load_content, publication_plan
+from scripts.content import publish as publish_content
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+def admin_repository(
+    user: AuthenticatedUser = Depends(get_current_user),
+    connection: psycopg.Connection = Depends(get_database),
+) -> AdminRepository:
+    row = connection.execute(
+        "select role from private.organizer_roles where user_id=%s", (user.id,),
+    ).fetchone()
+    if not row:
+        from fastapi import HTTPException
+        raise HTTPException(403, "An authorized administrative account is required.")
+    return AdminRepository(connection, user, row["role"])
+
+
+@router.get("/me", response_model=AdminIdentity)
+def admin_me(repo: AdminRepository = Depends(admin_repository)):
+    return {"user_id": repo.user.id, "email": repo.user.email, "role": repo.role}
+
+
+@router.get("/dashboard")
+def dashboard(repo: AdminRepository = Depends(admin_repository)):
+    return repo.dashboard()
+
+
+@router.get("/teams", response_model=list[TeamAdminSummary])
+def teams(
+    search: str | None = Query(default=None, max_length=100),
+    status: str | None = Query(default=None, pattern="^(active|suspended|archived)$"),
+    limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0),
+    repo: AdminRepository = Depends(admin_repository),
+):
+    return repo.teams(search, status, limit, offset)
+
+
+@router.post("/teams", response_model=CredentialIssue, status_code=201)
+def create_team(
+    payload: TeamCreate, repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    repo.require("teams.write")
+    password = generate_temporary_password()
+    credentials = CredentialService(settings)
+    auth_user_id = credentials.create_team_identity(payload.login_id, password)
+    try:
+        team = repo.create_team(
+            name=payload.name, login_id=payload.login_id, auth_user_id=auth_user_id,
+            members=[item.model_dump() for item in payload.members],
+        )
+    except Exception:
+        credentials.remove_failed_identity(auth_user_id)
+        raise
+    return {"team_id": team["id"], "team_name": team["name"], "login_id": payload.login_id,
+            "temporary_password": password, "login_url": str(settings.participant_login_url)}
+
+
+@router.post("/teams/{team_id}/credentials/reset", response_model=CredentialIssue)
+def reset_credentials(
+    team_id: UUID, repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    repo.require("credentials.write")
+    account = repo.credential_account(team_id, lock=True)
+    password = generate_temporary_password()
+    CredentialService(settings).rotate_password(account["auth_user_id"], password)
+    repo.credential_rotated(team_id)
+    return {"team_id": team_id, "team_name": account["team_name"], "login_id": account["login_id"],
+            "temporary_password": password, "login_url": str(settings.participant_login_url)}
+
+
+@router.get("/schedule")
+def schedule(repo: AdminRepository = Depends(admin_repository)):
+    return repo.schedule()
+
+
+@router.put("/schedule")
+def save_schedule(payload: ScheduleWrite, repo: AdminRepository = Depends(admin_repository)):
+    return repo.save_schedule([item.model_dump() for item in payload.rounds], payload.expected_revision)
+
+
+@router.post("/schedule/{schedule_id}/publish")
+def publish_schedule(schedule_id: UUID, expected_revision: int,
+                     repo: AdminRepository = Depends(admin_repository)):
+    return repo.publish_schedule(schedule_id, expected_revision)
+
+
+@router.get("/round-control")
+def round_controls(repo: AdminRepository = Depends(admin_repository)):
+    return repo.round_controls()
+
+
+@router.get("/content")
+def content_status(
+    repo: AdminRepository = Depends(admin_repository),
+    connection: psycopg.Connection = Depends(get_database),
+):
+    content_root = Path(__file__).resolve().parents[4] / "competition-content"
+    plan = publication_plan(load_content(content_root))
+    published = connection.execute(
+        """select content_key,version,state,published_at from public.competition_content_versions
+           where state='published' order by content_key"""
+    ).fetchall()
+    return {"source": plan, "database": published}
+
+
+@router.post("/content/publish-approved")
+def publish_approved_content(
+    repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    repo.require("content.write")
+    content_root = Path(__file__).resolve().parents[4] / "competition-content"
+    items = load_content(content_root)
+    project_ref = urlparse(str(settings.supabase_url)).hostname.split(".")[0] if settings.supabase_url else ""
+    published = publish_content(settings, items, project_ref)
+    repo.audit("admin.content.published", "competition_content", None,
+               {"versions": [{"key": item["key"], "version": item["version"]} for item in published]})
+    return {"published": published, "source": publication_plan(items)}
+
+
+@router.post("/round-control/{round_id}")
+def control_round(round_id: UUID, payload: RoundControlCommand,
+                  repo: AdminRepository = Depends(admin_repository)):
+    return repo.control_round(round_id, payload.action, payload.expected_revision,
+                              payload.reason, payload.extension_minutes)
+
+
+@router.get("/teams/{team_id}/submissions")
+def team_submissions(team_id: UUID, repo: AdminRepository = Depends(admin_repository)):
+    return repo.team_submission_review(team_id)
+
+
+@router.post("/announcements", status_code=201)
+def announcement(payload: AnnouncementCreate, repo: AdminRepository = Depends(admin_repository)):
+    return repo.announce(payload.title, payload.content, payload.round_id)
+
+
+@router.get("/audit-logs")
+def audit_logs(limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0),
+               repo: AdminRepository = Depends(admin_repository)):
+    return repo.audit_events(limit, offset)

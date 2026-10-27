@@ -135,8 +135,10 @@ class CompetitionRepository:
 
     def _ensure_open_challenge(self, challenge_id: UUID) -> dict:
         challenge = self.connection.execute(
-            """select c.*, r.status round_status, r.starts_at, r.ends_at
+            """select c.*, r.status round_status, r.starts_at, r.ends_at,
+                      coalesce(rc.state,case when r.status='open' then 'open' else r.status end) runtime_state
                from public.challenges c join public.rounds r on r.id=c.round_id
+               left join public.round_runtime_controls rc on rc.round_id=r.id
                where c.id=%s and c.published_at<=now()""", (challenge_id,)
         ).fetchone()
         if not challenge:
@@ -144,9 +146,33 @@ class CompetitionRepository:
         now = datetime.now(timezone.utc)
         if challenge["round_status"] != "open" or (challenge["starts_at"] and challenge["starts_at"] > now):
             raise HTTPException(403, "This challenge is locked.")
+        if challenge["runtime_state"] == "paused":
+            raise HTTPException(423, "The organizer has paused this round; drafts remain preserved.")
         if challenge["ends_at"] and challenge["ends_at"] <= now:
             raise HTTPException(409, "The submission deadline has passed.")
         return challenge
+
+    def official_timers(self) -> dict:
+        self.participant()
+        rows = self.connection.execute(
+            """select r.id round_id,r.sequence,r.title,rc.state,rc.revision,rc.started_at,rc.paused_at,
+                      sr.allocated_minutes,rc.extension_seconds,rc.accumulated_pause_seconds,
+                      case when rc.started_at is null or sr.allocated_minutes is null then null
+                           else rc.started_at + make_interval(mins=>sr.allocated_minutes)
+                             + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds) end effective_deadline,
+                      case when rc.state='paused' then greatest(0,extract(epoch from
+                           (rc.started_at + make_interval(mins=>sr.allocated_minutes)
+                            + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds)-rc.paused_at)))::bigint
+                           when rc.state='open' then greatest(0,extract(epoch from
+                           (rc.started_at + make_interval(mins=>sr.allocated_minutes)
+                            + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds)-now())))::bigint
+                           else null end remaining_seconds
+               from public.rounds r join public.round_runtime_controls rc on rc.round_id=r.id
+               left join public.competition_schedules s on s.status='published'
+               left join public.competition_schedule_rounds sr on sr.schedule_id=s.id and sr.round_id=r.id
+               order by r.sequence"""
+        ).fetchall()
+        return {"server_time": datetime.now(timezone.utc), "rounds": rows}
 
     def datasets(self) -> list[dict]:
         self.participant()

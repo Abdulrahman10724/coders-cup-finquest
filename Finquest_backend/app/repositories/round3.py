@@ -13,7 +13,7 @@ class Round3Repository:
         self.connection, self.user, self.finance = connection, user, FinanceRepository(connection, user)
     def team_id(self): return self.finance.team_id()
     def scenario(self, scenario_id: UUID | None = None):
-        sql = """select s.*,cv.content_key,cv.version content_version,r.status round_status,r.starts_at,r.ends_at from public.round3_crisis_scenarios s join public.competition_content_versions cv on cv.id=s.id join public.rounds r on r.id=s.round_id where cv.state='published' and cv.published_at<=now() and r.status='open' and (r.starts_at is null or r.starts_at<=now()) and (r.ends_at is null or r.ends_at>now())"""
+        sql = """select s.*,cv.content_key,cv.version content_version,r.status round_status,r.starts_at,r.ends_at from public.round3_crisis_scenarios s join public.competition_content_versions cv on cv.id=s.id join public.rounds r on r.id=s.round_id left join public.round_runtime_controls rc on rc.round_id=r.id where cv.state='published' and cv.published_at<=now() and r.status='open' and coalesce(rc.state,'open')='open' and (r.starts_at is null or r.starts_at<=now()) and (r.ends_at is null or r.ends_at>now())"""
         args=()
         if scenario_id: sql += " and s.id=%s"; args=(scenario_id,)
         row=self.connection.execute(sql+" order by cv.published_at desc limit 1",args).fetchone()

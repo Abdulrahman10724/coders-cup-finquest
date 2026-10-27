@@ -53,7 +53,7 @@ export function useLivingVault() {
 
   const addAction = useCallback((action: CrisisAction) => {
     setPlan((current) => [...current, { ...action, action_id: action.action_id ?? crypto.randomUUID(), depends_on: action.depends_on ?? [] }]);
-    setPreview(undefined); setNotice(""); commitKey.current = "";
+    setPreview(undefined); setNotice("Action added to the plan. Preview it before committing any financial change."); commitKey.current = "";
   }, []);
   const removeAction = useCallback((actionId: string) => { setPlan((current) => current.filter((item) => item.action_id !== actionId)); setPreview(undefined); commitKey.current = ""; }, []);
   const clearPlan = useCallback(() => { setPlan([]); setPreview(undefined); commitKey.current = ""; }, []);

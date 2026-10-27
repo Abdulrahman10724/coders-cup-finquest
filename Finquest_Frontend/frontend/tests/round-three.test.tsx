@@ -32,12 +32,13 @@ describe("Round 3 opening and station interactions", () => {
   });
 
   it("creates a data-driven exact-string gold route without committing it", async () => {
-    const user = userEvent.setup(); const add = vi.fn();
-    render(<StationPanel data={goldStation} add={add} close={vi.fn()}/>);
+    const user = userEvent.setup(); const add = vi.fn(); const close = vi.fn();
+    render(<StationPanel data={goldStation} add={add} close={close}/>);
     expect(screen.getByText("Operating Vault")).toBeVisible();
-    await user.type(screen.getByRole("textbox", { name: "Exact amount" }), "25.1250");
-    await user.click(screen.getByRole("button", { name: /Add route to plan/ }));
+    await user.type(screen.getByRole("textbox", { name: "Amount to route" }), "25.1250");
+    await user.click(screen.getByRole("button", { name: /Add route.*review plan/ }));
     expect(add).toHaveBeenCalledWith({ kind: "route_gold", resource_id: "cash-junction", source_id: "cash-vault", target_id: "junction", amount: "25.1250" });
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1,0 +1,37 @@
+import { apiRequest } from "@/lib/api/client";
+
+export type AdminRole = "super_admin" | "organizer" | "judge" | "support";
+export interface AdminIdentity { user_id: string; email: string | null; role: AdminRole }
+export interface AdminTeam {
+  id: string; name: string; status: string; login_id: string | null; login_status: string | null;
+  captain: string | null; member_count: number; round_1_status: string; round_2_status: string;
+  round_3_status: string; last_activity_at: string | null;
+}
+export interface CredentialIssue { team_id: string; team_name: string; login_id: string; temporary_password: string; login_url: string }
+export interface RoundControl {
+  round_id: string; sequence: number; slug: string; title: string; state: string; revision: number;
+  allocated_minutes: number | null; started_at: string | null; paused_at: string | null;
+  effective_deadline: string | null; extension_seconds: number;
+}
+
+export const adminApi = {
+  me: () => apiRequest<AdminIdentity>("/admin/me"),
+  dashboard: () => apiRequest<Record<string, unknown>>("/admin/dashboard"),
+  teams: (search = "") => apiRequest<AdminTeam[]>(`/admin/teams${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+  createTeam: (payload: { name: string; login_id: string; members: { display_name: string; designation: "captain" | "member"; contact_email?: string }[] }) =>
+    apiRequest<CredentialIssue>("/admin/teams", { method: "POST", body: JSON.stringify(payload) }),
+  resetCredentials: (teamId: string) => apiRequest<CredentialIssue>(`/admin/teams/${teamId}/credentials/reset`, { method: "POST" }),
+  schedule: () => apiRequest<Record<string, unknown>>("/admin/schedule"),
+  saveSchedule: (rounds: { round_id: string; allocated_minutes: number }[], expected_revision: number | null) =>
+    apiRequest<Record<string, unknown>>("/admin/schedule", { method: "PUT", body: JSON.stringify({ rounds, expected_revision }) }),
+  publishSchedule: (id: string, revision: number) => apiRequest<Record<string, unknown>>(`/admin/schedule/${id}/publish?expected_revision=${revision}`, { method: "POST" }),
+  controls: () => apiRequest<RoundControl[]>("/admin/round-control"),
+  content: () => apiRequest<{ source: { key: string; version: number; type: string; state: string; action: string }[]; database: Record<string, unknown>[] }>("/admin/content"),
+  publishApprovedContent: () => apiRequest<{ published: { key: string; version: number }[] }>("/admin/content/publish-approved", { method: "POST" }),
+  control: (roundId: string, payload: { action: string; expected_revision: number; reason: string; extension_minutes?: number }) =>
+    apiRequest<RoundControl>(`/admin/round-control/${roundId}`, { method: "POST", body: JSON.stringify(payload) }),
+  review: (teamId: string) => apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}/submissions`),
+  announce: (payload: { title: string; content: string; round_id: string | null }) =>
+    apiRequest<Record<string, unknown>>("/admin/announcements", { method: "POST", body: JSON.stringify(payload) }),
+  audit: () => apiRequest<Record<string, unknown>[]>("/admin/audit-logs"),
+};
