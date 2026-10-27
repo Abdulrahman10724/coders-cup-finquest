@@ -22,8 +22,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [identity, setIdentity] = useState<AdminIdentity | null>(null);
   const [denied, setDenied] = useState(false);
   useEffect(() => { adminApi.me().then(setIdentity).catch(() => setDenied(true)); }, []);
-  async function logout() { await createClient().auth.signOut(); router.replace("/login"); router.refresh(); }
-  if (denied) return <main className="admin-denied"><Shield /><h1>Administrative authority required</h1><p>This session cannot access the Headmaster&apos;s Control Room.</p><Link href="/dashboard" className="button button-gold">Return to participant dashboard</Link></main>;
+  async function logout() { await createClient().auth.signOut({ scope: "local" }); router.replace("/login?next=/admin"); router.refresh(); }
+  if (denied) return <main className="admin-denied"><Shield /><h1>Administrative authority required</h1><p>This browser is signed in with an account that does not have an administrator role.</p><button type="button" className="button button-gold" onClick={logout}><LogOut aria-hidden="true" /> Sign out and use admin account</button><Link href="/dashboard" className="button button-outline">Return to participant dashboard</Link></main>;
   if (!identity) return <main className="admin-denied"><p>Verifying administrative authority…</p></main>;
   return <div className="admin-shell">
     <aside className="admin-sidebar">
