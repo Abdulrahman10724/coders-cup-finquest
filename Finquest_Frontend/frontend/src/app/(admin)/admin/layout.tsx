@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { AdminShell } from "@/features/admin/admin-shell";
 import { createClient } from "@/lib/supabase/server";
 import "@/styles/admin.css";
+import "@/styles/admin-stabilization.css";
 
 export const dynamic = "force-dynamic";
 

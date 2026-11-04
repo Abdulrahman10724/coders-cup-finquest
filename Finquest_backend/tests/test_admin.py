@@ -51,6 +51,7 @@ def test_schedule_requires_exactly_120_minutes_and_three_rounds():
 
 def test_extension_command_requires_minutes_and_reason():
     assert RoundControlCommand(action="extend", expected_revision=1, reason="Network outage", extension_minutes=5)
+    assert RoundControlCommand(action="unlock", expected_revision=2, reason="Authorized reopening")
     with pytest.raises(ValidationError):
         RoundControlCommand(action="extend", expected_revision=1, reason="Network outage")
 
@@ -68,3 +69,31 @@ def test_admin_routes_require_a_verified_session():
     response = client.get("/api/v1/admin/me")
     assert response.status_code == 401
     assert "participant session" in response.json()["error"]["message"]
+
+
+class Result:
+    def fetchall(self): return []
+
+
+class RecordingConnection:
+    def __init__(self): self.sql = []
+    def execute(self, query, _params=None): self.sql.append(query); return Result()
+
+
+def test_team_projection_uses_current_round3_schema():
+    connection = RecordingConnection()
+    repo = AdminRepository(connection, AuthenticatedUser(id=uuid4(), email="admin@example.test"), "super_admin")
+    assert repo.teams() == []
+    query = connection.sql[-1]
+    assert "turn_status='finalized'" in query
+    assert "gs.status" not in query
+
+
+def test_rubric_scores_are_server_validated():
+    categories = [{"key": "analysis", "max_score": "10"}, {"key": "evidence", "max_score": "5"}]
+    assert AdminRepository._validate_scores(categories, {"analysis": "8.5", "evidence": "5"}) == {
+        "analysis": "8.5", "evidence": "5",
+    }
+    with pytest.raises(HTTPException) as caught:
+        AdminRepository._validate_scores(categories, {"analysis": "11", "evidence": "5"})
+    assert caught.value.status_code == 422

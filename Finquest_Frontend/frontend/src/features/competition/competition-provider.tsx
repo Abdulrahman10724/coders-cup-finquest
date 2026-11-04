@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, competitionApi } from "@/lib/api/client";
+import { adminApi } from "@/lib/api/admin";
 import { createClient } from "@/lib/supabase/client";
 import type { MeResponse, RoundSummary, StoryEvent } from "@/types/api";
 
@@ -21,21 +22,25 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
   const refreshMessages = useCallback(async () => setMessages(await competitionApi.story()), []);
   const refreshRounds = useCallback(async () => setRounds(await competitionApi.rounds()), []);
   const signOut = useCallback(async () => {
-    try { await createClient().auth.signOut({ scope: "local" }); }
+    try { sessionStorage.removeItem("finquest-welcome-deadline"); await createClient().auth.signOut({ scope: "local" }); }
     finally { router.replace("/login"); router.refresh(); }
   }, [router]);
 
   useEffect(() => {
     let current = true;
-    Promise.all([competitionApi.me(), competitionApi.rounds(), competitionApi.story()])
-      .then(([identity, roundData, eventData]) => { if (current) { setMe(identity); setRounds(roundData); setMessages(eventData); } })
-      .catch((reason: unknown) => {
+    competitionApi.bootstrap()
+      .then((payload) => { if (current) { setMe(payload.me); setRounds(payload.rounds); setMessages(payload.story_events); } })
+      .catch(async (reason: unknown) => {
         if (!current) return;
         if (reason instanceof ApiError && reason.status === 401) { void signOut(); return; }
+        if (reason instanceof ApiError && reason.status === 403) {
+          try { await adminApi.me(); if (current) router.replace("/admin"); return; }
+          catch { /* preserve the participant-facing authorization error */ }
+        }
         setError(reason instanceof Error ? reason.message : "Competition data could not be loaded.");
       });
     return () => { current = false; };
-  }, [signOut]);
+  }, [router, signOut]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {

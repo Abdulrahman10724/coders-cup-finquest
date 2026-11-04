@@ -10,8 +10,8 @@ from app.core.database import get_database
 from app.core.security import AuthenticatedUser, get_current_user
 from app.repositories.admin import AdminRepository
 from app.schemas.admin import (
-    AdminIdentity, AnnouncementCreate, CredentialIssue, RoundControlCommand,
-    ScheduleWrite, TeamAdminSummary, TeamCreate,
+    AdminIdentity, AnnouncementCreate, CredentialIssue, EvaluationWrite, RoundControlCommand,
+    ScheduleWrite, TeamAdminSummary, TeamCreate, TeamStatusWrite,
 )
 from app.services.credentials import CredentialService, generate_temporary_password
 from app.content.loader import load_content, publication_plan
@@ -51,6 +51,17 @@ def teams(
     repo: AdminRepository = Depends(admin_repository),
 ):
     return repo.teams(search, status, limit, offset)
+
+
+@router.get("/teams/{team_id}")
+def team_detail(team_id: UUID, repo: AdminRepository = Depends(admin_repository)):
+    return repo.team_detail(team_id)
+
+
+@router.post("/teams/{team_id}/status")
+def team_status(team_id: UUID, payload: TeamStatusWrite,
+                repo: AdminRepository = Depends(admin_repository)):
+    return repo.set_team_status(team_id, payload.status, payload.reason)
 
 
 @router.post("/teams", response_model=CredentialIssue, status_code=201)
@@ -148,6 +159,28 @@ def control_round(round_id: UUID, payload: RoundControlCommand,
 @router.get("/teams/{team_id}/submissions")
 def team_submissions(team_id: UUID, repo: AdminRepository = Depends(admin_repository)):
     return repo.team_submission_review(team_id)
+
+
+@router.get("/judging")
+def judging(team_id: UUID, round_id: UUID, repo: AdminRepository = Depends(admin_repository)):
+    return repo.judging_context(team_id, round_id)
+
+
+@router.put("/judging/{assignment_id}")
+def save_judging(assignment_id: UUID, payload: EvaluationWrite,
+                 repo: AdminRepository = Depends(admin_repository)):
+    return repo.save_evaluation(assignment_id, payload.scores, payload.comments,
+                                payload.expected_revision, payload.submit)
+
+
+@router.get("/results")
+def results(repo: AdminRepository = Depends(admin_repository)):
+    return repo.results()
+
+
+@router.get("/settings")
+def settings(repo: AdminRepository = Depends(admin_repository)):
+    return repo.settings_summary()
 
 
 @router.post("/announcements", status_code=201)

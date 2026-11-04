@@ -32,6 +32,12 @@ def me(repo: CompetitionRepository = Depends(repository)):
     return repo.me()
 
 
+@router.get("/bootstrap")
+def bootstrap(repo: CompetitionRepository = Depends(repository)):
+    """Load the participant shell through one authenticated request/DB connection."""
+    return {"me": repo.me(), "rounds": repo.rounds(), "story_events": repo.story_events()}
+
+
 @router.post("/me/intro-complete", response_model=IntroStatus)
 def complete_intro(repo: CompetitionRepository = Depends(repository)):
     return repo.complete_intro()

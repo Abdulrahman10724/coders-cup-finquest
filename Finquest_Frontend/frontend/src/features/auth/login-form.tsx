@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Eye, EyeOff, KeyRound, LoaderCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { adminApi } from "@/lib/api/admin";
+import { ApiError } from "@/lib/api/client";
 
 export function LoginForm() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -22,8 +23,17 @@ export function LoginForm() {
     });
     if (authError) { setError("The email or password was not accepted."); setPending(false); return; }
     sessionStorage.removeItem("finquest-welcome-deadline");
-    const next = searchParams.get("next");
-    router.replace(next === "/admin" ? "/admin" : "/welcome"); router.refresh();
+    try {
+      await adminApi.me();
+      router.replace("/admin");
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 403) router.replace("/welcome");
+      else {
+        setError(reason instanceof Error ? reason.message : "Your account role could not be resolved.");
+        setPending(false); return;
+      }
+    }
+    router.refresh();
   }
 
   return <form className="login-form" onSubmit={submit} aria-describedby={error ? "login-error" : undefined}>

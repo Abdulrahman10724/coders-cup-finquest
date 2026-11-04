@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
 import psycopg
@@ -34,7 +35,8 @@ class AdminRepository:
     def dashboard(self) -> dict:
         counts = self.connection.execute(
             """select count(*)::int total_teams,
-                      count(*) filter(where status='active')::int active_teams
+                      count(*) filter(where status='active')::int active_teams,
+                      count(*) filter(where status<>'active')::int inactive_teams
                from public.teams"""
         ).fetchone()
         roster = self.connection.execute("select count(*)::int total_participants from public.team_roster").fetchone()
@@ -45,10 +47,14 @@ class AdminRepository:
                order by r.sequence"""
         ).fetchall()
         submission_counts = self.connection.execute(
-            """select r.sequence,count(distinct s.team_id)::int completed
-               from public.rounds r left join public.challenges ch on ch.round_id=r.id
-               left join public.submissions s on s.challenge_id=ch.id and s.finalized_at is not null
-               group by r.sequence"""
+            """select 1 sequence,count(distinct s.team_id)::int completed
+                 from public.submissions s join public.challenges c on c.id=s.challenge_id
+                 join public.rounds r on r.id=c.round_id where r.sequence=1 and s.finalized_at is not null
+               union all
+               select 2,count(distinct team_id)::int from public.loan_contracts
+               union all
+               select 3,count(distinct team_id)::int from public.round3_game_sessions
+                 where turn_status='finalized'"""
         ).fetchall()
         recent = self.connection.execute(
             """select s.id,s.team_id,t.name team_name,r.sequence round_sequence,ch.title,s.submitted_at
@@ -63,6 +69,13 @@ class AdminRepository:
     def teams(self, search: str | None = None, status: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
         params: list = []
         clauses = []
+        if self.role == "support":
+            self.require("teams.read")
+        elif self.role == "judge":
+            clauses.append("exists(select 1 from public.judge_assignments ja where ja.judge_user_id=%s and ja.team_id=t.id)")
+            params.append(self.user.id)
+        else:
+            self.require("teams.write")
         if search:
             clauses.append("(t.name ilike %s or t.id::text ilike %s or a.login_id ilike %s)")
             term = f"%{search}%"; params.extend([term, term, term])
@@ -71,19 +84,56 @@ class AdminRepository:
         where = "where " + " and ".join(clauses) if clauses else ""
         params.extend([limit, offset])
         return self.connection.execute(
-            f"""select t.id,t.name,t.status,a.login_id,a.status login_status,
-                       max(ro.display_name) filter(where ro.designation='captain') captain,
-                       count(distinct ro.id)::int member_count,
+            f"""select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,
+                       roster.captain,roster.captain_email,coalesce(roster.member_count,0)::int member_count,
                        case when exists(select 1 from public.submissions s join public.challenges c on c.id=s.challenge_id join public.rounds r on r.id=c.round_id where s.team_id=t.id and r.sequence=1) then 'submitted' else 'not_started' end round_1_status,
                        case when exists(select 1 from public.loan_contracts lc where lc.team_id=t.id) then 'finalized' else 'not_started' end round_2_status,
-                       case when exists(select 1 from public.round3_game_sessions gs where gs.team_id=t.id and gs.status='completed') then 'completed' when exists(select 1 from public.round3_game_sessions gs where gs.team_id=t.id) then 'in_progress' else 'not_started' end round_3_status,
-                       greatest(max(s.submitted_at),max(gs.updated_at),t.created_at) last_activity_at
+                       case when exists(select 1 from public.round3_game_sessions gs where gs.team_id=t.id and gs.turn_status='finalized') then 'completed' when exists(select 1 from public.round3_game_sessions gs where gs.team_id=t.id) then 'in_progress' else 'not_started' end round_3_status,
+                       greatest((select max(s.submitted_at) from public.submissions s where s.team_id=t.id),
+                                (select max(gs.updated_at) from public.round3_game_sessions gs where gs.team_id=t.id),
+                                t.created_at) last_activity_at
                 from public.teams t left join private.team_login_accounts a on a.team_id=t.id
-                left join public.team_roster ro on ro.team_id=t.id
-                left join public.submissions s on s.team_id=t.id
-                left join public.round3_game_sessions gs on gs.team_id=t.id
-                {where} group by t.id,a.login_id,a.status order by t.created_at desc limit %s offset %s""", params,
+                left join lateral (
+                  select max(display_name) filter(where designation='captain') captain,
+                         max(contact_email) filter(where designation='captain') captain_email,
+                         count(*) member_count from public.team_roster where team_id=t.id
+                ) roster on true
+                {where} order by t.created_at desc limit %s offset %s""", params,
         ).fetchall()
+
+    def team_detail(self, team_id: UUID) -> dict:
+        self.require("teams.read" if self.role == "support" else "teams.write")
+        team = self.connection.execute(
+            """select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,a.issued_at,a.rotated_at
+               from public.teams t left join private.team_login_accounts a on a.team_id=t.id where t.id=%s""",
+            (team_id,),
+        ).fetchone()
+        if not team:
+            raise HTTPException(404, "Team not found.")
+        team["members"] = self.connection.execute(
+            "select id,display_name,designation,contact_email,created_at from public.team_roster where team_id=%s order by designation,created_at",
+            (team_id,),
+        ).fetchall()
+        return team
+
+    def set_team_status(self, team_id: UUID, status: str, reason: str) -> dict:
+        self.require("teams.write")
+        with self.connection.transaction():
+            current = self.connection.execute("select status from public.teams where id=%s for update", (team_id,)).fetchone()
+            if not current:
+                raise HTTPException(404, "Team not found.")
+            if current["status"] == "archived":
+                raise HTTPException(409, "Archived teams cannot be reactivated through routine access controls.")
+            row = self.connection.execute(
+                "update public.teams set status=%s where id=%s returning id,name,status,created_at", (status, team_id)
+            ).fetchone()
+            self.connection.execute(
+                "update private.team_login_accounts set status=%s where team_id=%s",
+                ("active" if status == "active" else "disabled", team_id),
+            )
+            self.audit("admin.team.status_changed", "team", team_id,
+                       {"previous_status": current["status"], "status": status, "reason": reason})
+        return row
 
     def create_team(self, *, name: str, login_id: str, auth_user_id: UUID, members: list[dict]) -> dict:
         self.require("teams.write")
@@ -239,7 +289,7 @@ class AdminRepository:
         transitions = {
             "schedule": {"locked"}, "open": {"locked", "scheduled"}, "start": {"scheduled", "locked"},
             "pause": {"open"}, "resume": {"paused"}, "lock": {"scheduled", "open", "paused"},
-            "close": {"open", "paused"}, "extend": {"open", "paused"},
+            "unlock": {"closed"}, "close": {"open", "paused"}, "extend": {"open", "paused"},
         }
         if row["state"] not in transitions[action]:
             raise HTTPException(409, f"Cannot {action} a round while it is {row['state']}.")
@@ -257,6 +307,10 @@ class AdminRepository:
             values.update(state="open", paused_at=None,
                           accumulated=row["accumulated_pause_seconds"] + int((now-row["paused_at"]).total_seconds()))
         elif action == "lock": values.update(state="locked", paused_at=None)
+        elif action == "unlock":
+            # Reopening is deliberately two-step (closed -> locked -> open). Reset
+            # only the timer window; immutable submissions and prior timer events remain.
+            values.update(state="locked", started_at=None, paused_at=None, accumulated=0, extension=0)
         elif action == "close": values.update(state="closed", paused_at=None)
         elif action == "extend": values["extension"] += extension_minutes * 60
         updated = self.connection.execute(
@@ -269,10 +323,12 @@ class AdminRepository:
         legacy_status = "open" if values["state"] in {"open", "paused"} else "closed" if values["state"] == "closed" else "locked"
         event_types = {"schedule": "scheduled", "open": "opened", "start": "started",
                        "pause": "paused", "resume": "resumed", "extend": "extended",
-                       "lock": "locked", "close": "closed"}
+                       "lock": "locked", "unlock": "unlocked", "close": "closed"}
+        current_control = next(item for item in self.round_controls() if item["round_id"] == round_id)
+        legacy_deadline = None if values["state"] in {"locked", "paused"} else current_control["effective_deadline"]
         self.connection.execute(
-            "update public.rounds set status=%s,starts_at=coalesce(starts_at,%s) where id=%s",
-            (legacy_status, values["started_at"], round_id),
+            "update public.rounds set status=%s,starts_at=%s,ends_at=%s where id=%s",
+            (legacy_status, values["started_at"], legacy_deadline, round_id),
         )
         self.connection.execute(
             """insert into public.round_timer_events(round_id,event_type,previous_revision,new_revision,
@@ -296,9 +352,17 @@ class AdminRepository:
         team = self.connection.execute("select id,name,status from public.teams where id=%s", (team_id,)).fetchone()
         if not team: raise HTTPException(404, "Team not found.")
         round1 = self.connection.execute(
-            """select s.*,c.title question_title,c.configuration question_version,d.name dataset_name,d.version dataset_version
+            """select s.id,s.challenge_id,s.submission_type,s.code,s.structured_answer,s.version,s.status,
+                      s.submitted_at,s.finalized_at,c.title question_title,c.configuration question_version,
+                      d.name dataset_name,d.version dataset_version,
+                      coalesce((select jsonb_agg(jsonb_build_object('id',sf.id,'original_filename',sf.original_filename,
+                         'media_type',sf.media_type,'size_bytes',sf.size_bytes,'created_at',sf.created_at) order by sf.created_at)
+                         from public.submission_files sf where sf.submission_id=s.id),'[]'::jsonb) files,
+                      er.automated_score,er.evaluation_details,ej.status evaluation_status
                from public.submissions s join public.challenges c on c.id=s.challenge_id
                join public.rounds r on r.id=c.round_id left join public.datasets d on d.id=c.dataset_id
+               left join public.evaluation_results er on er.submission_id=s.id
+               left join public.evaluation_jobs ej on ej.submission_id=s.id
                where s.team_id=%s and r.sequence=1 order by s.submitted_at""", (team_id,),
         ).fetchall()
         contract = self.connection.execute(
@@ -306,22 +370,142 @@ class AdminRepository:
         ).fetchone()
         if contract:
             contract["lines"] = self.connection.execute(
-                """select l.*,b.key borrower_key,b.name borrower_name from public.loan_contract_lines l
-                   join public.financial_borrowers b on b.id=l.borrower_id where l.contract_id=%s order by b.display_order""",
+                """select l.*,b.borrower_key,b.display_name borrower_name from public.loan_contract_lines l
+                   join public.financial_borrowers b on b.id=l.borrower_id where l.contract_id=%s order by b.sort_order""",
                 (contract["id"],),
             ).fetchall()
         session = self.connection.execute(
-            "select * from public.round3_game_sessions where team_id=%s order by created_at desc limit 1", (team_id,),
+            """select gs.*,fs.unrestricted_cash,fs.unallocated_round2_reserve,fs.restricted_cash,
+                      fs.outstanding_withdrawals,fs.loan_exposure,fs.principal_recovered,
+                      fs.realized_losses,fs.financing_liabilities,fs.financing_costs,fs.security_commitments
+               from public.round3_game_sessions gs
+               join public.round3_financial_states fs on fs.session_id=gs.id
+               where gs.team_id=%s order by gs.created_at desc limit 1""", (team_id,),
         ).fetchone()
         if session:
             session["history"] = self.connection.execute(
-                """select id,receipt_id,entry_type,object_type,object_id,debit,credit,balance_after,logical_turn,metadata,created_at
-                   from public.round3_financial_ledger_entries where session_id=%s order by sequence_no""", (session["id"],),
+                """select ar.id,ar.expected_revision,ar.resulting_revision,ar.action_plan,ar.actor_user_id,ar.committed_at,
+                          coalesce((select jsonb_agg(jsonb_build_object('entry_type',le.entry_type,
+                            'resource_key',le.resource_key,'amount',le.amount,'direction',le.direction,
+                            'metadata',le.metadata,'created_at',le.created_at) order by le.action_index,le.id)
+                            from public.round3_financial_ledger_entries le where le.receipt_id=ar.id),'[]'::jsonb) ledger
+                   from public.round3_action_receipts ar where ar.session_id=%s order by ar.committed_at,ar.id""", (session["id"],),
             ).fetchall()
             session["chapters"] = self.connection.execute(
-                "select * from public.round3_chapter_results where session_id=%s order by chapter", (session["id"],),
+                """select id,chapter_key,turn_closed,state_revision,objective_results,closing_state,completed_at
+                   from public.round3_chapter_results where session_id=%s order by completed_at,id""", (session["id"],),
             ).fetchall()
+        if self.role == "judge":
+            assigned_sequences = {row["sequence"] for row in self.connection.execute(
+                """select distinct r.sequence from public.judge_assignments a
+                   join public.rounds r on r.id=a.round_id where a.judge_user_id=%s and a.team_id=%s""",
+                (self.user.id, team_id),
+            ).fetchall()}
+            if 1 not in assigned_sequences: round1 = []
+            if 2 not in assigned_sequences: contract = None
+            if 3 not in assigned_sequences: session = None
         return {"team": team, "round_1": round1, "round_2": contract, "round_3": session}
+
+    def judging_context(self, team_id: UUID, round_id: UUID) -> dict:
+        self.require("submissions.read")
+        review = self.team_submission_review(team_id)
+        round_row = self.connection.execute("select id,sequence,title from public.rounds where id=%s", (round_id,)).fetchone()
+        if not round_row:
+            raise HTTPException(404, "Round not found.")
+        rubric = self.connection.execute(
+            """select * from public.judging_rubrics where round_id=%s and status='published'
+               order by version desc limit 1""", (round_id,),
+        ).fetchone()
+        assignments = []
+        if rubric:
+            assignments = self.connection.execute(
+                """select a.id,a.judge_user_id,a.created_at,e.scores,e.comments,e.status,e.revision,e.submitted_at,e.updated_at
+                   from public.judge_assignments a left join public.judge_evaluations e on e.assignment_id=a.id
+                   where a.team_id=%s and a.round_id=%s and a.rubric_id=%s order by a.created_at""",
+                (team_id, round_id, rubric["id"]),
+            ).fetchall()
+        if self.role == "judge":
+            assignments = [item for item in assignments if item["judge_user_id"] == self.user.id]
+            if rubric and not assignments:
+                raise HTTPException(403, "This team and round are not assigned to the current judge.")
+        evidence_key = f"round_{round_row['sequence']}"
+        return {"team": review["team"], "round": round_row, "rubric": rubric,
+                "assignments": assignments, "submission": review[evidence_key]}
+
+    @staticmethod
+    def _validate_scores(categories: list[dict], scores: dict[str, str]) -> dict[str, str]:
+        normalized: dict[str, str] = {}
+        for category in categories:
+            key = str(category.get("key") or category.get("id") or "")
+            if not key or key not in scores:
+                raise HTTPException(422, "Every rubric category requires a score.")
+            try:
+                value = Decimal(str(scores[key])); maximum = Decimal(str(category.get("max_score")))
+            except (InvalidOperation, TypeError):
+                raise HTTPException(422, "Rubric scores must be valid numbers.") from None
+            if value < 0 or value > maximum:
+                raise HTTPException(422, f"Score for {key} must be between 0 and {maximum}.")
+            normalized[key] = str(value)
+        if set(scores) != set(normalized):
+            raise HTTPException(422, "Scores contain an unknown rubric category.")
+        return normalized
+
+    def save_evaluation(self, assignment_id: UUID, scores: dict[str, str], comments: str,
+                        expected_revision: int | None, submit: bool) -> dict:
+        self.require("judging.write")
+        with self.connection.transaction():
+            assignment = self.connection.execute(
+                """select a.*,r.categories from public.judge_assignments a
+                   join public.judging_rubrics r on r.id=a.rubric_id where a.id=%s for update""",
+                (assignment_id,),
+            ).fetchone()
+            if not assignment:
+                raise HTTPException(404, "Judge assignment not found.")
+            if self.role == "judge" and assignment["judge_user_id"] != self.user.id:
+                raise HTTPException(403, "This evaluation is assigned to another judge.")
+            normalized = self._validate_scores(assignment["categories"], scores)
+            current = self.connection.execute(
+                "select * from public.judge_evaluations where assignment_id=%s for update", (assignment_id,)
+            ).fetchone()
+            if current and expected_revision != current["revision"]:
+                raise HTTPException(409, "The evaluation changed elsewhere. Reload before saving.")
+            if not current and expected_revision is not None:
+                raise HTTPException(409, "The evaluation has not been created yet.")
+            status = "submitted" if submit else "draft"
+            row = self.connection.execute(
+                """insert into public.judge_evaluations(assignment_id,scores,comments,status,submitted_at)
+                   values(%s,%s,%s,%s,case when %s then now() else null end)
+                   on conflict(assignment_id) do update set scores=excluded.scores,comments=excluded.comments,
+                     status=excluded.status,submitted_at=case when %s then coalesce(judge_evaluations.submitted_at,now()) else judge_evaluations.submitted_at end,
+                     revision=judge_evaluations.revision+1,updated_at=now()
+                   returning *""", (assignment_id, Jsonb(normalized), comments, status, submit, submit),
+            ).fetchone()
+            self.audit("admin.judging.saved", "judge_evaluation", row["id"],
+                       {"assignment_id": str(assignment_id), "status": status})
+            return row
+
+    def results(self) -> dict:
+        self.require("submissions.read")
+        rows = self.connection.execute(
+            """select t.id team_id,t.name team_name,r.id round_id,r.sequence,r.title,
+                      s.automated_score,s.manual_score,s.total_score,s.released_at,s.updated_at
+               from public.teams t cross join public.rounds r
+               left join public.scores s on s.team_id=t.id and s.round_id=r.id
+               order by t.name,r.sequence"""
+        ).fetchall()
+        latest = self.connection.execute(
+            "select id,status,created_at,published_at from public.results_publications order by created_at desc limit 1"
+        ).fetchone()
+        return {"rows": rows, "latest_publication": latest}
+
+    def settings_summary(self) -> dict:
+        self.require("rounds.write")
+        schedule = self.schedule()
+        return {"competition_name": "FinQuest — The Gringotts Chronicles",
+                "authentication_model": "one_shared_login_per_team",
+                "schedule_status": schedule.get("status"),
+                "schedule_total_minutes": schedule.get("total_minutes", 120),
+                "rounds": self.round_controls(), "administrator_role": self.role}
 
     def announce(self, title: str, content: str, round_id: UUID | None) -> dict:
         self.require("announcements.write")

@@ -8,11 +8,10 @@ import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Participant access" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+export default async function LoginPage() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
-  const { next } = await searchParams;
-  if (data?.claims) redirect(next === "/admin" ? "/admin" : "/dashboard");
+  if (data?.claims) redirect("/auth/resolve");
   return <main id="main-content" className="login-page">
     <section className="login-identity" aria-labelledby="login-title">
       <Link href="/" className="login-wordmark"><Wordmark /></Link>

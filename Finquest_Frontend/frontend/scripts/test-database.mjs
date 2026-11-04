@@ -1,9 +1,13 @@
 // Embedded PostgreSQL tests. Supabase auth/storage integration still needs a real instance.
 import { PGlite } from "@electric-sql/pglite";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 const db = new PGlite();
 const sql = async (path) => readFile(new URL(`../../../Finquest_backend/supabase/${path}`, import.meta.url), "utf8");
+const migrationNames = async () => {
+  const directory = new URL("../../../Finquest_backend/supabase/migrations/", import.meta.url);
+  return (await readdir(directory)).filter((name) => name.endsWith(".sql")).sort();
+};
 const alice = "30000000-0000-4000-8000-000000000001";
 const bob = "30000000-0000-4000-8000-000000000002";
 const staff = "30000000-0000-4000-8000-000000000003";
@@ -32,13 +36,9 @@ try {
     grant select on storage.objects to authenticated;
   `);
   await check("all migrations apply to PostgreSQL", async () => {
-    await db.exec(await sql("migrations/20261022000100_initial_schema.sql"));
-    await db.exec(await sql("migrations/20261022000200_rls_and_storage.sql"));
-    await db.exec(await sql("migrations/20261022000300_phase3_competition.sql"));
-    await db.exec(await sql("migrations/20261024000100_participant_intro.sql"));
-    await db.exec(await sql("migrations/20261025000100_execution_engine.sql"));
-    await db.exec(await sql("migrations/20261026000100_phase5a_content_finance.sql"));
-    await db.exec(await sql("migrations/20261026000200_phase5b_treasury_tools.sql"));
+    const names = await migrationNames();
+    assert.ok(names.length > 0, "at least one migration is required");
+    for (const name of names) await db.exec(await sql(`migrations/${name}`));
   });
   await check("schema security assertions pass", async () => db.exec(await sql("tests/verify-schema.sql")));
   await check("development seed is repeatable", async () => {

@@ -8,23 +8,36 @@ export class ApiError extends Error {
   constructor(message: string, public status: number, public code = "request_failed") { super(message); }
 }
 
+const inFlightReads = new Map<string, Promise<unknown>>();
+
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { data: { session } } = await createClient().auth.getSession();
   if (!session?.access_token) throw new ApiError("Your session has expired. Sign in again.", 401, "session_expired");
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${session.access_token}`);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const response = await fetch(`${getPublicConfig().apiBaseUrl}${path}`, { ...init, headers, cache: "no-store" });
-  if (!response.ok) {
-    let payload: ApiErrorResponse | undefined;
-    try { payload = await response.json() as ApiErrorResponse; } catch { /* non-JSON upstream */ }
-    throw new ApiError(payload?.error.message ?? "The request could not be completed.", response.status, payload?.error.code);
-  }
-  return response.json() as Promise<T>;
+  const method = (init.method ?? "GET").toUpperCase();
+  const key = method === "GET" && !init.signal ? `${session.user.id}:${path}` : "";
+  const execute = async () => {
+    const response = await fetch(`${getPublicConfig().apiBaseUrl}${path}`, { ...init, headers, cache: "no-store" });
+    if (!response.ok) {
+      let payload: ApiErrorResponse | undefined;
+      try { payload = await response.json() as ApiErrorResponse; } catch { /* non-JSON upstream */ }
+      throw new ApiError(payload?.error.message ?? "The request could not be completed.", response.status, payload?.error.code);
+    }
+    return response.json() as Promise<T>;
+  };
+  if (!key) return execute();
+  const existing = inFlightReads.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const request = execute().finally(() => inFlightReads.delete(key));
+  inFlightReads.set(key, request);
+  return request;
 }
 
 export const competitionApi = {
   me: () => apiRequest<import("@/types/api").MeResponse>("/me"),
+  bootstrap: () => apiRequest<{ me: import("@/types/api").MeResponse; rounds: import("@/types/api").RoundSummary[]; story_events: import("@/types/api").StoryEvent[] }>("/bootstrap"),
   rounds: () => apiRequest<import("@/types/api").RoundSummary[]>("/rounds"),
   round: (id: string) => apiRequest<import("@/types/api").RoundDetail>(`/rounds/${id}`),
   challenges: () => apiRequest<import("@/types/api").Challenge[]>("/challenges"),

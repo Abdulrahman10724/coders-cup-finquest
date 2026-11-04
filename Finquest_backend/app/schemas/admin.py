@@ -78,7 +78,7 @@ class ScheduleWrite(BaseModel):
 
 
 class RoundControlCommand(BaseModel):
-    action: Literal["schedule", "open", "start", "pause", "resume", "lock", "close", "extend"]
+    action: Literal["schedule", "open", "start", "pause", "resume", "lock", "unlock", "close", "extend"]
     expected_revision: int = Field(gt=0)
     reason: str = Field(min_length=3, max_length=500)
     extension_minutes: int | None = Field(default=None, gt=0, le=180)
@@ -103,4 +103,9 @@ class EvaluationWrite(BaseModel):
     comments: str = Field(default="", max_length=5000)
     expected_revision: int | None = Field(default=None, gt=0)
     submit: bool = False
+
+
+class TeamStatusWrite(BaseModel):
+    status: Literal["active", "suspended"]
+    reason: str = Field(min_length=3, max_length=500)
 

@@ -4,7 +4,7 @@ export type AdminRole = "super_admin" | "organizer" | "judge" | "support";
 export interface AdminIdentity { user_id: string; email: string | null; role: AdminRole }
 export interface AdminTeam {
   id: string; name: string; status: string; login_id: string | null; login_status: string | null;
-  captain: string | null; member_count: number; round_1_status: string; round_2_status: string;
+  captain: string | null; captain_email?: string | null; member_count: number; created_at?: string; round_1_status: string; round_2_status: string;
   round_3_status: string; last_activity_at: string | null;
 }
 export interface CredentialIssue { team_id: string; team_name: string; login_id: string; temporary_password: string; login_url: string }
@@ -18,6 +18,9 @@ export const adminApi = {
   me: () => apiRequest<AdminIdentity>("/admin/me"),
   dashboard: () => apiRequest<Record<string, unknown>>("/admin/dashboard"),
   teams: (search = "") => apiRequest<AdminTeam[]>(`/admin/teams${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+  team: (teamId: string) => apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}`),
+  setTeamStatus: (teamId: string, status: "active" | "suspended", reason: string) =>
+    apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}/status`, { method: "POST", body: JSON.stringify({ status, reason }) }),
   createTeam: (payload: { name: string; login_id: string; members: { display_name: string; designation: "captain" | "member"; contact_email?: string }[] }) =>
     apiRequest<CredentialIssue>("/admin/teams", { method: "POST", body: JSON.stringify(payload) }),
   resetCredentials: (teamId: string) => apiRequest<CredentialIssue>(`/admin/teams/${teamId}/credentials/reset`, { method: "POST" }),
@@ -31,6 +34,11 @@ export const adminApi = {
   control: (roundId: string, payload: { action: string; expected_revision: number; reason: string; extension_minutes?: number }) =>
     apiRequest<RoundControl>(`/admin/round-control/${roundId}`, { method: "POST", body: JSON.stringify(payload) }),
   review: (teamId: string) => apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}/submissions`),
+  judging: (teamId: string, roundId: string) => apiRequest<Record<string, unknown>>(`/admin/judging?team_id=${encodeURIComponent(teamId)}&round_id=${encodeURIComponent(roundId)}`),
+  saveEvaluation: (assignmentId: string, payload: { scores: Record<string, string>; comments: string; expected_revision: number | null; submit: boolean }) =>
+    apiRequest<Record<string, unknown>>(`/admin/judging/${assignmentId}`, { method: "PUT", body: JSON.stringify(payload) }),
+  results: () => apiRequest<{ rows: Record<string, unknown>[]; latest_publication: Record<string, unknown> | null }>("/admin/results"),
+  settings: () => apiRequest<Record<string, unknown>>("/admin/settings"),
   announce: (payload: { title: string; content: string; round_id: string | null }) =>
     apiRequest<Record<string, unknown>>("/admin/announcements", { method: "POST", body: JSON.stringify(payload) }),
   audit: () => apiRequest<Record<string, unknown>[]>("/admin/audit-logs"),
