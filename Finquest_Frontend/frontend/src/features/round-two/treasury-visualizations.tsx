@@ -4,7 +4,18 @@ type Period = { period: string; opening_balance: string; closing_balance: string
 type GraphNode = { id: string; label: string; type: string };
 type GraphEdge = { id: string; source: string; target: string; type: string; directed?: boolean; verification_status?: string };
 
-const visualNumber = (value: string) => Number.parseFloat(value) || 0;
+/** Break a label into lines of about 16 characters at word boundaries; never truncates. */
+export function wrapLabel(label: string, width = 16): string[] {
+  const lines: string[] = [];
+  for (const word of label.split(/\s+/).filter(Boolean)) {
+    const last = lines.at(-1);
+    if (last !== undefined && (last + " " + word).length <= width) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines.length ? lines : [label];
+}
+
+const visualNumber =(value: string) => Number.parseFloat(value) || 0;
 
 export function CashflowTimeline({ periods, unit }: { periods: Period[]; unit: string }) {
   const values = periods.flatMap((period) => [visualNumber(period.opening_balance), visualNumber(period.closing_balance)]);
@@ -26,7 +37,7 @@ export function RelationshipMap({ nodes, edges, selected, onSelect }: { nodes: G
   return <div className="relationship-view">
     <svg viewBox="0 0 100 100" role="img" aria-label={`Relationship graph with ${nodes.length} entities and ${edges.length} connections`}>
       {edges.map((edge) => { const a = positions.get(edge.source); const b = positions.get(edge.target); return a && b ? <line key={edge.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y}/> : null; })}
-      {nodes.map((node) => { const p = positions.get(node.id)!; return <g key={node.id} role="button" tabIndex={0} aria-label={`${node.label}, ${node.type}`} onClick={() => onSelect(node.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(node.id); }} className={selected === node.id ? "is-selected" : ""}><circle cx={p.x} cy={p.y} r="7"/><text x={p.x} y={p.y + 12} textAnchor="middle">{node.label.slice(0, 18)}</text></g>; })}
+      {nodes.map((node) => { const p = positions.get(node.id)!; return <g key={node.id} role="button" tabIndex={0} aria-label={`${node.label}, ${node.type}`} onClick={() => onSelect(node.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(node.id); }} className={selected === node.id ? "is-selected" : ""}><circle cx={p.x} cy={p.y} r="7"/><text x={p.x} y={p.y + 12} textAnchor="middle">{wrapLabel(node.label).map((line, i) => <tspan key={i} x={p.x} dy={i ? 4.6 : 0}>{line}</tspan>)}</text></g>; })}
     </svg>
     <div className="relationship-list"><h3>Accessible connection list</h3>{edges.map((edge) => <button key={edge.id} onClick={() => onSelect(edge.source)}><strong>{nodes.find((node) => node.id === edge.source)?.label ?? edge.source}</strong><span>{edge.type} → {nodes.find((node) => node.id === edge.target)?.label ?? edge.target}</span><small>{edge.verification_status ?? "status not supplied"}</small></button>)}</div>
   </div>;

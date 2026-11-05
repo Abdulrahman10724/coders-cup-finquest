@@ -26,9 +26,10 @@ function Countdown({ end, serverTime }: { end: string | null | undefined; server
 export function CompetitionShell({ children }: { children: ReactNode }) {
   const path = usePathname(); const router = useRouter();
   const { me, activeRound } = useCompetition();
-  // Round 1 is an IDE with its own scroll regions. Round 2 is a document-like
-  // investigation desk and needs normal page scrolling.
-  const immersiveWorkspace = path === "/round-1" || path === "/round-3";
+  // Rounds 1-3 are full-height workspaces with their own scroll regions.
+  // Round 2 (the Cart Line) is designed for 1440 px, so the shell rail collapses to icons there.
+  const immersiveWorkspace = path === "/round-1" || path === "/round-2" || path === "/round-3";
+  const compactRail = path === "/round-2";
   const unframedWorkspace = path === "/round-1" || path === "/round-2" || path === "/round-3";
   const dashboard = path === "/dashboard";
   const roundSequence = activeRound?.sequence && [1, 2, 3].includes(activeRound.sequence) ? activeRound.sequence : 1;
@@ -41,12 +42,12 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
   const section = sectionNames[segments[0] ?? "dashboard"] ?? "Competition record";
   async function signOut() { await createClient().auth.signOut({ scope: "local" }); router.replace("/login"); router.refresh(); }
   if (path === "/welcome" || path === "/story" || path.endsWith("/cinematic")) return <>{children}</>;
-  return <div className="competition-shell">
+  return <div className={compactRail ? "competition-shell competition-shell-compact" : "competition-shell"}>
     <aside className="competition-sidebar">
       <Link className="shell-brand" href="/dashboard"><BankSeal /><Wordmark /></Link>
       <nav aria-label="Competition navigation">{nav.map(([href,label,Icon]) => {
         const active = path === href || path.startsWith(`${href}/`);
-        return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={active ? "is-active" : ""}>
+        return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={active ? "is-active" : ""} aria-label={compactRail ? label : undefined} title={compactRail ? label : undefined}>
           <Icon aria-hidden="true" /><span>{label}</span>
         </Link>;
       })}</nav>

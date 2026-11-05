@@ -49,23 +49,55 @@ describe("Round 2 treasury workspace", () => {
     mocks.saveDraft.mockResolvedValue({ ...draft, revision: 4 });
   });
 
-  it("renders configured treasury and borrowers without assuming four borrowers or 400 G", async () => {
+  it("renders configured treasury and borrower stations without assuming four borrowers or 400 G", async () => {
+    const user = userEvent.setup();
     render(<TreasuryWorkspace/>);
-    expect(screen.getByText("600.0000 G")).toBeVisible();
-    expect(screen.getByRole("option", { name: "Borrower X" })).toBeVisible();
-    expect(screen.getByRole("option", { name: "Borrower Y" })).toBeVisible();
+    expect(screen.getAllByText("600 G")[0]).toBeVisible();
+    expect(screen.getByRole("tab", { name: /Borrower X/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /Borrower Y/ })).toHaveAttribute("aria-selected", "false");
     expect(screen.queryByText("400 G")).not.toBeInTheDocument();
+    expect(mocks.comparisons).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /01 Veritaserum Desk/ }));
     await waitFor(() => expect(mocks.comparisons).toHaveBeenCalledWith("borrower-x", expect.any(AbortSignal)));
+    expect(mocks.receipt).toHaveBeenCalledWith("veritaserum", "opened", "borrower-x");
   });
 
-  it("keeps edited totals pending until the backend validates a draft save", async () => {
+  it("moves between stations with the arrow keys (tabs pattern)", async () => {
+    const user = userEvent.setup();
+    render(<TreasuryWorkspace/>);
+    screen.getByRole("tab", { name: /Borrower X/ }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: /Borrower Y/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("textbox", { name: "Allocation for Borrower Y" })).toBeVisible();
+  });
+
+  it("keeps edited totals out of date until the backend validates a draft save", async () => {
     const user = userEvent.setup();
     render(<TreasuryWorkspace/>);
     const input = screen.getByRole("textbox", { name: "Allocation for Borrower X" });
     await user.clear(input); await user.type(input, "125.25");
-    expect(screen.getByText(/Unsaved edits are not included/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /Save & validate draft/ }));
+    expect(screen.getByText(/out of date/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /Finalize/ })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /Save & validate/ }));
     await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalledWith(expect.objectContaining({ allocations: { "borrower-x": "125.25", "borrower-y": "200" }, expected_revision: 3 })));
+  });
+
+  it("shows a backend limit error on the borrower's gold ticket", async () => {
+    const user = userEvent.setup();
+    mocks.saveDraft.mockRejectedValue(Object.assign(new Error("allocation for borrower-x exceeds its configured maximum/request"), { status: 422 }));
+    render(<TreasuryWorkspace/>);
+    await user.click(screen.getByRole("button", { name: /Save & validate/ }));
+    expect(await screen.findByText(/Over the request or maximum. The most this station can receive is 275.5 G/)).toBeVisible();
+  });
+
+  it("explains a revision conflict and offers a reload", async () => {
+    const user = userEvent.setup();
+    const { ApiError } = await import("@/lib/api/client");
+    mocks.saveDraft.mockRejectedValue(new ApiError("The team draft was updated elsewhere. Reload before saving.", 409));
+    render(<TreasuryWorkspace/>);
+    await user.click(screen.getByRole("button", { name: /Save & validate/ }));
+    expect(await screen.findByText("Another team member saved first. Reload the ledger.")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Reload the ledger/ })).toBeVisible();
   });
 });
 

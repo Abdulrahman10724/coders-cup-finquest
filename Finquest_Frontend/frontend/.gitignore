@@ -44,3 +44,5 @@ pnpm-debug.log*
 
 # OS
 Thumbs.db
+# Round 2 raw Figma exports (re-download with: npm run assets:r2 -- --fetch)
+/design/r2-raw/
