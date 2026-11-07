@@ -1,0 +1,24 @@
+{
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "document": {
+    "width": 1920,
+    "height": 1080
+  },
+  "root": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scene": "board-train-b",
+  "images": [
+    {
+      "src": "http://localhost:3000/assets/r2/cinematic/board-train-b.a13ef94a.avif",
+      "naturalWidth": 1536,
+      "naturalHeight": 1024,
+      "complete": true
+    }
+  ],
+  "resourceBytes": 513558
+}

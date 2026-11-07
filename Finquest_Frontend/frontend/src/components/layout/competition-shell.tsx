@@ -41,7 +41,7 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
   const segments = path.split("/").filter(Boolean);
   const section = sectionNames[segments[0] ?? "dashboard"] ?? "Competition record";
   async function signOut() { await createClient().auth.signOut({ scope: "local" }); router.replace("/login"); router.refresh(); }
-  if (path === "/welcome" || path === "/story" || path.endsWith("/cinematic")) return <>{children}</>;
+  if (path === "/welcome" || path === "/story" || path === "/round-2/journey" || path.endsWith("/cinematic")) return <>{children}</>;
   return <div className={compactRail ? "competition-shell competition-shell-compact" : "competition-shell"}>
     <aside className="competition-sidebar">
       <Link className="shell-brand" href="/dashboard"><BankSeal /><Wordmark /></Link>

@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:db": "node scripts/test-database.mjs",
-    "assets:r2": "node scripts/build-r2-assets.mjs"
+    "assets:r2": "node scripts/build-r2-assets.mjs",
+    "assets:r2:cinematic": "node scripts/build-r2-cinematic-assets.mjs"
   },
   "dependencies": {
     "@fontsource-variable/cinzel": "^5.2.0",
@@ -25,7 +26,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lightningcss": "^1.33.0",
-    "lightningcss-linux-x64-gnu": "^1.33.0",
     "lucide-react": "^0.468.0",
     "monaco-editor": "^0.57.0",
     "motion": "^12.0.0",

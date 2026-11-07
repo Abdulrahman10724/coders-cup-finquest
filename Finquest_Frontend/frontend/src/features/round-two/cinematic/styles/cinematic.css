@@ -1,0 +1,177 @@
+.r2c-root {
+  height: 100svh;
+  min-width: 960px;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: 80px minmax(0, 1fr) 100px;
+  background: var(--r2c-bg);
+  color: var(--r2c-text);
+}
+
+.r2c-hud,
+.r2c-controls {
+  position: relative;
+  z-index: 5;
+  background: var(--r2c-bg);
+}
+
+.r2c-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 0 40px;
+  border-bottom: 1px solid rgba(200, 169, 107, .14);
+}
+
+.r2c-hud-identity {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  white-space: nowrap;
+}
+
+.r2c-hud-identity strong {
+  color: var(--r2c-gold);
+  font: 400 22px/1 var(--r2c-font-display);
+}
+
+.r2c-hud-identity span,
+.r2c-hud-identity b,
+.r2c-hud-identity em {
+  font: 400 12px/1.2 var(--font-body), Arial, sans-serif;
+  font-style: normal;
+}
+
+.r2c-hud-identity span { color: var(--r2c-text); }
+.r2c-hud-identity b { color: var(--r2c-gold); font-weight: 400; }
+.r2c-hud-identity em { color: var(--r2c-muted); font-variant-numeric: tabular-nums; }
+
+.r2c-hud nav,
+.r2c-control-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.r2c-hud a,
+.r2c-hud button,
+.r2c-controls a,
+.r2c-controls button,
+.r2c-gate a {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--r2c-parchment);
+  font-size: 12px;
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease, transform 120ms var(--r2c-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .r2c-hud a:hover,
+  .r2c-hud button:hover,
+  .r2c-controls button:hover,
+  .r2c-controls a:hover {
+    color: var(--r2c-text);
+    border-color: var(--r2c-border);
+    background: rgba(200, 169, 107, .07);
+  }
+}
+
+.r2c-hud a:active,
+.r2c-hud button:active,
+.r2c-controls a:active,
+.r2c-controls button:active { transform: scale(.97); }
+.r2c-hud svg,
+.r2c-controls svg { width: 15px; height: 15px; }
+.r2c-close { width: 40px; padding: 0 !important; }
+
+.r2c-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 32px;
+  padding: 0 48px;
+  border-top: 1px solid rgba(200, 169, 107, .14);
+}
+
+.r2c-scene-copy {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 850px);
+  align-content: center;
+}
+
+.r2c-scene-copy > p {
+  color: var(--r2c-gold);
+  font: 400 10px/1.2 var(--font-body), Arial, sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.r2c-scene-copy h1 {
+  margin-top: 4px;
+  color: var(--r2c-text);
+  font: 400 clamp(21px, 2vw, 28px)/1.2 var(--r2c-font-display);
+  letter-spacing: -.015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.r2c-scene-copy > span {
+  display: block;
+  margin-top: 4px;
+  color: var(--r2c-parchment);
+  font: 400 14px/1.4 var(--font-body), Arial, sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.r2c-control-actions { justify-self: end; }
+.r2c-control-actions .r2c-back { border-color: rgba(200, 169, 107, .22); }
+.r2c-control-actions .is-primary,
+.r2c-control-actions > a {
+  min-width: 198px;
+  border-color: var(--r2c-gold);
+  background: var(--r2c-gold);
+  color: var(--r2c-bg);
+}
+
+.r2c-gate {
+  min-height: 100svh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--r2c-space-4);
+  padding: 48px;
+  background: var(--r2c-bg);
+  color: var(--r2c-text);
+  text-align: center;
+}
+.r2c-gate > svg { width: 40px; height: 40px; color: var(--r2c-gold); }
+.r2c-gate h1 { font: 400 38px/1.2 var(--r2c-font-display); }
+.r2c-gate p { max-width: 540px; color: var(--r2c-muted); line-height: 1.7; }
+.r2c-gate a { margin-top: 12px; border-color: var(--r2c-border); }
+
+@media (max-width: 1180px) {
+  .r2c-hud { padding-inline: 28px; }
+  .r2c-hud-identity { gap: 11px; }
+  .r2c-hud-identity b { display: none; }
+  .r2c-controls { padding-inline: 32px; }
+}
+
+@media (max-height: 800px) {
+  .r2c-root { grid-template-rows: 68px minmax(0, 1fr) 92px; }
+  .r2c-hud { padding-inline: 28px; }
+  .r2c-controls { padding-inline: 32px; }
+  .r2c-scene-copy h1 { font-size: 22px; }
+  .r2c-scene-copy > span { font-size: 12px; }
+}

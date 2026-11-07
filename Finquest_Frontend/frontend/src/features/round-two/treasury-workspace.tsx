@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { preload } from "react-dom";
-import { AlertTriangle, NotebookPen } from "lucide-react";
+import { AlertTriangle, Film, NotebookPen } from "lucide-react";
 import { ApiError, financeApi, treasuryApi } from "@/lib/api/client";
 import type { RoundTwoDraft, TreasuryToolSummary } from "@/types/api";
 import { R2_ASSETS } from "./assets.generated";
@@ -174,6 +174,7 @@ export function CartLine({ state }: { state: TreasuryState }) {
       <div className="r2-brand">
         <span className="eyebrow">Round II · Gringotts Cart Line</span>
         <h1>The Dark Lord&apos;s Treasury</h1>
+        <Link className="button button-outline r2-cinematic-button" href="/round-2/journey"><Film aria-hidden="true"/> Vaultbound Express</Link>
         <button type="button" className="button button-outline r2-notebook-button" onClick={() => setNotebookOpen(true)}><NotebookPen aria-hidden="true"/> Logbook</button>
       </div>
       <TrackMap borrowers={scenario.borrowers} activeKey={activeKey} savedAllocations={savedAllocations} unit={unit} progress={progress} store={store} onSelect={selectBorrower}/>

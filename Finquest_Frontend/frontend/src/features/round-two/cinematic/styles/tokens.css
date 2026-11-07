@@ -1,0 +1,26 @@
+.r2c-root, .r2c-gate {
+  --r2c-bg: #0b0d10;
+  --r2c-surface: #15191d;
+  --r2c-surface-soft: rgba(21, 25, 29, .88);
+  --r2c-gold: #c8a96b;
+  --r2c-gold-bright: #d4af37;
+  --r2c-parchment: #e8dcc2;
+  --r2c-text: #f5f1e8;
+  --r2c-walnut: #342722;
+  --r2c-green: #34483f;
+  --r2c-slate: #35454d;
+  --r2c-muted: #b6ad9d;
+  --r2c-border: rgba(200, 169, 107, .32);
+  --r2c-overlay: rgba(8, 10, 12, .76);
+  --r2c-focus: #e5c979;
+  --r2c-space-1: 4px;
+  --r2c-space-2: 8px;
+  --r2c-space-3: 12px;
+  --r2c-space-4: 16px;
+  --r2c-space-6: 24px;
+  --r2c-space-8: 32px;
+  --r2c-font-display: var(--font-display), Georgia, serif;
+  --r2c-font-body: var(--font-body), Georgia, serif;
+  --r2c-ease-out: cubic-bezier(.23, 1, .32, 1);
+  --r2c-ease-in-out: cubic-bezier(.77, 0, .175, 1);
+}

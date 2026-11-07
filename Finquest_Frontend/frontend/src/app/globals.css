@@ -4,6 +4,10 @@
 @import "../styles/competition.css";
 @import "../styles/round-two.css";
 @import "../styles/round-two-cartline.css";
+@import "../features/round-two/cinematic/styles/tokens.css";
+@import "../features/round-two/cinematic/styles/cinematic.css";
+@import "../features/round-two/cinematic/styles/environments.css";
+@import "../features/round-two/cinematic/styles/transitions.css";
 @import "../styles/round-three.css";
 
 :root {

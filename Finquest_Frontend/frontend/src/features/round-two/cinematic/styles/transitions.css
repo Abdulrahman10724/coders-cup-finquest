@@ -1,0 +1,74 @@
+.r2c-scene { animation: r2c-scene-enter 260ms var(--r2c-ease-out) both; }
+
+.r2c-scene[data-motion="depart"] .r2c-environment img {
+  animation: r2c-depart-camera 2.8s var(--r2c-ease-in-out) both;
+}
+
+.r2c-scene[data-motion="arrive"] .r2c-environment img {
+  animation: r2c-arrive-camera 2.2s var(--r2c-ease-in-out) both;
+}
+
+.r2c-scene[data-motion="reveal"] .r2c-environment img {
+  animation: r2c-reveal-camera 900ms var(--r2c-ease-out) both;
+}
+
+.r2c-scene[data-motion="travel"] .r2c-window-streaks,
+.r2c-scene[data-motion="depart"] .r2c-window-streaks {
+  animation: r2c-window-travel 4.6s var(--r2c-ease-in-out) var(--r2c-window-delay, 0ms) both;
+}
+
+.r2c-scene[data-motion="travel"] .r2c-glass-pass,
+.r2c-scene[data-motion="depart"] .r2c-glass-pass {
+  animation: r2c-glass-sweep 3.8s var(--r2c-ease-in-out) 220ms both;
+}
+
+@keyframes r2c-scene-enter {
+  from { opacity: .82; }
+  to { opacity: 1; }
+}
+
+@keyframes r2c-depart-camera {
+  0% { transform: scale(1.035) translate3d(0, 0, 0); }
+  35% { transform: scale(1.045) translate3d(-.35%, -.15%, 0); }
+  100% { transform: scale(1.06) translate3d(-.9%, -.25%, 0); }
+}
+
+@keyframes r2c-arrive-camera {
+  0% { transform: scale(1.075) translate3d(0, -1%, 0); }
+  58% { transform: scale(1.025) translate3d(0, 0, 0); }
+  100% { transform: scale(1) translate3d(0, 0, 0); }
+}
+
+@keyframes r2c-reveal-camera {
+  from { opacity: .78; transform: scale(1.025); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes r2c-window-travel {
+  0% { opacity: .04; transform: translate3d(22%, 0, 0); }
+  18% { opacity: .16; }
+  72% { opacity: .12; }
+  100% { opacity: .03; transform: translate3d(-22%, 0, 0); }
+}
+
+@keyframes r2c-glass-sweep {
+  0% { opacity: 0; transform: translateX(-45%); }
+  20% { opacity: .18; }
+  70% { opacity: .09; }
+  100% { opacity: 0; transform: translateX(45%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r2c-scene,
+  .r2c-scene .r2c-environment img,
+  .r2c-scene .r2c-window-streaks,
+  .r2c-scene .r2c-glass-pass { animation: none; }
+  .r2c-hud a,
+  .r2c-hud button,
+  .r2c-controls a,
+  .r2c-controls button { transition: none; }
+  .r2c-hud a:active,
+  .r2c-hud button:active,
+  .r2c-controls a:active,
+  .r2c-controls button:active { transform: none; }
+}

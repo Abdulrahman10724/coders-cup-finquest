@@ -1,0 +1,27 @@
+{
+  "figmaFileKey": "Dq43QdyG0I0ARu2pZgtStE",
+  "sourceDir": "design/r2-cinematic-raw",
+  "outputDir": "public/assets/r2/cinematic",
+  "generatedModule": "src/features/round-two/cinematic/assets/cinematic-assets.generated.ts",
+  "assets": [
+    { "id": "train-a-station", "file": "train-a-station.png", "nodeId": "12:27", "figma": "01 / Board Train A · the Walnut Limited" },
+    { "id": "corridor", "file": "corridor.png", "nodeId": "7:2", "figma": "ART / Moving corridor" },
+    { "id": "archives-doorway", "file": "archives-doorway.png", "nodeId": "8:2", "figma": "ART / Archives doorway" },
+    { "id": "trolley-attendant", "file": "trolley-attendant.png", "nodeId": "8:3", "figma": "ART / Trolley attendant" },
+    { "id": "ticket-official", "file": "ticket-official.png", "nodeId": "21:923", "figma": "ART / Ticket official" },
+    { "id": "writing-desk", "file": "writing-desk.png", "nodeId": "8:5", "figma": "ART / Writing desk" },
+    { "id": "board-train-b", "file": "board-train-b.png", "nodeId": "8:6", "figma": "ART / Board Train B" },
+    { "id": "station-1", "file": "station-1.png", "nodeId": "8:7", "figma": "ART / Station 1 exit" },
+    { "id": "compartment-02", "file": "compartment-02.png", "nodeId": "13:239", "figma": "C02 / The Accounting Cabin" },
+    { "id": "compartment-03", "file": "compartment-03.png", "nodeId": "13:240", "figma": "C03 / The Verification Office" },
+    { "id": "compartment-04", "file": "compartment-04.png", "nodeId": "13:241", "figma": "C04 / Financial Connections" },
+    { "id": "compartment-05", "file": "compartment-05.png", "nodeId": "13:242", "figma": "C05 / The Calculation Desk" },
+    { "id": "compartment-06", "file": "compartment-06.png", "nodeId": "13:243", "figma": "C06 / The Correspondence Cabin" },
+    { "id": "compartment-07", "file": "compartment-07.png", "nodeId": "13:244", "figma": "C07 / The Investigator's Study" },
+    { "id": "station-2", "file": "station-2.png", "nodeId": "13:245", "figma": "Station 2" },
+    { "id": "station-3", "file": "station-3.png", "nodeId": "13:246", "figma": "Station 3" },
+    { "id": "station-4", "file": "station-4.png", "nodeId": "13:247", "figma": "Station 4" },
+    { "id": "treasury-train", "file": "treasury-train.png", "nodeId": "13:248", "figma": "Final Treasury train" },
+    { "id": "treasury-vault", "file": "treasury-vault.png", "nodeId": "13:249", "figma": "Treasury vault" }
+  ]
+}
