@@ -902,6 +902,8 @@ export function LivingVaultGame() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [borrowerLocked, setBorrowerLocked] = useState(false);
   const [assetLocked, setAssetLocked] = useState(false);
+  const [investigatedAssetIds, setInvestigatedAssetIds] = useState<string[]>([]);
+  const [investigationCredits, setInvestigationCredits] = useState<number>(5);
 
   // If chapter is finalized, direct to verdict
   useEffect(() => {
@@ -1015,6 +1017,14 @@ export function LivingVaultGame() {
             .filter((p) => p.kind === "sell_asset" && p.asset_key)
             .map((p) => p.asset_key as string)}
           isLocked={assetLocked}
+          investigatedIds={investigatedAssetIds}
+          onInvestigate={(assetId) => {
+            if (!investigatedAssetIds.includes(assetId) && investigationCredits > 0) {
+              setInvestigatedAssetIds((prev) => [...prev, assetId]);
+              setInvestigationCredits((prev) => Math.max(0, prev - 1));
+            }
+          }}
+          investigationCredits={investigationCredits}
         />
       )}
 

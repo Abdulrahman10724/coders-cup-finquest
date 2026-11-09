@@ -5,7 +5,7 @@ import Image from "next/image";
 import {
   ArrowLeft, CheckCircle2, ChevronRight, Coins, Eye, FileText,
   Flame, Landmark, Lock, Search, ShieldAlert, Sparkles, Zap,
-  Boxes, Award, Clock3
+  Boxes, Award, Clock3, AlertCircle, FileCheck2, Scale
 } from "lucide-react";
 import type { CrisisAction } from "@/types/api";
 
@@ -18,6 +18,11 @@ export interface AssetRecord {
   discount: string;
   image: string;
   tag: string;
+  origin: string;
+  vaultTier: string;
+  collateralType: string;
+  description: string;
+  specifications: { label: string; value: string }[];
   clues: {
     ownership: { title: string; text: string };
     market: { title: string; text: string };
@@ -41,25 +46,35 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
     discount: "15.8% discount",
     image: "/assets/vaults.jpg",
     tag: "High Liquidity",
+    origin: "Acquired 1892 · Estate Foreclosure",
+    vaultTier: "Tier 4 High-Security Vault (Lower Diagon Wards)",
+    collateralType: "Unencumbered Astrological Relic",
+    description: "Forged in the late 17th century by celestial artificers, this electrum-and-brass astrolabe tracks planetary alignments with enchanted precision. Held in Gringotts custody since the foreclosure of the Black estate in 1892.",
+    specifications: [
+      { label: "Purity & Metal", value: "22k Electrum & Dwarf-Forged Brass" },
+      { label: "Ward Status", value: "Level IV Stasis Ward (Active)" },
+      { label: "Auction Liquidity", value: "Immediate (High Collector Demand)" },
+      { label: "Annual Storage Cost", value: "12 G / year (Eliminated upon sale)" },
+    ],
     clues: {
       ownership: {
         title: "CLUE 01 — OWNERSHIP RECORD",
-        text: "Seized from the estate of Lord Septimus Black following unpaid vault storage arrears in 1892. Held securely in high-security Tier 4 vaults.",
+        text: "Seized from the estate of Lord Septimus Black following unpaid vault storage arrears in 1892. Legally unencumbered and held securely in high-security Tier 4 vaults with full ownership rights vested in Gringotts.",
       },
       market: {
         title: "CLUE 02 — MARKET INTELLIGENCE",
-        text: "Antiquity dealers and celestial guilds in Diagon Alley seek authentic astrological relics. Active bidder pool guarantees rapid sale execution.",
+        text: "Antiquity dealers and celestial guilds in Diagon Alley seek authentic astrological relics. Active bidder pool guarantees rapid sale execution without price erosion.",
       },
       financial: {
         title: "CLUE 03 — FINANCIAL HISTORY",
-        text: "Appraised by the High Council at 380 G. Generates zero recurring income and requires no ongoing enchanted maintenance.",
+        text: "Appraised by the High Council at 380 G. Generates zero recurring income and requires no ongoing enchanted maintenance beyond vault fees.",
       },
     },
     findings: {
       summary: "High immediate market liquidity. Rapid cash execution with minimal balance sheet friction.",
       netCash: 320,
       risk: "Low Risk",
-      recommendation: "Prime candidate for early liquidation to capture +320 G instantly.",
+      recommendation: "Prime candidate for early liquidation to capture +320 G instantly without recurring loss.",
     },
   },
   {
@@ -71,10 +86,20 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
     discount: "7.5% discount",
     image: "/assets/bank.jpg",
     tag: "Instant Settlement",
+    origin: "Cast 1921 · Gringotts Subterranean Foundry",
+    vaultTier: "Central Reserve Deep Vault A-1",
+    collateralType: "Tier-1 Sovereign Bullion",
+    description: "Pure goblin silver alloyed with ancient warding spells that repel tarnish and magical transmutation. Certified standard banking reserve ingots accepted across all European magical financial houses.",
+    specifications: [
+      { label: "Purity & Weight", value: "99.9% Fine Goblin Silver (500 oz)" },
+      { label: "Market Spread", value: "Tightest Bid-Ask in Diagon Alley (7.5%)" },
+      { label: "Settlement Speed", value: "Instant Cash Conversion (Turn 0)" },
+      { label: "Regulatory Clearance", value: "Pre-cleared Banking Reserve" },
+    ],
     clues: {
       ownership: {
         title: "CLUE 01 — OWNERSHIP RECORD",
-        text: "Direct bank reserve ingot cast by master goblin metalsmiths in the Gringotts Subterranean Foundry. Fully registered in bank reserves.",
+        text: "Direct bank reserve ingot cast by master goblin metalsmiths in the Gringotts Subterranean Foundry. Fully registered in bank reserves with immaculate audit pedigree.",
       },
       market: {
         title: "CLUE 02 — MARKET INTELLIGENCE",
@@ -82,7 +107,7 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
       },
       financial: {
         title: "CLUE 03 — FINANCIAL HISTORY",
-        text: "Standard tier-one reserve asset. Free from legal liens, Wizengamot permits, or counterparty claims.",
+        text: "Standard tier-one reserve asset. Free from legal liens, Wizengamot permits, or counterparty claims. Delivers the lowest discount sacrifice of all bank assets.",
       },
     },
     findings: {
@@ -101,18 +126,28 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
     discount: "20.0% discount",
     image: "/assets/r2-hall.jpg",
     tag: "High Capital Injection",
+    origin: "Foreclosure 1914 · Apothecary Guild Insolvency",
+    vaultTier: "Deed Vault · Ground Floor Archives",
+    collateralType: "Commercial Real Estate Freehold",
+    description: "Prime two-storey Diagon commercial frontage currently leased to a licensed potion ingredient distributor. Generates dependable quarterly lease cash flows but provides enormous immediate liquidity if sold under fire-sale conditions.",
+    specifications: [
+      { label: "Tenure", value: "Perpetual Magical Freehold" },
+      { label: "Current Lease Yield", value: "28 G / Quarter (Permanent sacrifice if sold)" },
+      { label: "Distressed Discount", value: "20.0% below pre-crisis appraisal" },
+      { label: "Wizengamot Transfer", value: "Expedited Title Registry (Instant)" },
+    ],
     clues: {
       ownership: {
         title: "CLUE 01 — OWNERSHIP RECORD",
-        text: "Freehold commercial deed acquired via debt foreclosure from an insolvent apothecary guild. Registered with the Department of Magical Housing.",
+        text: "Freehold commercial deed acquired via debt foreclosure from an insolvent apothecary guild. Registered with the Department of Magical Housing with clean title.",
       },
       market: {
         title: "CLUE 02 — MARKET INTELLIGENCE",
-        text: "Prime commercial frontage in the Diagon retail district. Retail real estate prices temporarily depressed due to depositor panic.",
+        text: "Prime commercial frontage in the Diagon retail district. Retail real estate prices temporarily depressed due to depositor panic, explaining the 20% haircut.",
       },
       financial: {
         title: "CLUE 03 — FINANCIAL HISTORY",
-        text: "Currently leased for 28 G quarterly rental income. Irreversible liquidation permanently eliminates this recurring cash yield.",
+        text: "Currently leased for 28 G quarterly rental income. Irreversible liquidation permanently eliminates this recurring cash yield from Gringotts' operating income.",
       },
     },
     findings: {
@@ -130,26 +165,36 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
     saleValue: 250,
     discount: "21.8% discount",
     image: "/assets/r3-vault.jpg",
-    tag: "Hazardous Asset",
+    tag: "Hazardous Collateral",
+    origin: "Seized 1923 · Smuggler Impoundment",
+    vaultTier: "Flame-Warded Incubation Cell VII",
+    collateralType: "Class-A Restricted Creature Collateral",
+    description: "A viable dragon egg encased in volcanic stone and cooled with goblin stasis-charms. Impounded from dark wizard smugglers, it requires costly enchanted temperature maintenance each quarter until sold.",
+    specifications: [
+      { label: "Classification", value: "Ministry Class A Non-Tradeable (Exempt Bank Sale)" },
+      { label: "Containment Overhead", value: "18 G / cycle (High hazard surcharge)" },
+      { label: "Private Guild Interest", value: "Active Continental Dragon Reserves" },
+      { label: "Hazard Risk", value: "Requires specialized dragon handler transfer" },
+    ],
     clues: {
       ownership: {
         title: "CLUE 01 — OWNERSHIP RECORD",
-        text: "Seized by Gringotts vault guards from an illicit dark wizard smuggling operation. Held under Department for Regulation of Magical Creatures permits.",
+        text: "Seized by Gringotts vault guards from an illicit dark wizard smuggling operation. Held under Department for Regulation of Magical Creatures permits as defaulted contraband collateral.",
       },
       market: {
         title: "CLUE 02 — MARKET INTELLIGENCE",
-        text: "High demand among certified dragon sanctuaries and specialized European alchemists. Requires Ministry transfer dispensation.",
+        text: "Licensed dragon breeding sanctuaries in Romania and European magical research institutions have standing bids awaiting Ministry transfer paperwork.",
       },
       financial: {
         title: "CLUE 03 — FINANCIAL HISTORY",
-        text: "Requires active thermal stasis runes costing 6 G per turn in security maintenance. Ongoing drain on bank operating budget.",
+        text: "High containment overhead (18 G per cycle) for enchanted ice-wards and specialized handlers. Liquidation removes an active expense drain.",
       },
     },
     findings: {
-      summary: "Eliminates dangerous containment operating expenses while realizing +250 G in immediate cash.",
+      summary: "High capital recovery with the added benefit of eliminating costly containment maintenance expenses.",
       netCash: 250,
       risk: "Moderate Risk",
-      recommendation: "Favourable liquidation to remove hazardous maintenance costs.",
+      recommendation: "Favourable liquidation to remove hazardous maintenance costs and gain +250 G.",
     },
   },
   {
@@ -161,18 +206,28 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
     discount: "17.3% discount",
     image: "/assets/ledger.jpg",
     tag: "Heritage Asset",
+    origin: "Commissioned 1780 · Ceremonial Collection",
+    vaultTier: "Heritage Relic Archive #09",
+    collateralType: "Historical Heritage Relic",
+    description: "A set of four lead-lined alchemical crucibles cast in tribute to Nicolas Flamel. Exhibited in the Gringotts ceremonial hall for over a century, carrying immense historic prestige and coveted by continental research academies.",
+    specifications: [
+      { label: "Artisan Provenance", value: "Goblin Guildmaster Gornuk the Elder" },
+      { label: "Appraisal Status", value: "Canonical Historical Evaluation (260 G)" },
+      { label: "Council Sentiment", value: "Mild ceremonial dissent (Zero balance sheet risk)" },
+      { label: "Buyer Pool", value: "Beauxbatons Academy & Alchemical Societies" },
+    ],
     clues: {
       ownership: {
         title: "CLUE 01 — OWNERSHIP RECORD",
-        text: "Centuries-old commemorative lead-gold vessels crafted in honour of Flamel. Displayed in the Gringotts Ceremonial Archive.",
+        text: "Centuries-old commemorative lead-gold vessels crafted in honour of Flamel. Displayed in the Gringotts Ceremonial Archive with unconditional bank ownership.",
       },
       market: {
         title: "CLUE 02 — MARKET INTELLIGENCE",
-        text: "Prestigious institutional collector interest from Beauxbatons Academy and continental alchemical museums.",
+        text: "Prestigious institutional collector interest from Beauxbatons Academy and continental alchemical museums ensures dependable auction bids.",
       },
       financial: {
         title: "CLUE 03 — FINANCIAL HISTORY",
-        text: "Static heritage piece. Liquidation carries slight Council sentimental discontent but zero balance sheet contagion.",
+        text: "Static heritage piece. Liquidation carries slight Council sentimental discontent but zero balance sheet contagion or ongoing operational disruption.",
       },
     },
     findings: {
@@ -191,25 +246,35 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
     discount: "17.8% discount",
     image: "/assets/records.jpg",
     tag: "Sovereign Debt",
+    origin: "Issued 1898 · Dept of Magical Taxation",
+    vaultTier: "Sovereign Debt Registry Depot",
+    collateralType: "Sovereign Gilt Bond",
+    description: "Guaranteed perpetual annuity certificates backed by the Department of Magical Taxation. Features a guaranteed statutory coupon with zero historical default rate, though secondary market liquidation commands a 17.8% discount under current panic conditions.",
+    specifications: [
+      { label: "Issuer", value: "Ministry of Magic Financial Secretariat" },
+      { label: "Coupon Rate", value: "4.0% per annum (Guaranteed by Magical Statute)" },
+      { label: "Market Liquidity", value: "High (Institutions & Wizarding Estates)" },
+      { label: "Legal Status", value: "Fully Unencumbered Gilt" },
+    ],
     clues: {
       ownership: {
         title: "CLUE 01 — OWNERSHIP RECORD",
-        text: "Official perpetual gilt debt certificate backed by the Department of Magical Taxation. Direct sovereign obligation.",
+        text: "Official perpetual gilt debt certificate backed by the Department of Magical Taxation. Direct sovereign obligation registered in Gringotts' institutional book.",
       },
       market: {
         title: "CLUE 02 — MARKET INTELLIGENCE",
-        text: "Slight pricing concession due to secondary market liquidity tightening. Readily purchased by institutional wizarding banks.",
+        text: "Slight pricing concession due to secondary market liquidity tightening. Readily purchased by institutional wizarding banks and wealthy family trusts.",
       },
       financial: {
         title: "CLUE 03 — FINANCIAL HISTORY",
-        text: "Yields 4% per cycle with statutory government backing. Zero historical default rate.",
+        text: "Yields 4% per cycle with statutory government backing. Zero historical default rate, making it an extremely clean asset to monetize.",
       },
     },
     findings: {
       summary: "Predictable sovereign debt auction that executes without legal or regulatory delay.",
       netCash: 230,
       risk: "Low Risk",
-      recommendation: "Liquidate safely to inject +230 G without operational encumbrance.",
+      recommendation: "Very clean liquidation with statutory government backing and immediate gold transfer.",
     },
   },
   {
@@ -219,27 +284,37 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
     bookValue: 160,
     saleValue: 140,
     discount: "12.5% discount",
-    image: "/assets/r2-shadow.jpg",
-    tag: "Core Wand Material",
+    image: "/assets/vault-bg.jpg",
+    tag: "High Value Density",
+    origin: "Donated 1874 · Highland Sanctuary",
+    vaultTier: "Restricted Biomaterial Stasis Chamber",
+    collateralType: "Class-AAA Wandmaker Core Ingredient",
+    description: "Three pristine tail feathers naturally molted by an ancestral firebird. Coveted by elite wandmakers and defensive ward crafters. Extremely stable value retention with a very tight distressed discount.",
+    specifications: [
+      { label: "Core Rarity", value: "Supreme Wand Core Classification" },
+      { label: "Discount", value: "12.5% (Very tight for emergency sale)" },
+      { label: "Buyer Readiness", value: "Instant Ollivander Purchase Syndicate" },
+      { label: "Preservation", value: "Everlasting Stasis Ward (Zero decay)" },
+    ],
     clues: {
       ownership: {
         title: "CLUE 01 — OWNERSHIP RECORD",
-        text: "Ultra-rare wandmaker core reserve pledged as collateral by an antique wandmaker guild founder in 1914.",
+        text: "Held in bank trust following the dissolution of the North Sea Phoenix Sanctuary. Full legal conveyance granted to Gringotts under the Highland Trust Act.",
       },
       market: {
         title: "CLUE 02 — MARKET INTELLIGENCE",
-        text: "Garrick Ollivander and prominent European wandwrights bid aggressively whenever authentic phoenix plumes enter the market.",
+        text: "Wandmakers and defense ward artificers maintain active standing purchase warrants. Readily convertible to merchant gold in Diagon Alley within hours.",
       },
       financial: {
         title: "CLUE 03 — FINANCIAL HISTORY",
-        text: "Stored in enchanted vacuum chests. Zero maintenance overhead and pristine condition grade.",
+        text: "Tightest discount among all magical relics (12.5%). Highly portable and incurs minimal balance sheet loss upon sale execution.",
       },
     },
     findings: {
-      summary: "Eager private buyer demand ensures an instant sale with one of the lowest liquidation discounts (12.5%).",
+      summary: "Ultra-low discount concession with immediate buyer demand from premier London wandmakers.",
       netCash: 140,
       risk: "Low Risk",
-      recommendation: "Highly efficient liquidation for rapid vault cash generation.",
+      recommendation: "Excellent rapid liquidity generator with minimal haircut.",
     },
   },
   {
@@ -249,24 +324,34 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
     bookValue: 120,
     saleValue: 90,
     discount: "25.0% discount",
-    image: "/assets/vaults.jpg",
+    image: "/assets/chamber.jpg",
     tag: "Surplus Equipment",
+    origin: "Manufactured 1910 · Iron Rail Works",
+    vaultTier: "Lower Tunnel Depot Track 7",
+    collateralType: "Heavy Rolling Stock / Equipment",
+    description: "Surplus reinforced iron mine carts used for traversing subterranean chasms. Operates at breakneck speeds using kinetic magic and runic braking. Sells immediately to private wizarding mining operations.",
+    specifications: [
+      { label: "Composition", value: "Goblin Reinforced Cast Iron & Runic Axles" },
+      { label: "Condition", value: "Commission Ready (Fully Maintained)" },
+      { label: "Discount", value: "25.0% (Distressed equipment clearance)" },
+      { label: "Strategic Impact", value: "Low Risk (Surplus rolling stock)" },
+    ],
     clues: {
       ownership: {
         title: "CLUE 01 — OWNERSHIP RECORD",
-        text: "Surplus heavy-duty iron track carts formerly allocated to the decommissioned 600-series lower level tunnels.",
+        text: "Surplus rolling stock from the 1890s lower level expansion. Commissioned by Gringotts engineering and held unencumbered in lower maintenance sidings.",
       },
       market: {
         title: "CLUE 02 — MARKET INTELLIGENCE",
-        text: "Regional dragon reserves, goblin engineering guilds, and deep mining operations seek rugged transport equipment.",
+        text: "Goblin mining syndicates and Welsh dragon reserve operators seek reinforced rolling stock. Quick fire-sale transaction with immediate wagon removal.",
       },
       financial: {
         title: "CLUE 03 — FINANCIAL HISTORY",
-        text: "Carries 25% equipment depreciation on the bank's operational register. Capital loss is largely accounting write-off.",
+        text: "25% discount reflects heavy industrial wear, but sale frees up tunnel siding space and eliminates annual maintenance grease costs.",
       },
     },
     findings: {
-      summary: "Disposes of non-essential operational equipment with zero strategic or reputational fallout.",
+      summary: "Low-value surplus hardware liquidation that raises +90 G without touching core collateral or strategic assets.",
       netCash: 90,
       risk: "Low Risk",
       recommendation: "Ideal for rounding out cash reserves without sacrificing valuable collateral.",
@@ -274,11 +359,14 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
   },
 ];
 
-interface AssetCatalogProps {
+export interface AssetCatalogProps {
   onReturnToDashboard: () => void;
   onActionStaged: (action: CrisisAction) => void;
   stagedAssetKeys: string[];
   isLocked?: boolean;
+  investigatedIds?: string[];
+  onInvestigate?: (assetId: string) => void;
+  investigationCredits?: number;
 }
 
 export function AssetCatalogWorkspace({
@@ -286,26 +374,37 @@ export function AssetCatalogWorkspace({
   onActionStaged,
   stagedAssetKeys,
   isLocked = false,
+  investigatedIds: externalInvestigatedIds,
+  onInvestigate: externalOnInvestigate,
+  investigationCredits: externalCredits,
 }: AssetCatalogProps) {
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
-  const [investigatedIds, setInvestigatedIds] = useState<string[]>([]);
-  const [investigationCredits, setInvestigationCredits] = useState<number>(5);
+  const [localInvestigatedIds, setLocalInvestigatedIds] = useState<string[]>([]);
+  const [localCredits, setLocalCredits] = useState<number>(5);
   const [isInvestigating, setIsInvestigating] = useState<boolean>(false);
   const [confirmModal, setConfirmModal] = useState<boolean>(false);
+
+  // Use persistent props if available, otherwise local state
+  const investigatedIds = externalInvestigatedIds ?? localInvestigatedIds;
+  const credits = externalCredits !== undefined ? externalCredits : localCredits;
 
   const soldCount = stagedAssetKeys.length;
   const activeAsset = ASSET_CATALOGUE.find((a) => a.id === selectedAssetId);
 
   // Trigger investigation on active asset
   const handlePerformInvestigation = () => {
-    if (!activeAsset || investigatedIds.includes(activeAsset.id) || investigationCredits <= 0) return;
+    if (!activeAsset || investigatedIds.includes(activeAsset.id) || credits <= 0) return;
 
     setIsInvestigating(true);
     setTimeout(() => {
-      setInvestigatedIds((prev) => [...prev, activeAsset.id]);
-      setInvestigationCredits((prev) => Math.max(0, prev - 1));
+      if (externalOnInvestigate) {
+        externalOnInvestigate(activeAsset.id);
+      } else {
+        setLocalInvestigatedIds((prev) => [...prev, activeAsset.id]);
+        setLocalCredits((prev) => Math.max(0, prev - 1));
+      }
       setIsInvestigating(false);
-    }, 700);
+    }, 600);
   };
 
   // Stage asset sale
@@ -320,221 +419,372 @@ export function AssetCatalogWorkspace({
   };
 
   // ══════════════════════════════════════════════════════════════════════════════
-  // VIEW 2: ASSET INVESTIGATION PAGE (DEDICATED FULL-SCREEN DOSSIER)
+  // VIEW 2: ASSET DETAIL / INVESTIGATION PAGE (PREMIUM E-COMMERCE PRODUCT LAYOUT)
   // ══════════════════════════════════════════════════════════════════════════════
   if (selectedAssetId && activeAsset) {
     const isInvestigated = investigatedIds.includes(activeAsset.id);
     const isSold = stagedAssetKeys.includes(activeAsset.id);
 
     return (
-      <section className="r3-asset-detail-screen" aria-label="Asset Investigation Dossier">
-        {/* Top Navigation & Credit Counter Bar */}
+      <section className="r3-asset-detail-screen" aria-label="Asset Product Detail & Investigation Dossier">
+        {/* Top Product Navigation & Credit Counter Bar */}
         <header className="r3-detail-topbar">
-          <button className="r3-back-catalogue-btn" onClick={() => setSelectedAssetId(null)}>
+          <button className="r3-detail-back-btn" onClick={() => setSelectedAssetId(null)}>
             <ArrowLeft /> BACK TO ASSET CATALOGUE
           </button>
 
-          <div className="r3-detail-credits-badge">
+          <div className="r3-detail-nav-indicator">
+            <span>ASSET CATALOGUE</span>
+            <span className="sep">/</span>
+            <span>{activeAsset.category}</span>
+            <span className="sep">/</span>
+            <span className="curr">{activeAsset.name}</span>
+          </div>
+
+          <div className="r3-cat-metric-box is-credit-metric">
             <Eye />
-            <span>INVESTIGATION CREDITS:</span>
-            <strong>{investigationCredits} / 5 REMAINING</strong>
+            <div>
+              <small>INVESTIGATION CREDITS</small>
+              <strong className="r3-credit-val">{credits} / 5 REMAINING</strong>
+            </div>
           </div>
         </header>
 
         {isLocked && (
-          <div className="r3-track-locked-banner" style={{ margin: "16px 0 0" }}>
+          <div className="r3-track-locked-banner" style={{ margin: "16px 0 24px" }}>
             <CheckCircle2 />
             <span>Asset Liquidation decisions are locked in. Viewing canonical auction dossiers in read-only audit mode.</span>
           </div>
         )}
 
-        {/* Dedicated 2-Section Investigation Dossier */}
-        <div className="r3-asset-dossier-layout">
-          {/* LEFT SECTION — ASSET IMAGE & COMMERCIAL PROFILE */}
-          <div className="r3-dossier-left-col">
-            <div className="r3-dossier-image-frame">
-              <Image
-                src={activeAsset.image}
-                alt={activeAsset.name}
-                fill
-                sizes="(max-width: 900px) 100vw, 42vw"
-                className="r3-dossier-img"
-              />
-              <div className="r3-dossier-image-gradient" />
-              <div className="r3-dossier-category-pill">
-                <span>{activeAsset.category}</span>
+        {/* Clean Two-Column Luxury Product Detail Layout */}
+        <div className="r3-product-detail-layout">
+          {/* ══════════════════════════════════════════════════════════════════════
+              LEFT SIDE — Asset Showcase (The Luxury Product Gallery)
+              ══════════════════════════════════════════════════════════════════════ */}
+          <div className="r3-product-showcase-col">
+            {/* 1. Large, Prominent Asset Image Frame */}
+            <div className="r3-product-hero-gallery">
+              <div className="r3-hero-image-wrapper">
+                <Image
+                  src={activeAsset.image}
+                  alt={activeAsset.name}
+                  fill
+                  priority
+                  sizes="(max-width: 900px) 100vw, 45vw"
+                  className="r3-hero-product-img"
+                />
+                <div className="r3-hero-image-vignette" />
+
+                {/* Floating Product Badges */}
+                <div className="r3-hero-badges-strip">
+                  <span className="r3-hero-category-tag">{activeAsset.category}</span>
+                  {isInvestigated ? (
+                    <span className="r3-hero-investigated-badge">
+                      <CheckCircle2 /> INVESTIGATED
+                    </span>
+                  ) : (
+                    <span className="r3-hero-uninvestigated-badge">
+                      <Eye /> NOT INVESTIGATED
+                    </span>
+                  )}
+                </div>
+
+                {isSold && (
+                  <div className="r3-hero-sold-stamp">
+                    <span>AUCTION ORDER STAGED</span>
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="r3-dossier-meta-card">
-              <h2 className="r3-dossier-asset-name">{activeAsset.name}</h2>
-              <span className="r3-dossier-tag">{activeAsset.tag}</span>
+            {/* 2. Asset Title, Category & Book Value Banner */}
+            <div className="r3-showcase-title-block">
+              <div className="r3-showcase-category-row">
+                <span className="r3-showcase-category-label">{activeAsset.category}</span>
+                <span className="r3-showcase-tag-pill">{activeAsset.tag}</span>
+              </div>
+              <h1 className="r3-showcase-asset-name">{activeAsset.name}</h1>
 
-              <div className="r3-dossier-values-grid">
-                <div className="r3-val-box">
-                  <small>Book Value</small>
-                  <strong>{activeAsset.bookValue.toLocaleString("en-GB")} G</strong>
+              {/* Primary Book Value Display */}
+              <div className="r3-showcase-bookvalue-banner">
+                <div className="r3-bv-label-group">
+                  <span className="r3-bv-caption">OFFICIAL BOOK VALUE</span>
+                  <span className="r3-bv-amount">{activeAsset.bookValue.toLocaleString("en-GB")} G</span>
                 </div>
-                <div className="r3-val-box is-highlight">
-                  <small>Net Auction Proceeds</small>
-                  <strong className="is-gold">+{activeAsset.saleValue.toLocaleString("en-GB")} G</strong>
-                </div>
-                <div className="r3-val-box">
-                  <small>Realized Concession</small>
-                  <span className="is-danger">-{activeAsset.bookValue - activeAsset.saleValue} G ({activeAsset.discount})</span>
-                </div>
-                <div className="r3-val-box">
-                  <small>Settlement Speed</small>
-                  <span>Instant (Turn 0)</span>
+                <div className="r3-bv-net-group">
+                  <span className="r3-bv-net-caption">ESTIMATED NET PROCEEDS</span>
+                  <span className="r3-bv-net-amount">+{activeAsset.saleValue.toLocaleString("en-GB")} G</span>
                 </div>
               </div>
+            </div>
 
-              {/* SEPARATE LIQUIDATION ACTION */}
-              <div className="r3-dossier-action-area">
-                <div className="r3-action-label-strip">
-                  <span>LIQUIDATION ACTION</span>
-                  <small>Max 3 sales allowed · {soldCount}/3 staged</small>
-                </div>
-
-                {isSold ? (
-                  <div className="r3-dossier-staged-notice">
-                    <CheckCircle2 />
-                    <span>AUCTION ORDER STAGED IN ACTION PLAN (+{activeAsset.saleValue} G)</span>
-                  </div>
-                ) : isLocked ? (
-                  <div className="r3-track-locked-badge">
-                    <CheckCircle2 /> Decisions Locked In (Read-Only)
-                  </div>
-                ) : soldCount >= 3 ? (
-                  <button className="r3-station-enter-btn is-disabled-lock" disabled>
-                    <Lock /> MAXIMUM 3 ASSET SALES COMPLETED
-                  </button>
-                ) : (
-                  <button className="lv-primary r3-liquidate-now-btn" onClick={() => setConfirmModal(true)}>
-                    <Zap /> LIQUIDATE ASSET (+{activeAsset.saleValue} G)
-                  </button>
-                )}
+            {/* 3. Compact Commercial Metadata Details */}
+            <div className="r3-showcase-metadata-grid">
+              <div className="r3-showcase-meta-box">
+                <span className="meta-lbl">Vault Location</span>
+                <strong className="meta-val">{activeAsset.vaultTier}</strong>
               </div>
+              <div className="r3-showcase-meta-box">
+                <span className="meta-lbl">Collateral Status</span>
+                <strong className="meta-val">{activeAsset.collateralType}</strong>
+              </div>
+              <div className="r3-showcase-meta-box">
+                <span className="meta-lbl">Distressed Discount</span>
+                <strong className="meta-val is-danger">-{activeAsset.bookValue - activeAsset.saleValue} G ({activeAsset.discount})</strong>
+              </div>
+              <div className="r3-showcase-meta-box">
+                <span className="meta-lbl">Settlement Speed</span>
+                <strong className="meta-val is-gold">Instant (Turn 0 Gold)</strong>
+              </div>
+            </div>
+
+            {/* 4. Liquidation / Sale Action Area */}
+            <div className="r3-showcase-sale-action-card">
+              <div className="r3-sale-quota-header">
+                <span className="quota-title">EMERGENCY LIQUIDATION ORDER</span>
+                <span className={`quota-pill ${soldCount >= 3 ? "is-max" : ""}`}>
+                  {soldCount}/3 SALES COMPLETED
+                </span>
+              </div>
+
+              {isSold ? (
+                <div className="r3-sale-staged-banner">
+                  <CheckCircle2 />
+                  <div>
+                    <strong>AUCTION ORDER STAGED IN ACTION PLAN</strong>
+                    <small>+{activeAsset.saleValue} G proceeds committed to Turn 0</small>
+                  </div>
+                </div>
+              ) : isLocked ? (
+                <div className="r3-sale-locked-banner">
+                  <Lock />
+                  <span>Decisions Locked In (Read-Only Audit Mode)</span>
+                </div>
+              ) : soldCount >= 3 ? (
+                <button className="r3-sale-cta-btn is-disabled-quota" disabled>
+                  <Lock /> MAXIMUM 3 ASSET SALES LIMIT REACHED
+                </button>
+              ) : (
+                <button className="r3-sale-cta-btn" onClick={() => setConfirmModal(true)}>
+                  <Zap /> LIQUIDATE ASSET (+{activeAsset.saleValue} G)
+                </button>
+              )}
+              <p className="r3-sale-disclaimer">
+                Liquidating an asset permanently unloads it from Gringotts' balance sheet in exchange for immediate cash.
+              </p>
             </div>
           </div>
 
-          {/* RIGHT SECTION — THREE INVESTIGATION CLUES & FINDINGS */}
-          <div className="r3-dossier-right-col">
-            {/* Investigation Status Header */}
-            <div className="r3-dossier-intel-header">
-              <div className="r3-intel-title-group">
-                <span className="eyebrow">Department of Treasury Intelligence</span>
-                <h3>ASSET INVESTIGATION DOSSIER</h3>
+          {/* ══════════════════════════════════════════════════════════════════════
+              RIGHT SIDE — Asset Information & Investigation File
+              ══════════════════════════════════════════════════════════════════════ */}
+          <div className="r3-product-intel-col">
+            {/* Part 1: Basic Product Details (E-commerce Style) */}
+            <section className="r3-product-overview-section">
+              <div className="r3-section-title-wrap">
+                <span className="r3-section-eyebrow">OFFICIAL VAULT ARCHIVE</span>
+                <h2 className="r3-section-title">Asset Overview &amp; Specifications</h2>
               </div>
 
-              <div className="r3-intel-status-pill">
-                {isInvestigated ? (
-                  <span className="is-investigated-badge"><CheckCircle2 /> INVESTIGATED</span>
-                ) : (
-                  <span className="is-uninvestigated-badge"><Eye /> NOT INVESTIGATED</span>
-                )}
-              </div>
-            </div>
+              <p className="r3-product-lead-description">
+                {activeAsset.description}
+              </p>
 
-            {/* If not yet investigated, offer investigate action */}
-            {!isInvestigated ? (
-              <div className="r3-investigation-prompt-card">
-                <div className="r3-prompt-icon-box">
-                  <Search />
+              {/* Technical Specifications Sheet */}
+              <div className="r3-specs-sheet">
+                <h4 className="r3-specs-title">TECHNICAL ARCHIVE SPECIFICATIONS</h4>
+                <div className="r3-specs-grid">
+                  <div className="r3-spec-row">
+                    <span className="r3-spec-name">Origin &amp; Provenance</span>
+                    <span className="r3-spec-val">{activeAsset.origin}</span>
+                  </div>
+                  {activeAsset.specifications.map((spec, i) => (
+                    <div key={i} className="r3-spec-row">
+                      <span className="r3-spec-name">{spec.label}</span>
+                      <span className="r3-spec-val">{spec.value}</span>
+                    </div>
+                  ))}
                 </div>
-                <h4>Classified Intelligence Required</h4>
-                <p>
-                  Deploy an emergency investigator to examine ownership deeds, merchant demand, and hidden encumbrances before committing this asset to distressed auction.
-                </p>
-                <div className="r3-prompt-action-row">
+              </div>
+            </section>
+
+            {/* Part 2: "INVESTIGATION FILE" Section */}
+            <section className="r3-investigation-file-section">
+              <div className="r3-investigation-header-bar">
+                <div className="r3-inv-title-group">
+                  <div className="r3-inv-badge">RESTRICTED DOSSIER</div>
+                  <h3 className="r3-inv-heading">INVESTIGATION FILE</h3>
+                  <p className="r3-inv-sub">Classified Vault Intelligence &amp; Financial Forensics</p>
+                </div>
+
+                <div className="r3-inv-credits-counter">
+                  <small>AVAILABLE CREDITS</small>
+                  <strong>{credits} / 5 REMAINING</strong>
+                </div>
+              </div>
+
+              {/* Investigation Trigger / Status Prompt */}
+              {!isInvestigated ? (
+                <div className="r3-investigation-trigger-banner">
+                  <div className="r3-trigger-icon-box">
+                    <Search />
+                  </div>
+                  <div className="r3-trigger-text">
+                    <h4>Confidential Intelligence Sealed</h4>
+                    <p>
+                      Deploy a senior vault investigator to inspect secret ownership deeds, merchant demand, and hidden balance-sheet encumbrances before committing to auction.
+                    </p>
+                  </div>
                   <button
-                    className="lv-primary r3-trigger-investigation-btn"
+                    className="r3-investigate-now-btn"
                     onClick={handlePerformInvestigation}
-                    disabled={isInvestigating || investigationCredits <= 0}
+                    disabled={isInvestigating || credits <= 0}
                   >
                     {isInvestigating ? (
                       <>
-                        <Sparkles className="animate-spin" /> Unsealing Vault Archives...
+                        <Sparkles className="animate-spin" /> Unsealing Vault Docket...
                       </>
                     ) : (
                       <>
-                        <Eye /> INVESTIGATE ASSET (1 Credit)
+                        <Eye /> INVESTIGATE ASSET (-1 CREDIT)
                       </>
                     )}
                   </button>
-                  <small className="r3-credits-cost-note">
-                    {investigationCredits > 0
-                      ? `${investigationCredits} credits remaining`
-                      : "Zero credits remaining — no further investigations available"}
-                  </small>
                 </div>
-              </div>
-            ) : null}
-
-            {/* Three Distinct Clue Sections */}
-            <div className={`r3-clues-container ${!isInvestigated ? "is-blurred-preview" : "is-revealed"}`}>
-              {/* CLUE 01 */}
-              <article className="r3-clue-card">
-                <div className="r3-clue-badge">
-                  <span>CLUE 01</span>
-                </div>
-                <div className="r3-clue-content">
-                  <h5>{activeAsset.clues.ownership.title}</h5>
-                  <p>{isInvestigated ? activeAsset.clues.ownership.text : "Classified ownership deeds and security tier records locked under goblin seal."}</p>
-                </div>
-              </article>
-
-              {/* CLUE 02 */}
-              <article className="r3-clue-card">
-                <div className="r3-clue-badge">
-                  <span>CLUE 02</span>
-                </div>
-                <div className="r3-clue-content">
-                  <h5>{activeAsset.clues.market.title}</h5>
-                  <p>{isInvestigated ? activeAsset.clues.market.text : "Diagon Alley and European merchant demand metrics sealed pending investigator audit."}</p>
-                </div>
-              </article>
-
-              {/* CLUE 03 */}
-              <article className="r3-clue-card">
-                <div className="r3-clue-badge">
-                  <span>CLUE 03</span>
-                </div>
-                <div className="r3-clue-content">
-                  <h5>{activeAsset.clues.financial.title}</h5>
-                  <p>{isInvestigated ? activeAsset.clues.financial.text : "Recurring cash flow yields and maintenance overhead records restricted."}</p>
-                </div>
-              </article>
-            </div>
-
-            {/* INVESTIGATION FINDINGS (Revealed upon investigation) */}
-            {isInvestigated && (
-              <div className="r3-findings-card">
-                <div className="r3-findings-header">
-                  <span className="r3-findings-crest">G</span>
+              ) : (
+                <div className="r3-investigation-complete-banner">
+                  <CheckCircle2 />
                   <div>
-                    <h4>INVESTIGATION FINDINGS</h4>
-                    <small>Official Liquidation Assessment</small>
-                  </div>
-                  <span className={`r3-risk-pill ${activeAsset.findings.risk === "Low Risk" ? "is-low" : activeAsset.findings.risk === "Moderate Risk" ? "is-mod" : "is-high"}`}>
-                    {activeAsset.findings.risk}
-                  </span>
-                </div>
-
-                <p className="r3-findings-summary">{activeAsset.findings.summary}</p>
-
-                <div className="r3-findings-footer">
-                  <div className="r3-findings-metric">
-                    <span>Net Proceeds Yield:</span>
-                    <strong className="is-gold">+{activeAsset.findings.netCash} G</strong>
-                  </div>
-                  <div className="r3-findings-rec">
-                    <span>Guidance:</span>
-                    <em>{activeAsset.findings.recommendation}</em>
+                    <strong>INVESTIGATION DOSSIER UNSEALED</strong>
+                    <span>All three confidential intelligence dockets have been audited and verified.</span>
                   </div>
                 </div>
+              )}
+
+              {/* Three Separate Clues: CLUE 01, CLUE 02, CLUE 03 */}
+              <div className="r3-clues-dossier-stack">
+                {/* CLUE 01 — OWNERSHIP RECORD */}
+                <article className={`r3-dossier-clue-item ${isInvestigated ? "is-unfolded" : "is-sealed"}`}>
+                  <div className="r3-clue-docket-header">
+                    <div className="r3-clue-stamp-pill">CLUE 01</div>
+                    <h4 className="r3-clue-docket-title">
+                      {isInvestigated ? activeAsset.clues.ownership.title : "CLUE 01 — CONFIDENTIAL OWNERSHIP DEED"}
+                    </h4>
+                    {isInvestigated ? (
+                      <span className="r3-clue-status-tag is-revealed-tag"><CheckCircle2 /> UNSEALED</span>
+                    ) : (
+                      <span className="r3-clue-status-tag is-locked-tag"><Lock /> SEALED DOCKET</span>
+                    )}
+                  </div>
+                  <div className="r3-clue-docket-body">
+                    {isInvestigated ? (
+                      <p className="r3-clue-active-text">{activeAsset.clues.ownership.text}</p>
+                    ) : (
+                      <div className="r3-clue-redacted-box">
+                        <p className="r3-clue-placeholder-text">
+                          Classified under Gringotts Bank Security Protocol IV. Investigation required to inspect deeds and registry records.
+                        </p>
+                        <div className="r3-redacted-line-hint" />
+                      </div>
+                    )}
+                  </div>
+                </article>
+
+                {/* CLUE 02 — MARKET INTELLIGENCE */}
+                <article className={`r3-dossier-clue-item ${isInvestigated ? "is-unfolded" : "is-sealed"}`}>
+                  <div className="r3-clue-docket-header">
+                    <div className="r3-clue-stamp-pill">CLUE 02</div>
+                    <h4 className="r3-clue-docket-title">
+                      {isInvestigated ? activeAsset.clues.market.title : "CLUE 02 — MARKET INTELLIGENCE &amp; DEMAND"}
+                    </h4>
+                    {isInvestigated ? (
+                      <span className="r3-clue-status-tag is-revealed-tag"><CheckCircle2 /> UNSEALED</span>
+                    ) : (
+                      <span className="r3-clue-status-tag is-locked-tag"><Lock /> SEALED DOCKET</span>
+                    )}
+                  </div>
+                  <div className="r3-clue-docket-body">
+                    {isInvestigated ? (
+                      <p className="r3-clue-active-text">{activeAsset.clues.market.text}</p>
+                    ) : (
+                      <div className="r3-clue-redacted-box">
+                        <p className="r3-clue-placeholder-text">
+                          Diagon Alley and European merchant demand metrics sealed pending investigator audit.
+                        </p>
+                        <div className="r3-redacted-line-hint" />
+                      </div>
+                    )}
+                  </div>
+                </article>
+
+                {/* CLUE 03 — FINANCIAL HISTORY */}
+                <article className={`r3-dossier-clue-item ${isInvestigated ? "is-unfolded" : "is-sealed"}`}>
+                  <div className="r3-clue-docket-header">
+                    <div className="r3-clue-stamp-pill">CLUE 03</div>
+                    <h4 className="r3-clue-docket-title">
+                      {isInvestigated ? activeAsset.clues.financial.title : "CLUE 03 — FINANCIAL HISTORY &amp; CASH FLOW"}
+                    </h4>
+                    {isInvestigated ? (
+                      <span className="r3-clue-status-tag is-revealed-tag"><CheckCircle2 /> UNSEALED</span>
+                    ) : (
+                      <span className="r3-clue-status-tag is-locked-tag"><Lock /> SEALED DOCKET</span>
+                    )}
+                  </div>
+                  <div className="r3-clue-docket-body">
+                    {isInvestigated ? (
+                      <p className="r3-clue-active-text">{activeAsset.clues.financial.text}</p>
+                    ) : (
+                      <div className="r3-clue-redacted-box">
+                        <p className="r3-clue-placeholder-text">
+                          Recurring cash flow yields and maintenance overhead records restricted.
+                        </p>
+                        <div className="r3-redacted-line-hint" />
+                      </div>
+                    )}
+                  </div>
+                </article>
               </div>
-            )}
+
+              {/* Part 3: Compact Investigation Findings (Revealed after investigation) */}
+              {isInvestigated && (
+                <div className="r3-compact-findings-card">
+                  <div className="r3-findings-topline">
+                    <div className="r3-findings-crest-box">
+                      <Scale />
+                    </div>
+                    <div className="r3-findings-headline-group">
+                      <h4>INVESTIGATION FINDINGS</h4>
+                      <small>Official Liquidation Audit &amp; Risk Rating</small>
+                    </div>
+                    <span className={`r3-findings-risk-badge ${
+                      activeAsset.findings.risk === "Low Risk"
+                        ? "is-low"
+                        : activeAsset.findings.risk === "Moderate Risk"
+                        ? "is-mod"
+                        : "is-high"
+                    }`}>
+                      {activeAsset.findings.risk}
+                    </span>
+                  </div>
+
+                  <p className="r3-findings-summary-text">
+                    {activeAsset.findings.summary}
+                  </p>
+
+                  <div className="r3-findings-metrics-row">
+                    <div className="r3-find-item">
+                      <span className="f-lbl">Net Cash Recovery</span>
+                      <strong className="f-val is-gold">+{activeAsset.findings.netCash} G</strong>
+                    </div>
+                    <div className="r3-find-item r3-find-item-wide">
+                      <span className="f-lbl">Council Recommendation</span>
+                      <strong className="f-val">{activeAsset.findings.recommendation}</strong>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
           </div>
         </div>
 
@@ -549,15 +799,16 @@ export function AssetCatalogWorkspace({
                   You are ordering the emergency auction of <strong>{activeAsset.name}</strong> to raise immediate cash reserves.
                 </p>
                 <dl className="r3-confirm-table">
-                  <div><span>Net Cash Proceeds:</span> <strong className="is-gold">+{activeAsset.saleValue} G</strong></div>
-                  <div><span>Book Valuation Lost:</span> <span>-{activeAsset.bookValue} G</span></div>
-                  <div><span>Realized Discount:</span> <span className="is-danger">{activeAsset.discount}</span></div>
+                  <div><span>Net Cash Proceeds:</span> <strong>+{activeAsset.saleValue} G</strong></div>
+                  <div><span>Book Value Lost:</span> <span>-{activeAsset.bookValue} G</span></div>
+                  <div><span>Permanent Concession:</span> <span className="is-danger">-{activeAsset.bookValue - activeAsset.saleValue} G ({activeAsset.discount})</span></div>
+                  <div><span>Settlement:</span> <strong>Instant (Turn 0 Unrestricted Gold)</strong></div>
                 </dl>
                 <p className="is-warning-text">
-                  ⚠ This decision is irreversible. The asset will be permanently auctioned and removed from Gringotts&apos; balance sheet.
+                  ⚠ This sale cannot be rescinded. The asset will be permanently removed from Gringotts' balance sheet.
                 </p>
                 <div className="r3-dialog-btns">
-                  <button className="lv-primary" onClick={handleConfirmSale}>CONFIRM &amp; STAGE AUCTION</button>
+                  <button className="lv-primary" onClick={handleConfirmSale}>CONFIRM &amp; STAGE SALE</button>
                   <button className="lv-secondary" onClick={() => setConfirmModal(false)}>CANCEL</button>
                 </div>
               </div>
@@ -569,57 +820,55 @@ export function AssetCatalogWorkspace({
   }
 
   // ══════════════════════════════════════════════════════════════════════════════
-  // VIEW 1: ASSET CATALOGUE — PREMIUM SHOPPING WEBSITE STYLE
+  // VIEW 1: ASSET CATALOGUE (CLEAN SHOPPING WEBSITE PRODUCT LISTING)
   // ══════════════════════════════════════════════════════════════════════════════
   return (
-    <section className="r3-asset-catalogue-screen" aria-label="Gringotts Asset Catalogue">
-      {/* Catalogue Header */}
+    <section className="r3-asset-catalogue-screen" aria-label="Gringotts Bank Asset Catalogue">
+      {/* 1. Header & Live Metrics Strip */}
       <header className="r3-catalogue-header">
-        <div className="r3-catalogue-title-col">
+        <div className="r3-catalogue-header-left">
           <button className="r3-return-dash-btn" onClick={onReturnToDashboard}>
             <ArrowLeft /> RETURN TO TREASURY DASHBOARD
           </button>
-          <div className="r3-catalogue-headline-group">
-            <span className="eyebrow">Station 02 · Distressed Treasury Auctions</span>
-            <h2>CHAMBER OF LAST RESORTS — ASSET CATALOGUE</h2>
+          <div className="r3-catalogue-titles">
+            <span className="eyebrow">Track 02 · Distressed Sales</span>
+            <h2>CHAMBER OF LAST RESORTS · ASSET CATALOGUE</h2>
+            <p className="r3-catalogue-sub">
+              Bank-owned collateral, real estate deeds, and ceremonial bullion available for emergency distressed auction.
+            </p>
           </div>
         </div>
 
-        {/* Header Right: Prominent Credits & Sales Quotas */}
+        {/* Key Metrics Strip */}
         <div className="r3-catalogue-metrics-strip">
-          <div className="r3-cat-metric-box">
+          <div className="r3-cat-metric-box is-credit-metric">
             <Eye />
             <div>
               <small>INVESTIGATION CREDITS</small>
-              <strong>{investigationCredits} / 5 REMAINING</strong>
+              <strong className="r3-credit-val">{credits} / 5 REMAINING</strong>
             </div>
           </div>
-          <div className="r3-cat-metric-div" />
-          <div className="r3-cat-metric-box">
-            <Coins />
+
+          <div className="r3-cat-metric-box is-quota-metric">
+            <Boxes />
             <div>
-              <small>AUCTION SALES STAGED</small>
-              <strong>{soldCount} / 3 MAXIMUM</strong>
+              <small>LIQUIDATION QUOTA</small>
+              <strong className={`r3-quota-val ${soldCount >= 3 ? "is-limit" : ""}`}>
+                {soldCount} / 3 MAXIMUM SALES
+              </strong>
             </div>
           </div>
         </div>
       </header>
 
       {isLocked && (
-        <div className="r3-track-locked-banner" style={{ margin: "16px 0" }}>
+        <div className="r3-track-locked-banner" style={{ marginBottom: "22px" }}>
           <CheckCircle2 />
-          <span>Asset Liquidation decisions are locked in. Viewing canonical auction catalogue in read-only audit mode.</span>
+          <span>Asset Liquidation decisions are locked in. Viewing catalogue in read-only audit mode.</span>
         </div>
       )}
 
-      {/* Catalogue Sub-Banner / Guidance */}
-      <div className="r3-catalogue-guidance-bar">
-        <p>
-          Select an asset to examine its confidential dossier. Use your <strong>{investigationCredits} investigation credits</strong> to uncover ownership records, market intelligence, and valuation risks before committing to irreversible distressed auctions.
-        </p>
-      </div>
-
-      {/* Product Listing Grid (Ecommerce Catalogue Style) */}
+      {/* 2. Multi-Column E-Commerce Product Listing Grid */}
       <div className="r3-catalogue-products-grid">
         {ASSET_CATALOGUE.map((asset) => {
           const isInvestigated = investigatedIds.includes(asset.id);
@@ -634,7 +883,7 @@ export function AssetCatalogWorkspace({
               tabIndex={0}
               onKeyDown={(e) => e.key === "Enter" && setSelectedAssetId(asset.id)}
             >
-              {/* 1. Large Asset Image (Primary visual element) */}
+              {/* Large Asset Image (Primary visual element) */}
               <div className="r3-card-media-wrapper">
                 <Image
                   src={asset.image}
@@ -664,7 +913,7 @@ export function AssetCatalogWorkspace({
                 </div>
               </div>
 
-              {/* 2. Product Details (Clean & Minimalist: Name, Category, Book Value, Action) */}
+              {/* Product Details (Clean & Minimalist: Name, Category, Book Value, Action) */}
               <div className="r3-card-product-info">
                 <span className="r3-product-category">{asset.category}</span>
                 <h3 className="r3-product-name">{asset.name}</h3>
@@ -680,7 +929,7 @@ export function AssetCatalogWorkspace({
                   </div>
                 </div>
 
-                {/* 3. Investigate Action Button */}
+                {/* Investigate Action Button */}
                 <button
                   className="r3-card-investigate-btn"
                   onClick={(e) => {
@@ -700,4 +949,3 @@ export function AssetCatalogWorkspace({
     </section>
   );
 }
-
