@@ -1,0 +1,7 @@
+Borrower_ID,Borrower_Name,Category,Request_G,Monthly_Income_G,Monthly_Expenses_G,Existing_Debt_G,Credit_Score,Collateral_G,Narrative_Context
+B-01,Weasleys' Wizard Wheezes,Normal (Retail),150,120,50,15,720,200,"Expanding Diagon Alley joke shop. Stable foot traffic, moderate credit score."
+B-02,Hagrid's Creature Sanctuary,Normal (Non-Profit),100,100,55,15,780,250,"Repairing magical beast enclosures. High collateral, low default risk."
+B-03,Hogwarts Defense Fund,Normal (Institutional),200,250,100,30,810,500,Upgrading school security wards. Premium institutional credit quality.
+B-04,St. Mungo's Ward Expansion,Normal (Healthcare),120,180,90,20,750,300,New potion-brewing isolation wing. Steady cash flow and high civic priority.
+B-05,Borgin & Burkes Antiquities,Suspicious-Looking But Normal,180,220,90,40,640,450,"Knockturn Alley artifact dealer. Creepy owner, dark artifacts in stock, but balance sheet is fully solvent with triple-backed collateral. Completely clean in Round 1."
+B-06,Aethelgard Arcane Research,Real Corrupt Borrower (Voldemort Front),200,90,55,15,620,180,Mysterious research facility. Traced in Round 1 Q7 to Morsmordre Holdings. Funding them causes a 100% hostile default in Round 3.

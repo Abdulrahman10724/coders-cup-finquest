@@ -11,19 +11,58 @@ export class ApiError extends Error {
 const inFlightReads = new Map<string, Promise<unknown>>();
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const isAdminPath = path.startsWith("/admin");
+  let token: string | null = null;
+  let cacheKeyUser = "session";
+
+  if (typeof window !== "undefined") {
+    token = isAdminPath
+      ? localStorage.getItem("finquest_admin_token")
+      : localStorage.getItem("finquest_participant_token");
+  }
+
   const { data: { session } } = await createClient().auth.getSession();
-  if (!session?.access_token) throw new ApiError("Your session has expired. Sign in again.", 401, "session_expired");
+  if (!token) {
+    token = session?.access_token ?? null;
+  }
+  if (session?.user?.id) {
+    cacheKeyUser = session.user.id;
+  } else if (token) {
+    cacheKeyUser = token.slice(-10);
+  }
+
+  if (!token) throw new ApiError("Your session has expired. Sign in again.", 401, "session_expired");
   const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${session.access_token}`);
+  headers.set("Authorization", `Bearer ${token}`);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const method = (init.method ?? "GET").toUpperCase();
-  const key = method === "GET" && !init.signal ? `${session.user.id}:${path}` : "";
+  const key = method === "GET" && !init.signal ? `${cacheKeyUser}:${path}` : "";
   const execute = async () => {
     const response = await fetch(`${getPublicConfig().apiBaseUrl}${path}`, { ...init, headers, cache: "no-store" });
     if (!response.ok) {
-      let payload: ApiErrorResponse | undefined;
-      try { payload = await response.json() as ApiErrorResponse; } catch { /* non-JSON upstream */ }
-      throw new ApiError(payload?.error.message ?? "The request could not be completed.", response.status, payload?.error.code);
+      let message = "The request could not be completed.";
+      let code = "request_failed";
+      try {
+        const payload = (await response.json()) as Record<string, unknown>;
+        if (typeof payload?.detail === "string") {
+          message = payload.detail;
+        } else if (
+          typeof payload?.error === "object" &&
+          payload.error !== null &&
+          "message" in payload.error &&
+          typeof (payload.error as { message: unknown }).message === "string"
+        ) {
+          message = (payload.error as { message: string }).message;
+          if ("code" in payload.error && typeof (payload.error as { code: unknown }).code === "string") {
+            code = (payload.error as { code: string }).code;
+          }
+        } else if (typeof payload?.message === "string") {
+          message = payload.message;
+        }
+      } catch {
+        /* non-JSON upstream */
+      }
+      throw new ApiError(message, response.status, code);
     }
     return response.json() as Promise<T>;
   };

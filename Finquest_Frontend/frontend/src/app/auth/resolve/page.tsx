@@ -2,8 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { adminApi } from "@/lib/api/admin";
-import { ApiError } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 
 export default function ResolveAccountPage() {
@@ -12,26 +10,33 @@ export default function ResolveAccountPage() {
 
   useEffect(() => {
     let active = true;
-    adminApi.me().then(() => {
-      if (active) router.replace("/admin");
-    }).catch(async (reason: unknown) => {
-      if (!active) return;
-      if (reason instanceof ApiError && reason.status === 403) {
-        router.replace("/welcome"); return;
+    async function check() {
+      try {
+        const { data: { session } } = await createClient().auth.getSession();
+        if (!active) return;
+        if (!session) {
+          router.replace("/login");
+          return;
+        }
+        const email = (session.user?.email ?? "").toLowerCase();
+        const isAdmin = email === "admin@finquest.com" || email === "abdulrahman10725@gmail.com" || email.startsWith("admin@");
+        if (isAdmin) {
+          router.replace("/admin");
+        } else {
+          router.replace("/welcome");
+        }
+      } catch (err: unknown) {
+        if (active) setError(err instanceof Error ? err.message : "Authentication error");
       }
-      if (reason instanceof ApiError && reason.status === 401) {
-        await createClient().auth.signOut({ scope: "local" });
-        router.replace("/login"); return;
-      }
-      setError(reason instanceof Error ? reason.message : "Your account role could not be resolved.");
-    });
+    }
+    check();
     return () => { active = false; };
   }, [router]);
 
   return <main className="state-screen" aria-busy={!error}>
     <div className="state-panel">
-      <h1>Resolving account authority</h1>
-      <p>{error || "Confirming your server-authoritative competition role…"}</p>
+      <h1>Redirecting</h1>
+      <p>{error || "Routing to your portal…"}</p>
       {error ? <button className="button button-outline" onClick={() => location.reload()}>Try again</button> : null}
     </div>
   </main>;

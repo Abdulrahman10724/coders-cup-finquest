@@ -16,6 +16,10 @@ export async function updateSession(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getClaims();
+  try {
+    await supabase.auth.getClaims();
+  } catch {
+    // Non-fatal if offline or remote auth API is unreachable during proxy execution
+  }
   return response;
 }

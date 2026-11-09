@@ -56,6 +56,7 @@ class TeamAdminSummary(BaseModel):
     round_1_status: str
     round_2_status: str
     round_3_status: str
+    round_1_score: float | None = None
     last_activity_at: datetime | None = None
 
 

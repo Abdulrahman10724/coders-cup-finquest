@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useEffect, useRef, useState } from "react";
 import type { BeforeMount, OnMount } from "@monaco-editor/react";
 
 const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
@@ -32,36 +33,113 @@ const configure: BeforeMount = (monaco) => {
   });
 };
 
-export function PythonCodeEditor({ value, onChange, onMount }: {
+export function PythonCodeEditor({
+  value,
+  onChange,
+  onMount,
+}: {
   value: string;
   onChange: (value: string) => void;
   onMount?: OnMount;
 }) {
-  return <MonacoEditor
-    height="100%"
-    language="python"
-    theme="finquest-vault"
-    value={value}
-    beforeMount={configure}
-    onMount={onMount}
-    onChange={(next) => onChange(next ?? "")}
-    options={{
-      automaticLayout: true,
-      bracketPairColorization: { enabled: true },
-      cursorBlinking: "smooth",
-      fontFamily: '"JetBrains Mono", Menlo, Monaco, Consolas, monospace',
-      fontLigatures: true,
-      fontSize: 16,
-      lineHeight: 25,
-      minimap: { enabled: false },
-      padding: { top: 16, bottom: 16 },
-      quickSuggestions: true,
-      scrollBeyondLastLine: false,
-      smoothScrolling: true,
-      tabSize: 4,
-      insertSpaces: true,
-      wordWrap: "off",
-      ariaLabel: "Python analysis draft",
-    }}
-  />;
+  const [monacoLoaded, setMonacoLoaded] = useState(false);
+  const [fallbackMode, setFallbackMode] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // If Monaco CDN does not respond within 4.5 seconds, smoothly activate resilient fallback editor
+  useEffect(() => {
+    if (monacoLoaded) return;
+    const timer = setTimeout(() => {
+      if (!monacoLoaded) {
+        setFallbackMode(true);
+      }
+    }, 4500);
+    return () => clearTimeout(timer);
+  }, [monacoLoaded]);
+
+  const handleEditorMount: OnMount = (editor, monaco) => {
+    setMonacoLoaded(true);
+    setFallbackMode(false);
+    if (onMount) onMount(editor, monaco);
+  };
+
+  // Keyboard tab indentation handling for fallback editor
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const target = e.currentTarget;
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      const nextValue = value.substring(0, start) + "    " + value.substring(end);
+      onChange(nextValue);
+      setTimeout(() => {
+        target.selectionStart = target.selectionEnd = start + 4;
+      }, 0);
+    }
+  };
+
+  if (fallbackMode) {
+    return (
+      <div style={{ position: "relative", width: "100%", height: "100%" }}>
+        <div
+          style={{
+            position: "absolute",
+            top: "6px",
+            right: "12px",
+            fontSize: "0.68rem",
+            color: "#b49857",
+            fontFamily: "var(--r1-font-mono)",
+            zIndex: 10,
+            background: "rgba(10,14,20,0.85)",
+            padding: "2px 8px",
+            borderRadius: "4px",
+            border: "1px solid #333",
+          }}
+        >
+          High-Performance Resilient Editor Active
+        </div>
+        <textarea
+          ref={textareaRef}
+          className="r1-wb-code-textarea"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <MonacoEditor
+      height="100%"
+      language="python"
+      theme="finquest-vault"
+      value={value}
+      beforeMount={configure}
+      onMount={handleEditorMount}
+      onChange={(next) => onChange(next ?? "")}
+      options={{
+        automaticLayout: true,
+        bracketPairColorization: { enabled: true },
+        cursorBlinking: "smooth",
+        fontFamily: '"JetBrains Mono", Menlo, Monaco, Consolas, monospace',
+        fontLigatures: true,
+        fontSize: 15,
+        lineHeight: 24,
+        minimap: { enabled: false },
+        padding: { top: 14, bottom: 14 },
+        quickSuggestions: true,
+        scrollBeyondLastLine: false,
+        smoothScrolling: true,
+        tabSize: 4,
+        insertSpaces: true,
+        wordWrap: "off",
+        ariaLabel: "Python analysis draft",
+      }}
+    />
+  );
 }

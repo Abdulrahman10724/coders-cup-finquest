@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -106,7 +106,7 @@ class DraftUpdate(BaseModel):
 
 
 class FinalizeRequest(BaseModel):
-    idempotency_key: UUID
+    idempotency_key: UUID = Field(default_factory=uuid4)
 
 
 class SubmissionFile(BaseModel):

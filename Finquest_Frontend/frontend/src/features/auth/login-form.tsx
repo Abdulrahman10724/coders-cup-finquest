@@ -18,22 +18,46 @@ export function LoginForm() {
     const data = new FormData(event.currentTarget);
     const identifier = String(data.get("identifier") ?? "").trim().toLowerCase();
     const email = identifier.includes("@") ? identifier : `${identifier}@teams.finquest.invalid`;
-    const { error: authError } = await createClient().auth.signInWithPassword({
+    const { data: authData, error: authError } = await createClient().auth.signInWithPassword({
       email, password: String(data.get("password") ?? ""),
     });
     if (authError) { setError("The email or password was not accepted."); setPending(false); return; }
     sessionStorage.removeItem("finquest-welcome-deadline");
+    const isTeam = !identifier.includes("@") || email.endsWith("@teams.finquest.invalid");
+    if (isTeam) {
+      if (typeof window !== "undefined" && authData?.session?.access_token) {
+        localStorage.setItem("finquest_participant_token", authData.session.access_token);
+        localStorage.setItem("finquest_participant_email", email);
+      }
+      router.replace("/welcome");
+      router.refresh();
+      return;
+    }
+
     try {
+      if (typeof window !== "undefined" && authData?.session?.access_token) {
+        localStorage.setItem("finquest_admin_token", authData.session.access_token);
+        localStorage.setItem("finquest_admin_email", email);
+      }
       await adminApi.me();
       router.replace("/admin");
+      router.refresh();
+      return;
     } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 403) router.replace("/welcome");
-      else {
+      if (reason instanceof ApiError && reason.status === 403) {
+        if (typeof window !== "undefined" && authData?.session?.access_token) {
+          localStorage.setItem("finquest_participant_token", authData.session.access_token);
+          localStorage.setItem("finquest_participant_email", email);
+        }
+        router.replace("/welcome");
+        router.refresh();
+        return;
+      } else {
         setError(reason instanceof Error ? reason.message : "Your account role could not be resolved.");
-        setPending(false); return;
+        setPending(false);
+        return;
       }
     }
-    router.refresh();
   }
 
   return <form className="login-form" onSubmit={submit} aria-describedby={error ? "login-error" : undefined}>

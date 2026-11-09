@@ -1,0 +1,1735 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, memo } from "react";
+import {
+  ArrowLeft,
+  Check,
+  Code2,
+  Copy,
+  Download,
+  FileCode2,
+  FileSpreadsheet,
+  Lightbulb,
+  LoaderCircle,
+  Play,
+  RotateCcw,
+  Upload,
+  X,
+} from "lucide-react";
+import { PythonCodeEditor } from "@/features/execution/python-code-editor";
+import { executePythonScript, type ExecutionOutput } from "@/features/execution/python-runner";
+import { apiRequest } from "@/lib/api/client";
+import type { Challenge, RoundSummary } from "@/types/api";
+
+export interface QuestionItem {
+  number: number;
+  shortTitle: string;
+  fullTitle: string;
+  prompt: string;
+  placeholder: string;
+  userAnswer: string;
+  status: "resolved" | "current" | "locked";
+  thinkingHint: string;
+}
+
+const DEFAULT_CHALLENGE_ID = "40000000-0000-0000-0000-000000000001";
+
+const INITIAL_QUESTIONS: QuestionItem[] = [
+  {
+    number: 1,
+    shortTitle: "Question 1",
+    fullTitle: "QUESTION 1 OF 7: DUPLICATE LEDGER AUDIT",
+    prompt:
+      "Inspect the raw ledger (gringotts_ledger_r1.csv). How many duplicate rows share an identical tx_code with an earlier row (i.e., extra copies that must be removed)?",
+    placeholder: "Enter finding for Question 1...",
+    userAnswer: "",
+    status: "current",
+    thinkingHint: "",
+  },
+  {
+    number: 2,
+    shortTitle: "Question 2",
+    fullTitle: "QUESTION 2 OF 7: CORRUPTED AMOUNT SANITIZATION",
+    prompt:
+      "After removing the duplicate tx_code rows, some rows have missing (NULL/NaN) values in amount_galleons, while others have ' G' text attached (e.g., '145 G'). Strip the ' G' text and drop rows where amount_galleons is missing. How many rows are dropped due to missing (NULL) amounts?",
+    placeholder: "Enter finding for Question 2...",
+    userAnswer: "",
+    status: "locked",
+    thinkingHint: "",
+  },
+  {
+    number: 3,
+    shortTitle: "Question 3",
+    fullTitle: "QUESTION 3 OF 7: ZERO & NEGATIVE AMOUNTS",
+    prompt:
+      "Gringotts banking rules strictly forbid transaction amounts of 0 or less (amount_galleons <= 0). In your remaining dataset, how many corrupted rows have amount_galleons <= 0? (Remove these rows before proceeding to Q4).",
+    placeholder: "Enter finding for Question 3...",
+    userAnswer: "",
+    status: "locked",
+    thinkingHint:
+      "Cast amount_galleons to numeric, then filter rows where amount <= 0.",
+  },
+  {
+    number: 4,
+    shortTitle: "Question 4",
+    fullTitle: "QUESTION 4 OF 7: RECONCILIATION MATH DISCREPANCY",
+    prompt:
+      "In a valid row, balance_after must equal balance_before + amount_galleons (for 'DEPOSIT') or balance_before - amount_galleons (for 'WITHDRAWAL' and 'TRANSFER'). Across your cleaned rows, what is the total missing gold (in Galleons) across all rows where the recorded balance_after does not match the expected math? (Remove these broken rows after calculating).",
+    placeholder: "Enter finding for Question 4...",
+    userAnswer: "",
+    status: "locked",
+    thinkingHint:
+      "Reconcile expected vs recorded balance_after by tx_type (Deposit: +amt, Withdrawal/Transfer: -amt) and sum variances.",
+  },
+  {
+    number: 5,
+    shortTitle: "Question 5",
+    fullTitle: "QUESTION 5 OF 7: THE ROGUE SHELL ENTITY",
+    prompt:
+      "Standardize counterparty_entity and account_holder (convert to uppercase, replace '_' and '-' with spaces, collapse multiple spaces, and strip leading/trailing whitespace). Which shell company (counterparty_entity) is secretly receiving 'TRANSFER' transactions from multiple dark vaults, and what is the total Galleons transferred into it?",
+    placeholder: "Enter finding for Question 5...",
+    userAnswer: "",
+    status: "locked",
+    thinkingHint:
+      "Standardize counterparty names (strip, uppercase, replace '-' and '_'), then sum incoming TRANSFER amounts.",
+  },
+  {
+    number: 6,
+    shortTitle: "Question 6",
+    fullTitle: "QUESTION 6 OF 7: COMPROMISED VAULT FEEDERS",
+    prompt:
+      "Look at all valid transfers sent into MORSMORDRE HOLDINGS. How many distinct customer vaults (vault_id) funded it, and which single vault_id sent the highest total Galleons?",
+    placeholder: "Enter finding for Question 6...",
+    userAnswer: "",
+    status: "locked",
+    thinkingHint:
+      "Filter transfers into MORSMORDRE HOLDINGS, count unique vaults, and identify the top contributor.",
+  },
+  {
+    number: 7,
+    shortTitle: "Question 7",
+    fullTitle: "QUESTION 7 OF 7: THE ROUND 2 TROJAN BORROWER",
+    prompt:
+      "Now trace where MORSMORDRE HOLDINGS sends its gold (account_holder == 'MORSMORDRE HOLDINGS'). Which Round 2 loan applicant (counterparty_entity) is secretly receiving transfers from MORSMORDRE HOLDINGS, and what is the tx_code of the single largest transfer between them?",
+    placeholder: "Enter finding for Question 7...",
+    userAnswer: "",
+    status: "locked",
+    thinkingHint:
+      "Trace outbound transfers from MORSMORDRE HOLDINGS and match counterparty to Round 2 loan applicants.",
+  },
+  {
+    number: 8,
+    shortTitle: "Stage 8: Seal",
+    fullTitle: "STAGE 8: FINAL CERTIFICATION & SEAL",
+    prompt:
+      "Review your recorded forensic findings, verify your continuous Python pipeline script, and attach your cleaned dataset (cleaned_ledger.csv) to permanently certify and seal Round 1.",
+    placeholder: "SEAL-GRINGOTTS-R1",
+    userAnswer: "SEAL-GRINGOTTS-R1",
+    status: "locked",
+    thinkingHint: "",
+  },
+];
+
+const MINIMAL_STARTER_CODE = `# Gringotts Forensic Python Workbench
+# Master dataset is mounted as: gringotts_ledger_r1.csv
+import csv
+
+with open('gringotts_ledger_r1.csv', 'r') as f:
+    reader = list(csv.DictReader(f))
+
+print(f"Loaded {len(reader)} rows from gringotts_ledger_r1.csv")
+
+# Build your continuous forensic audit pipeline below:
+# All operations (Q1 to Q7 cleaning and exports) can be scripted here.
+`;
+
+// Isolated timer component so 1-second countdown ticks do NOT re-render the main audit interface
+const HeaderTimer = memo(function HeaderTimer() {
+  const [seconds, setSeconds] = useState(24 * 60 + 15);
+  useEffect(() => {
+    const t = setInterval(() => setSeconds((s) => (s > 0 ? s - 1 : 0)), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const mins = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const secs = String(seconds % 60).padStart(2, "0");
+  return (
+    <div className="r1-timer-text-block">
+      <span className="r1-timer-label">TIME REMAINING:</span>
+      <span className="r1-timer-digits" id="countdownDisplay">
+        {mins}:{secs}
+      </span>
+    </div>
+  );
+});
+
+export function RoundOneAuditInterface({
+  round,
+  challenge,
+  teamName = "TEAM 14",
+}: {
+  round?: RoundSummary;
+  challenge?: Challenge;
+  teamName?: string;
+}) {
+  const challengeId = challenge?.id || DEFAULT_CHALLENGE_ID;
+
+  // Questions State: Always merge with INITIAL_QUESTIONS so static fields (fullTitle, prompt, etc.) are never undefined
+  const [questions, setQuestions] = useState<QuestionItem[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = localStorage.getItem("finquest_r1_answers_v5");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && typeof parsed === "object") {
+            return INITIAL_QUESTIONS.map((base) => ({
+              ...base,
+              userAnswer: typeof parsed[base.number]?.userAnswer === "string" ? parsed[base.number].userAnswer : base.userAnswer,
+              status: parsed[base.number]?.status ?? base.status,
+            }));
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return INITIAL_QUESTIONS;
+  });
+
+  const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
+  const [currentAnswer, setCurrentAnswer] = useState<string>("");
+  const [saveStatus, setSaveStatus] = useState<string>("");
+  const [showHint, setShowHint] = useState<boolean>(false);
+
+  // Submission Lockout State (Once submitted, permanently locked)
+  const [isSubmitted, setIsSubmitted] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return (
+        localStorage.getItem(`finquest_r1_submitted_${challengeId}`) === "true" ||
+        localStorage.getItem("finquest_r1_submitted_v5") === "true"
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [submittedAtTime, setSubmittedAtTime] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      return (
+        localStorage.getItem(`finquest_r1_submitted_at_${challengeId}`) ||
+        localStorage.getItem("finquest_r1_submitted_at_v5") ||
+        ""
+      );
+    } catch {
+      return "";
+    }
+  });
+
+  // Python Workbench State (One Single Continuous Pipeline Script for Round 1)
+  const [showWorkbench, setShowWorkbench] = useState(false);
+  const [workbenchCode, setWorkbenchCode] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("finquest_r1_pipeline_code_v5") || MINIMAL_STARTER_CODE;
+    }
+    return MINIMAL_STARTER_CODE;
+  });
+  const [workbenchOutput, setWorkbenchOutput] = useState<ExecutionOutput | null>({
+    stdout: ">>> Gringotts Python Forensic Workbench Ready\n>>> Click 'Run Code' or press Ctrl+Enter to execute script.",
+    stderr: "",
+    exitCode: 0,
+    durationMs: 0,
+    linesPrinted: 2,
+  });
+  const [workbenchIsRunning, setWorkbenchIsRunning] = useState(false);
+  const [workbenchNotice, setWorkbenchNotice] = useState("");
+  const [workbenchTab, setWorkbenchTab] = useState<"console" | "dataset">("console");
+  const [generatedEvidenceCsv, setGeneratedEvidenceCsv] = useState<{
+    filename: string;
+    rowCount: number;
+    content: string;
+  } | null>(null);
+
+  // Modals & Upload State
+  const [isInspectorOpen, setIsInspectorOpen] = useState(false);
+  const [isCompletionOpen, setIsCompletionOpen] = useState(false);
+  const [isSubmittingFinal, setIsSubmittingFinal] = useState(false);
+  const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<string>("");
+  const [dragOver, setDragOver] = useState(false);
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const stage8FileInputRef = useRef<HTMLInputElement>(null);
+  const answerInputId = useId();
+
+  // Safely clamped activeStepIndex and activeQuestion — GUARANTEED never undefined
+  const safeStepIndex = Math.max(0, Math.min(activeStepIndex, questions.length - 1));
+  const activeQuestion: QuestionItem = questions[safeStepIndex] ?? INITIAL_QUESTIONS[safeStepIndex] ?? INITIAL_QUESTIONS[0];
+
+  // Check if team already finalized submission on server & register round start
+  useEffect(() => {
+    let cancelled = false;
+    async function checkServerSubmission() {
+      try {
+        const data = await apiRequest<{
+          submissions: Array<{
+            id: string;
+            status: string;
+            submitted_at?: string;
+            finalized_at?: string;
+            challenge_id: string;
+          }>;
+          drafts?: Array<{
+            id: string;
+            challenge_id: string;
+            code?: string;
+            structured_answer?: Record<string, string>;
+          }>;
+        }>("/submissions");
+        if (cancelled) return;
+        const normalizedTarget = challengeId.toLowerCase().trim();
+        const existing = data.submissions?.find((s) => {
+          const sChallenge = String(s.challenge_id || "").toLowerCase().trim();
+          return (
+            (sChallenge === normalizedTarget || sChallenge.startsWith("40000000")) &&
+            (s.status === "submitted" || !s.status || Boolean(s.submitted_at) || Boolean(s.finalized_at))
+          );
+        });
+        if (existing) {
+          setIsSubmitted(true);
+          const rawTime = existing.finalized_at || existing.submitted_at || new Date().toISOString();
+          const formatted = new Date(rawTime).toLocaleString();
+          setSubmittedAtTime(formatted);
+          try {
+            localStorage.setItem(`finquest_r1_submitted_${challengeId}`, "true");
+            localStorage.setItem("finquest_r1_submitted_v5", "true");
+            localStorage.setItem(`finquest_r1_submitted_at_${challengeId}`, formatted);
+          } catch {
+            // ignore
+          }
+          setQuestions((prev) => prev.map((q) => ({ ...q, status: "resolved" })));
+        } else {
+          // Team entered Round 1: ensure active draft in backend so /admin immediately shows Round 1 as in_progress (started)
+          void saveDraftAsync(questions);
+        }
+      } catch {
+        // offline or unauthenticated fallback
+      }
+    }
+    void checkServerSubmission();
+    return () => {
+      cancelled = true;
+    };
+  }, [challengeId]);
+
+  // Persist answers state to local storage
+  useEffect(() => {
+    try {
+      const answersMap: Record<number, { userAnswer: string; status: string }> = {};
+      questions.forEach((q) => {
+        answersMap[q.number] = { userAnswer: q.userAnswer, status: q.status };
+      });
+      localStorage.setItem("finquest_r1_answers_v5", JSON.stringify(answersMap));
+    } catch {
+      // ignore
+    }
+  }, [questions]);
+
+  // Persist workbench code
+  useEffect(() => {
+    try {
+      localStorage.setItem("finquest_r1_pipeline_code_v5", workbenchCode);
+    } catch {
+      // ignore
+    }
+  }, [workbenchCode]);
+
+  // Sync active question input value when switching steps
+  useEffect(() => {
+    setCurrentAnswer(activeQuestion?.userAnswer || "");
+    setSaveStatus("");
+    setShowHint(false);
+  }, [safeStepIndex, activeQuestion]);
+
+  // Audio feedback
+  const playSound = useCallback((type: "validate" | "seal") => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) audioCtxRef.current = new AudioCtx();
+      if (audioCtxRef.current.state === "suspended") void audioCtxRef.current.resume();
+      const ctx = audioCtxRef.current;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      if (type === "validate") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(330, now + 0.14);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      } else {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(135, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.22);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      }
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Lightweight, throttled dust particles (capped at 30fps with only 12 motes to eliminate CPU/GPU lag)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let animId: number;
+    let lastTick = 0;
+    const motes = Array.from({ length: 12 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: Math.random() * 1.2 + 0.5,
+      vx: (Math.random() - 0.5) * 0.00015,
+      vy: -Math.random() * 0.00025 - 0.00008,
+      alpha: Math.random() * 0.4 + 0.15,
+    }));
+
+    function resize() {
+      if (!canvas) return;
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    function loop(now: number) {
+      if (document.hidden) {
+        animId = requestAnimationFrame(loop);
+        return;
+      }
+      if (now - lastTick < 33) {
+        animId = requestAnimationFrame(loop);
+        return;
+      }
+      lastTick = now;
+
+      if (!canvas || !ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const w = canvas.width;
+      const h = canvas.height;
+
+      motes.forEach((m) => {
+        m.x += m.vx;
+        m.y += m.vy;
+        if (m.y < 0) m.y = 1;
+        if (m.x < 0) m.x = 1;
+        if (m.x > 1) m.x = 0;
+
+        ctx.fillStyle = `rgba(248, 207, 106, ${m.alpha})`;
+        ctx.beginPath();
+        ctx.arc(m.x * w, m.y * h, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      animId = requestAnimationFrame(loop);
+    }
+    animId = requestAnimationFrame(loop);
+
+    return () => {
+      window.removeEventListener("resize", resize);
+      cancelAnimationFrame(animId);
+    };
+  }, []);
+
+  // Download raw dataset
+  function handleDownloadCSV() {
+    playSound("validate");
+    const a = document.createElement("a");
+    a.href = "/assets/round-1/gringotts_ledger_r1.csv";
+    a.download = "gringotts_ledger_r1.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  // Handle Evidence file upload
+  async function handleFileUpload(files: FileList | null) {
+    if (isSubmitted) return;
+    if (!files || !files[0]) return;
+    const file = files[0];
+    setUploadedFile(file);
+    playSound("seal");
+    setUploadStatus("Attaching evidence to team docket...");
+
+    try {
+      const formData = new FormData();
+      formData.set("file", file);
+      await apiRequest(`/submissions/${challengeId}/files`, { method: "POST", body: formData });
+      setUploadStatus(`✓ ${file.name} attached to vault.`);
+    } catch {
+      setUploadStatus(`Locally attached: ${file.name}`);
+    }
+  }
+
+  // Attach CSV generated in Workbench to Stage 8
+  async function handleAttachGeneratedCsv() {
+    if (!generatedEvidenceCsv || isSubmitted) return;
+    const blob = new Blob([generatedEvidenceCsv.content], { type: "text/csv;charset=utf-8;" });
+    const file = new File([blob], "cleaned_ledger.csv", { type: "text/csv" });
+    setUploadedFile(file);
+    playSound("seal");
+    setWorkbenchNotice(`✓ Generated cleaned_ledger.csv (${generatedEvidenceCsv.rowCount} rows) attached as Stage 8 Evidence!`);
+
+    try {
+      const formData = new FormData();
+      formData.set("file", file);
+      await apiRequest(`/submissions/${challengeId}/files`, { method: "POST", body: formData });
+      setUploadStatus(`✓ cleaned_ledger.csv (${generatedEvidenceCsv.rowCount} rows) attached to vault.`);
+    } catch {
+      setUploadStatus(`Locally attached: cleaned_ledger.csv (${generatedEvidenceCsv.rowCount} rows)`);
+    }
+  }
+
+  // Save draft to backend (AWAITED to avoid race conditions)
+  async function saveDraftAsync(updatedQuestions: QuestionItem[]): Promise<boolean> {
+    const structured: Record<string, unknown> = {};
+    updatedQuestions.forEach((q) => {
+      structured[`q${q.number}_answer`] = q.userAnswer;
+    });
+
+    try {
+      await apiRequest(`/submissions/${challengeId}/draft`, {
+        method: "PUT",
+        body: JSON.stringify({
+          code: workbenchCode || undefined,
+          structured_answer: structured,
+        }),
+      });
+      return true;
+    } catch {
+      // offline / mock fallback
+      return false;
+    }
+  }
+
+  // SUBMIT FINDING & ADVANCE (Instant zero-lag transition, non-blocking async persist)
+  async function handleRecordFinding() {
+    if (isSubmitted) return;
+    const val = currentAnswer.trim();
+    if (!val) {
+      setSaveStatus("⚠ Please enter your finding before submitting.");
+      return;
+    }
+
+    playSound("validate");
+
+    const updated = [...questions];
+    updated[safeStepIndex] = {
+      ...updated[safeStepIndex],
+      userAnswer: val,
+      status: "resolved",
+    };
+
+    const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
+    if (updated[nextIdx].status === "locked") {
+      updated[nextIdx] = {
+        ...updated[nextIdx],
+        status: "current",
+      };
+    }
+
+    // Instant local state update: switch question immediately without waiting on network!
+    setQuestions(updated);
+    setSaveStatus("✓ Finding submitted.");
+    setActiveStepIndex(nextIdx);
+
+    // Background sync without blocking the participant UI
+    void saveDraftAsync(updated);
+  }
+
+  // Move to next question instantly
+  async function handleRecordAndAdvance() {
+    if (isSubmitted) {
+      setActiveStepIndex((prev) => Math.min(questions.length - 1, prev + 1));
+      return;
+    }
+
+    const val = currentAnswer.trim();
+    playSound("seal");
+
+    const updated = [...questions];
+    if (val) {
+      updated[safeStepIndex] = {
+        ...updated[safeStepIndex],
+        userAnswer: val,
+        status: "resolved",
+      };
+    }
+
+    const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
+    if (updated[nextIdx].status === "locked") {
+      updated[nextIdx] = {
+        ...updated[nextIdx],
+        status: "current",
+      };
+    }
+
+    // Instant transition
+    setQuestions(updated);
+    setActiveStepIndex(nextIdx);
+    void saveDraftAsync(updated);
+  }
+
+  function handleSelectStep(idx: number) {
+    const targetIdx = Math.max(0, Math.min(idx, questions.length - 1));
+    if (questions[targetIdx].status === "locked" && !isSubmitted) {
+      setSaveStatus(`Question ${targetIdx + 1} is locked. Complete previous stages to unlock.`);
+      return;
+    }
+
+    const updated = [...questions];
+    if (currentAnswer.trim() && !isSubmitted) {
+      updated[safeStepIndex] = {
+        ...updated[safeStepIndex],
+        userAnswer: currentAnswer.trim(),
+        status: "resolved",
+      };
+      setQuestions(updated);
+      void saveDraftAsync(updated);
+    }
+
+    setActiveStepIndex(targetIdx);
+  }
+
+  // FINAL SEAL & SUBMIT (Once only, no duplicates)
+  async function handleFinalSealAndSubmit() {
+    if (isSubmitted) return;
+
+    setIsSubmittingFinal(true);
+    setSaveStatus("Saving final audit and certifying ledger...");
+    playSound("seal");
+
+    try {
+      // 1. Await draft save first (with single official workbenchCode)
+      await saveDraftAsync(questions);
+
+      // 2. Finalize submission with valid UUID idempotency key
+      const idempotencyKey =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : "40000000-0000-0000-0000-" + Math.random().toString(16).substring(2, 14).padEnd(12, "0");
+
+      await apiRequest(`/submissions/${challengeId}/finalize`, {
+        method: "POST",
+        body: JSON.stringify({ idempotency_key: idempotencyKey }),
+      });
+
+      // 3. Mark submitted and permanently lock
+      setIsSubmitted(true);
+      const timeStr = new Date().toLocaleString();
+      setSubmittedAtTime(timeStr);
+      try {
+        localStorage.setItem(`finquest_r1_submitted_${challengeId}`, "true");
+        localStorage.setItem("finquest_r1_submitted_v5", "true");
+        localStorage.setItem(`finquest_r1_submitted_at_${challengeId}`, timeStr);
+      } catch {
+        // ignore
+      }
+      setQuestions((prev) => prev.map((q) => ({ ...q, status: "resolved" })));
+      setSaveStatus("✓ Official audit sealed and certified in Gringotts vaults.");
+      setIsCompletionOpen(true);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        msg.includes("already been sealed") ||
+        msg.includes("already submitted") ||
+        msg.includes("Multiple submissions") ||
+        msg.includes("forbidden") ||
+        msg.includes("duplicate") ||
+        msg.includes("Finalized")
+      ) {
+        setIsSubmitted(true);
+        const timeStr = new Date().toLocaleString();
+        setSubmittedAtTime(timeStr);
+        try {
+          localStorage.setItem(`finquest_r1_submitted_${challengeId}`, "true");
+          localStorage.setItem("finquest_r1_submitted_v5", "true");
+          localStorage.setItem(`finquest_r1_submitted_at_${challengeId}`, timeStr);
+        } catch {
+          // ignore
+        }
+        setQuestions((prev) => prev.map((q) => ({ ...q, status: "resolved" })));
+        setSaveStatus("Notice: Audit has already been officially submitted and sealed.");
+        setIsCompletionOpen(true);
+      } else {
+        setSaveStatus(`Submission error: ${msg}`);
+      }
+    } finally {
+      setIsSubmittingFinal(false);
+    }
+  }
+
+  // =========================================================================
+  // PYTHON WORKBENCH
+  // =========================================================================
+
+  function openWorkbench() {
+    setWorkbenchNotice("");
+    setShowWorkbench(true);
+  }
+
+  async function handleRunCode() {
+    setWorkbenchIsRunning(true);
+    playSound("validate");
+    try {
+      const result = await executePythonScript(workbenchCode);
+      setWorkbenchOutput(result);
+
+      if (result.generatedCleanedCsv) {
+        setGeneratedEvidenceCsv(result.generatedCleanedCsv);
+        setWorkbenchNotice(
+          `🎉 Export detected: cleaned_ledger.csv (${result.generatedCleanedCsv.rowCount} rows)!`
+        );
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setWorkbenchOutput({
+        stdout: "",
+        stderr: `Execution error: ${msg}`,
+        exitCode: 1,
+        durationMs: 0,
+        linesPrinted: 0,
+      });
+    } finally {
+      setWorkbenchIsRunning(false);
+      setWorkbenchTab("console");
+    }
+  }
+
+  function handleResetStarter() {
+    setWorkbenchCode(MINIMAL_STARTER_CODE);
+    setWorkbenchNotice("Clean workbench template restored.");
+  }
+
+  async function handleSaveWorkbenchCode() {
+    playSound("validate");
+    setWorkbenchNotice("Saving pipeline script to team audit docket...");
+    const ok = await saveDraftAsync(questions);
+    if (ok) {
+      setWorkbenchNotice("✓ Python pipeline script saved to team draft!");
+    } else {
+      setWorkbenchNotice("✓ Saved locally in browser.");
+    }
+  }
+
+  const pipelineLinesCount = useMemo(() => {
+    return workbenchCode.trim() ? workbenchCode.split("\n").length : 0;
+  }, [workbenchCode]);
+
+  return (
+    <div className="round-one-audit-root">
+      {/* 1. Subterranean Magical Library Background (Clean 2560x1440 HD, zero UI text) */}
+      <div className="r1-archive-environment" aria-hidden="true" />
+
+      {/* Floating Golden Dust Particles Canvas (Lightweight & Throttled) */}
+      <canvas ref={canvasRef} className="r1-dust-canvas" aria-hidden="true" />
+
+      {/* 2. Top Header Bar: Clean "FINQUEST ROUND 1: THE CURSED LEDGER AUDIT" */}
+      <header className="r1-top-header">
+        <div className="r1-header-left">
+          <Link href="/dashboard" className="r1-crest-link" title="Return to Vault Dashboard">
+            <div className="r1-crest-container">
+              <svg viewBox="0 0 64 68" width="100%" height="100%" aria-hidden="true">
+                <defs>
+                  <linearGradient id="crestGoldR1" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#fbe094" />
+                    <stop offset="50%" stopColor="#d49b38" />
+                    <stop offset="100%" stopColor="#6e4c16" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M32 4 C14 4 6 15 6 32 C6 50 18 62 32 66 C46 62 58 50 58 32 C58 15 50 4 32 4 Z"
+                  fill="#151b24"
+                  stroke="url(#crestGoldR1)"
+                  strokeWidth="2.5"
+                />
+                <circle cx="32" cy="34" r="21" fill="none" stroke="url(#crestGoldR1)" strokeWidth="1.2" />
+                <text
+                  x="32"
+                  y="40"
+                  textAnchor="middle"
+                  fill="#fbe094"
+                  fontFamily="Cinzel, serif"
+                  fontWeight="800"
+                  fontSize="11"
+                >
+                  G
+                </text>
+                <path d="M12 58 Q32 65 52 58 L49 63 Q32 68 15 63 Z" fill="url(#crestGoldR1)" />
+              </svg>
+            </div>
+          </Link>
+
+          <div>
+            <h1 className="r1-brand-main-title">
+              <span className="r1-large-brand">FINQUEST</span> ROUND 1: THE CURSED LEDGER AUDIT
+            </h1>
+          </div>
+        </div>
+
+        <div className="r1-header-right-cluster">
+          {/* Live Countdown Timer (Isolated to avoid re-rendering entire page) */}
+          <div className="r1-timer-cluster">
+            <HeaderTimer />
+
+            <div className="r1-hourglass-badge" title="Gringotts Audit Sandglass">
+              <svg viewBox="0 0 64 68" width="100%" height="100%" style={{ transform: "rotate(14deg)" }} aria-hidden="true">
+                <defs>
+                  <radialGradient id="tealSandGlowR1" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#8ff7e8" />
+                    <stop offset="55%" stopColor="#38b2a3" />
+                    <stop offset="100%" stopColor="#144944" stopOpacity="0" />
+                  </radialGradient>
+                  <linearGradient id="brassFrameR1" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#fce29c" />
+                    <stop offset="50%" stopColor="#c99135" />
+                    <stop offset="100%" stopColor="#6e4810" />
+                  </linearGradient>
+                </defs>
+                <circle cx="32" cy="34" r="28" fill="rgba(16, 42, 40, 0.55)" stroke="url(#brassFrameR1)" strokeWidth="2.5" />
+                <circle cx="32" cy="34" r="24" fill="url(#tealSandGlowR1)" opacity="0.45" />
+                <rect x="17" y="10" width="30" height="4.5" rx="2" fill="url(#brassFrameR1)" stroke="#1a1208" strokeWidth="1" />
+                <rect x="17" y="53.5" width="30" height="4.5" rx="2" fill="url(#brassFrameR1)" stroke="#1a1208" strokeWidth="1" />
+                <line x1="20" y1="14" x2="20" y2="54" stroke="url(#brassFrameR1)" strokeWidth="2.5" />
+                <line x1="44" y1="14" x2="44" y2="54" stroke="url(#brassFrameR1)" strokeWidth="2.5" />
+                <path d="M22 15 C22 26 30 31 32 34 C34 31 42 26 42 15 Z" fill="rgba(143, 247, 232, 0.18)" stroke="#9be7dc" strokeWidth="1.3" />
+                <path d="M22 53 C22 42 30 37 32 34 C34 37 42 42 42 53 Z" fill="rgba(143, 247, 232, 0.18)" stroke="#9be7dc" strokeWidth="1.3" />
+                <path d="M25 22 C26 27 30 31 32 33 C34 31 38 27 39 22 Z" fill="#7ce8d8" />
+                <line x1="32" y1="33" x2="32" y2="51" stroke="#9ffcf0" strokeWidth="1.8" strokeDasharray="2 2" />
+                <path d="M24 52 C26 46 29 44 32 44 C35 44 38 46 40 52 Z" fill="#6ad9c8" />
+              </svg>
+            </div>
+          </div>
+
+          {/* Team Tag, Ledger Schema, Download CSV, and Python Workbench Toggle */}
+          <div className="r1-team-download-block">
+            <div className="r1-team-label-row">
+              <button
+                type="button"
+                className="r1-inspect-btn"
+                onClick={() => setIsInspectorOpen(true)}
+                title="Inspect Cursed Ledger Schema"
+              >
+                🔍 Ledger Schema
+              </button>
+              <span className="r1-team-name-tag">{teamName}</span>
+            </div>
+
+            <div className="r1-header-btn-group">
+              <button
+                type="button"
+                className="r1-header-download-btn"
+                onClick={handleDownloadCSV}
+                title="Download gringotts_ledger_r1.csv"
+              >
+                <Download size={13} strokeWidth={2.5} />
+                <span>DOWNLOAD CSV</span>
+              </button>
+
+              <button
+                type="button"
+                className="r1-workbench-toggle-btn"
+                onClick={openWorkbench}
+                title="Open Python Forensic Workbench"
+              >
+                <Code2 size={13} strokeWidth={2.2} />
+                <span>Python Workbench</span>
+              </button>
+
+              <Link href="/dashboard" className="r1-back-dashboard-link" title="Return to Dashboard">
+                <ArrowLeft size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
+                Vault
+              </Link>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* 3. Short, Crisp 8-Stage Stepper Bar: "Question 1", "Question 2", ..., "Stage 8: Seal" */}
+      <nav className="r1-stepper-section" aria-label="Audit Stage Progress">
+        <div className="r1-stepper-row">
+          {questions.map((q, idx) => {
+            const isCurrentView = idx === safeStepIndex;
+            let stateClass = isSubmitted ? "resolved" : q.status;
+            if (isCurrentView && !isSubmitted && q.status !== "locked") {
+              stateClass = "current";
+            }
+
+            return (
+              <div key={q.number} style={{ display: "contents" }}>
+                <div
+                  className={`r1-step-card ${stateClass}`}
+                  onClick={() => handleSelectStep(idx)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") handleSelectStep(idx);
+                  }}
+                  title={q.fullTitle || q.shortTitle}
+                >
+                  {/* Step Number in Gilded Circle */}
+                  <div className="r1-step-circle-badge">{q.number === 8 ? "★" : q.number}</div>
+
+                  {/* Clean Short Title */}
+                  <div className="r1-step-title">{q.shortTitle}</div>
+
+                  {q.status === "resolved" || isSubmitted ? (
+                    <div className="r1-step-status-tag resolved">{q.number === 8 ? "SEALED ✓" : "RECORDED ✓"}</div>
+                  ) : q.status === "current" ? (
+                    <div className="r1-step-status-tag current">CURRENT</div>
+                  ) : (
+                    <div className="r1-step-status-tag locked">🔒 LOCKED</div>
+                  )}
+                </div>
+
+                {/* Chevron Connector */}
+                {idx < questions.length - 1 ? (
+                  <div className="r1-stepper-chevron" aria-hidden="true">
+                    ›
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* 4. Main Two-Column Interactive Workspace */}
+      <main className="r1-main-workspace">
+        {/* Left Column: Pure High-Definition Parchment Desk */}
+        <section
+          className="r1-parchment-desk-frame"
+          aria-label="Cursed Ledger Question Docket"
+        >
+          {/* Question Title Bar with Ornate Calligraphic Flourish Divider */}
+          <div className="r1-parchment-question-header">
+            <h2 className="r1-parchment-q-title">{activeQuestion.fullTitle || "QUESTION"}</h2>
+            <svg className="r1-calligraphic-divider" viewBox="0 0 460 20" aria-hidden="true">
+              <path d="M10,10 L205,10" stroke="#7a5828" strokeWidth="1.2" strokeLinecap="round" />
+              <circle cx="215" cy="10" r="2.5" fill="#7a5828" />
+              <path d="M230,4 L236,10 L230,16 L224,10 Z" fill="#916a30" />
+              <circle cx="245" cy="10" r="2.5" fill="#7a5828" />
+              <path d="M255,10 L450,10" stroke="#7a5828" strokeWidth="1.2" strokeLinecap="round" />
+            </svg>
+          </div>
+
+          {/* Question Prompt + Input Box OR Stage 8 Dossier */}
+          <div className="r1-parchment-body-center">
+            <p className="r1-parchment-prompt-text">{activeQuestion.prompt || ""}</p>
+
+            {/* SLEEK, DISCREET METHODOLOGY HINT TOGGLE (Short & Precise, Q3–Q7 only) */}
+            {activeQuestion.thinkingHint ? (
+              <div className="r1-hint-container">
+                <button
+                  type="button"
+                  className="r1-hint-pill-toggle"
+                  onClick={() => setShowHint(!showHint)}
+                >
+                  <Lightbulb size={12} color="#b5832c" />
+                  <span>{showHint ? "Hide Methodology Hint ▲" : "💡 Need a hint?"}</span>
+                </button>
+                {showHint ? (
+                  <div className="r1-hint-pill-content">
+                    <strong>Hint:</strong> {activeQuestion.thinkingHint}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* STAGE 1 TO 7: Input row + Record Finding */}
+            {safeStepIndex < 7 ? (
+              <>
+                <div className="r1-filigree-input-row">
+                  <div className="r1-ornate-input-wrapper">
+                    {/* Left Filigree Cap */}
+                    <svg className="r1-filigree-cap-left" viewBox="0 0 36 54" aria-hidden="true">
+                      <path d="M36,4 L18,4 L4,27 L18,50 L36,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
+                      <path d="M36,8 L21,8 L10,27 L21,46 L36,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
+                      <circle cx="19" cy="27" r="3" fill="#4d3a22" />
+                    </svg>
+
+                    <input
+                      id={answerInputId}
+                      type="text"
+                      className="r1-ornate-input-box"
+                      value={currentAnswer}
+                      onChange={(e) => setCurrentAnswer(e.target.value)}
+                      placeholder={activeQuestion.placeholder || "Enter your answer"}
+                      autoComplete="off"
+                      readOnly={isSubmitted}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleRecordFinding();
+                      }}
+                    />
+
+                    {/* Right Filigree Cap */}
+                    <svg className="r1-filigree-cap-right" viewBox="0 0 36 54" aria-hidden="true">
+                      <path d="M0,4 L18,4 L32,27 L18,50 L0,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
+                      <path d="M0,8 L15,8 L26,27 L15,46 L0,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
+                      <circle cx="17" cy="27" r="3" fill="#4d3a22" />
+                    </svg>
+                  </div>
+
+                  {!isSubmitted ? (
+                    <button
+                      type="button"
+                      className="r1-validate-finding-btn"
+                      onClick={() => void handleRecordFinding()}
+                      title="Submit finding for this question"
+                    >
+                      SUBMIT
+                    </button>
+                  ) : null}
+                </div>
+
+                {/* Save status notification (NO correctness validation leaked) */}
+                <div className="r1-forensic-feedback-box">
+                  {saveStatus ? (
+                    <div className="r1-forensic-badge recorded">
+                      <span>{saveStatus}</span>
+                    </div>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+
+            {/* STAGE 8: FINAL CERTIFICATION & SEAL SCREEN (One code submission + Cleaned CSV) */}
+            {safeStepIndex === 7 ? (
+              <div className="r1-final-dossier-checklist">
+                {isSubmitted ? (
+                  <div
+                    style={{
+                      background: "rgba(18, 52, 44, 0.94)",
+                      border: "2px solid #4a9e88",
+                      borderRadius: "10px",
+                      padding: "1.1rem 1.35rem",
+                      marginBottom: "1.25rem",
+                      color: "#e2f8f3",
+                      textAlign: "center",
+                      boxShadow: "0 6px 24px rgba(0,0,0,0.35)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: "1.05rem",
+                        fontWeight: 800,
+                        letterSpacing: "0.08em",
+                        color: "#85f0d6",
+                        fontFamily: "var(--r1-font-cinzel)",
+                      }}
+                    >
+                      ✓ OFFICIAL AUDIT SEALED &amp; IMMUTABLY COMMITTED
+                    </div>
+                    <div
+                      style={{
+                        fontSize: "0.8rem",
+                        marginTop: "0.4rem",
+                        color: "#c1ede4",
+                        fontFamily: "var(--r1-font-mono)",
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      {submittedAtTime ? <span>Lodged: <strong>{submittedAtTime}</strong> · </span> : null}
+                      Your team&apos;s forensic findings, official Python pipeline code, and cleaned CSV dataset have been permanently registered in the Gringotts Archives. Multiple submissions are strictly blocked.
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="r1-dossier-heading">
+                  <span>ROUND 1 FORENSIC AUDIT DOSSIER SUMMARY</span>
+                  <span style={{ fontSize: "0.72rem", color: "#6e4e19" }}>
+                    {isSubmitted ? "SEALED SUBMISSION" : "CERTIFICATION REPORT"}
+                  </span>
+                </div>
+
+                {/* 1. Review of Findings (Q1–Q7) */}
+                <div className="r1-dossier-grid">
+                  {questions.slice(0, 7).map((q, qIdx) => (
+                    <div
+                      key={q.number}
+                      className="r1-dossier-item"
+                      style={{ cursor: isSubmitted ? "default" : "pointer" }}
+                      onClick={() => !isSubmitted && handleSelectStep(qIdx)}
+                      title={!isSubmitted ? `Click to inspect or edit ${q.shortTitle}` : ""}
+                    >
+                      <div className="r1-dossier-item-left">
+                        <span className="r1-dossier-item-title">{q.shortTitle}</span>
+                        <span className="r1-dossier-item-ans">
+                          Finding: <strong>{q.userAnswer || "Not answered"}</strong>
+                        </span>
+                      </div>
+                      <span
+                        className={`r1-dossier-status-pill ${q.userAnswer ? "attached" : "missing"}`}
+                      >
+                        {q.userAnswer ? "✓ Recorded" : "⚠ Empty"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* 2. Official Single Python Pipeline Script Card */}
+                <div className="r1-stage8-file-box" style={{ marginTop: "1rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
+                    <div style={{ textAlign: "left", display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                      <FileCode2 size={28} color="#b5832c" />
+                      <div>
+                        <strong style={{ fontFamily: "var(--r1-font-sans)", color: "#1c1510", fontSize: "0.88rem" }}>
+                          Official Python Pipeline Script (audit_pipeline.py):
+                        </strong>
+                        <div style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#3a2714", marginTop: "2px" }}>
+                          {pipelineLinesCount > 10
+                            ? `✓ Audit Pipeline Ready (${pipelineLinesCount} lines · Continuous script)`
+                            : "⚠ Starter template only. Complete your script in the Python Workbench."}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="r1-validate-finding-btn"
+                      onClick={openWorkbench}
+                      title="Open Python Forensic Workbench to edit script"
+                    >
+                      <Code2 size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} />
+                      {pipelineLinesCount > 10 ? "Inspect / Edit Code" : "Open Workbench"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Cleaned CSV Evidence Attachment Card */}
+                <div className="r1-stage8-file-box" style={{ marginTop: "0.75rem" }}>
+                  <input
+                    ref={stage8FileInputRef}
+                    type="file"
+                    accept=".csv"
+                    style={{ display: "none" }}
+                    disabled={isSubmitted}
+                    onChange={(e) => void handleFileUpload(e.target.files)}
+                  />
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
+                    <div style={{ textAlign: "left", display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                      <FileSpreadsheet size={28} color="#275852" />
+                      <div>
+                        <strong style={{ fontFamily: "var(--r1-font-sans)", color: "#1c1510", fontSize: "0.88rem" }}>
+                          Cleaned Ledger Evidence (cleaned_ledger.csv):
+                        </strong>
+                        <div style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#3a2714", marginTop: "2px" }}>
+                          {uploadedFile ? `✓ Attached: ${uploadedFile.name} (${Math.round(uploadedFile.size / 1024)} KB)` : "⚠ cleaned_ledger.csv not yet attached"}
+                        </div>
+                      </div>
+                    </div>
+
+                    {!isSubmitted ? (
+                      <button
+                        type="button"
+                        className="r1-validate-finding-btn"
+                        onClick={() => stage8FileInputRef.current?.click()}
+                      >
+                        <Upload size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} />
+                        {uploadedFile ? "Replace File" : "Upload cleaned_ledger.csv"}
+                      </button>
+                    ) : (
+                      <span style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#1d4d45", fontWeight: 700 }}>
+                        LOCKED WITH SEALED AUDIT
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {saveStatus ? (
+                  <div style={{ marginTop: "0.75rem", fontFamily: "var(--r1-font-mono)", fontSize: "0.76rem", color: isSubmitted ? "#1d4d45" : "#6e4e19" }}>
+                    {saveStatus}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* PYTHON WORKBENCH CTA */}
+            <div className="r1-open-workbench-prompt">
+              <button
+                type="button"
+                className="r1-open-workbench-cta"
+                onClick={openWorkbench}
+              >
+                <div className="r1-cta-inner">
+                  <span className="r1-cta-icon">🐍</span>
+                  <span className="r1-cta-text">
+                    Open Python Workbench (Pipeline Script · gringotts_ledger_r1.csv)
+                  </span>
+                </div>
+                <span className="r1-cta-arrow">→</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Bottom Navigation Buttons */}
+          <div className="r1-parchment-footer-nav">
+            <button
+              type="button"
+              className="r1-prev-question-btn"
+              disabled={safeStepIndex === 0}
+              onClick={() => handleSelectStep(Math.max(0, safeStepIndex - 1))}
+            >
+              ← PREVIOUS
+            </button>
+
+            {safeStepIndex < 7 ? (
+              <button type="button" className="r1-submit-next-btn" onClick={() => void handleRecordAndAdvance()}>
+                <span>
+                  {safeStepIndex === 6 ? "PROCEED TO SEAL" : "NEXT"}
+                </span>
+                <span style={{ fontSize: "1.15rem" }}>→</span>
+              </button>
+            ) : isSubmitted ? (
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                  background: "rgba(16, 185, 129, 0.15)",
+                  border: "1px solid #10b981",
+                  color: "#34d399",
+                  padding: "0.6rem 1.25rem",
+                  borderRadius: "6px",
+                  fontFamily: "var(--r1-font-mono)",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  letterSpacing: "0.06em",
+                }}
+              >
+                <span>AUDIT SEALED &amp; SUBMITTED</span>
+                <span style={{ fontSize: "1.15rem" }}>✓</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="r1-submit-next-btn"
+                onClick={() => void handleFinalSealAndSubmit()}
+                disabled={isSubmittingFinal}
+              >
+                {isSubmittingFinal ? (
+                  <>
+                    <LoaderCircle size={15} className="spin" />
+                    <span>SEALING OFFICIAL AUDIT DOSSIER...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>SEAL &amp; SUBMIT FINAL AUDIT</span>
+                    <span style={{ fontSize: "1.15rem" }}>🔒</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* 5. Right Sidebar: Audit Docket & Resources */}
+        <aside className="r1-docket-sidebar">
+          <div className="r1-docket-heading">AUDIT DOCKET &amp; RESOURCES</div>
+
+          {/* RAZOR-SHARP ENVELOPE CARD */}
+          <button
+            type="button"
+            className="r1-envelope-card-btn"
+            onClick={handleDownloadCSV}
+            title="Download gringotts_ledger_r1.csv"
+          >
+            <div className="r1-envelope-wrapper">
+              <img
+                src="/assets/round-1/docket-envelope-crisp.png"
+                alt="Gringotts Cursed Ledger Envelope"
+                className="r1-envelope-hd-img"
+              />
+              <div className="r1-envelope-overlay-text">
+                <span className="r1-envelope-hd-title">CSV DATASET</span>
+                <span className="r1-envelope-hd-filename">GRINGOTTS_LEDGER_R1.CSV</span>
+              </div>
+            </div>
+          </button>
+
+          {/* Drag & Drop Cleaned Evidence Upload Zone */}
+          <div
+            className={`r1-upload-dropzone ${dragOver ? "dragover" : ""} ${uploadedFile ? "has-file" : ""}`}
+            onDragOver={(e) => {
+              if (isSubmitted) return;
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              if (isSubmitted) return;
+              e.preventDefault();
+              setDragOver(false);
+              if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                void handleFileUpload(e.dataTransfer.files);
+              }
+            }}
+            onClick={() => !isSubmitted && fileInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") !isSubmitted && fileInputRef.current?.click();
+            }}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv"
+              style={{ display: "none" }}
+              disabled={isSubmitted}
+              onChange={(e) => void handleFileUpload(e.target.files)}
+            />
+
+            {uploadedFile ? (
+              <div>
+                <div
+                  style={{
+                    width: "42px",
+                    height: "42px",
+                    borderRadius: "50%",
+                    background: "rgba(71, 138, 128, 0.25)",
+                    border: "1.5px solid #63a19a",
+                    display: "grid",
+                    placeItems: "center",
+                    margin: "0 auto 0.7rem",
+                    color: "#9be2d8",
+                    fontWeight: 700,
+                  }}
+                >
+                  ✓
+                </div>
+                <div
+                  style={{
+                    fontFamily: "var(--r1-font-sans)",
+                    fontSize: "0.82rem",
+                    fontWeight: 700,
+                    color: "#d9ece9",
+                  }}
+                >
+                  EVIDENCE ATTACHED
+                </div>
+                <div
+                  style={{
+                    fontFamily: "var(--r1-font-mono)",
+                    fontSize: "0.68rem",
+                    color: "#8fd9ce",
+                    marginTop: "0.3rem",
+                    wordBreak: "break-all",
+                  }}
+                >
+                  {uploadedFile.name}
+                </div>
+                <div
+                  style={{
+                    fontFamily: "var(--r1-font-mono)",
+                    fontSize: "0.62rem",
+                    color: "#92a0b3",
+                    marginTop: "0.45rem",
+                  }}
+                >
+                  {isSubmitted ? "Sealed with submission" : (uploadStatus || "Click to replace file")}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <Upload
+                  size={36}
+                  strokeWidth={1.8}
+                  color="#8c96a6"
+                  style={{ margin: "0 auto 0.85rem", display: "block" }}
+                />
+                <div
+                  style={{
+                    fontFamily: "var(--r1-font-sans)",
+                    fontSize: "0.84rem",
+                    fontWeight: 700,
+                    color: "#cfd6e2",
+                    letterSpacing: "0.04em",
+                    lineHeight: 1.35,
+                  }}
+                >
+                  DRAG &amp; DROP
+                  <br />
+                  CLEANED EVIDENCE
+                </div>
+                <div
+                  style={{
+                    fontFamily: "var(--r1-font-mono)",
+                    fontSize: "0.66rem",
+                    color: "#7b8494",
+                    marginTop: "0.45rem",
+                    letterSpacing: "0.08em",
+                  }}
+                >
+                  UPLOAD ZONE (.CSV)
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      </main>
+
+      {/* CONTINUOUS PIPELINE PYTHON WORKBENCH MODAL (ONE OFFICIAL SCRIPT) */}
+      {showWorkbench ? (
+        <div className="r1-workbench-modal-backdrop">
+          <div className="r1-workbench-container">
+            {/* Top Bar */}
+            <div className="r1-wb-top-bar">
+              <div className="r1-wb-title-cluster">
+                <span className="r1-wb-title">
+                  <Code2 size={18} color="#f8cf6a" />
+                  <span>PYTHON FORENSIC WORKBENCH</span>
+                </span>
+                <span style={{ fontSize: "0.72rem", color: "#94a3b8", fontFamily: "var(--r1-font-mono)" }}>
+                  (audit_pipeline.py · Official Code Submission)
+                </span>
+              </div>
+
+              {/* Action Controls */}
+              <div className="r1-wb-actions">
+                <button
+                  type="button"
+                  className="r1-wb-btn-run"
+                  onClick={handleRunCode}
+                  disabled={workbenchIsRunning}
+                  title="Run Python script against gringotts_ledger_r1.csv"
+                >
+                  {workbenchIsRunning ? (
+                    <>
+                      <LoaderCircle size={14} className="spin" />
+                      <span>Executing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play size={14} fill="#e6fffa" />
+                      <span>Run Code</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="r1-wb-btn-reset"
+                  onClick={handleResetStarter}
+                  title="Reset to clean template"
+                >
+                  <RotateCcw size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
+                  Reset
+                </button>
+
+                {/* Save Pipeline Script to Draft */}
+                <button
+                  type="button"
+                  className="r1-wb-btn-attach"
+                  onClick={() => void handleSaveWorkbenchCode()}
+                  disabled={isSubmitted}
+                  title="Save pipeline code to team audit draft"
+                >
+                  <FileCode2 size={14} />
+                  <span>Save Code Draft</span>
+                </button>
+
+                {/* One-Click Attach Generated cleaned_ledger.csv */}
+                {generatedEvidenceCsv && !isSubmitted ? (
+                  <button
+                    type="button"
+                    className="r1-wb-btn-attach"
+                    style={{ background: "#1a4640", borderColor: "#38b2a3" }}
+                    onClick={() => void handleAttachGeneratedCsv()}
+                    title="Attach generated cleaned_ledger.csv to Stage 8 Evidence"
+                  >
+                    <span>Attach cleaned_ledger.csv ({generatedEvidenceCsv.rowCount} rows)</span>
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  className="r1-wb-btn-close"
+                  onClick={() => setShowWorkbench(false)}
+                >
+                  <X size={14} />
+                  <span>Close</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Workbench Notice Banner */}
+            {workbenchNotice ? (
+              <div className="r1-wb-notice-banner">
+                <span>{workbenchNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setWorkbenchNotice("")}
+                  style={{ background: "transparent", border: "none", color: "#81e6d9", cursor: "pointer" }}
+                >
+                  ✕
+                </button>
+              </div>
+            ) : null}
+
+            {/* Split Workspace Body */}
+            <div className="r1-wb-body-grid">
+              {/* Left Column: Monaco Python Editor */}
+              <div className="r1-wb-editor-pane">
+                <div className="r1-wb-editor-header">
+                  <span>audit_pipeline.py</span>
+                  <span>{pipelineLinesCount} lines · {workbenchCode.length} bytes</span>
+                </div>
+                <div className="r1-wb-editor-content">
+                  <PythonCodeEditor
+                    value={workbenchCode}
+                    onChange={(val) => {
+                      setWorkbenchCode(val);
+                      setWorkbenchNotice("");
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Right Column: Terminal Console */}
+              <div className="r1-wb-inspector-pane">
+                <div className="r1-wb-tabs-bar">
+                  <button
+                    type="button"
+                    className={`r1-wb-tab-btn ${workbenchTab === "console" ? "active" : ""}`}
+                    onClick={() => setWorkbenchTab("console")}
+                  >
+                    Terminal Output {workbenchOutput?.exitCode === 0 ? "✓" : ""}
+                  </button>
+                  <button
+                    type="button"
+                    className={`r1-wb-tab-btn ${workbenchTab === "dataset" ? "active" : ""}`}
+                    onClick={() => setWorkbenchTab("dataset")}
+                  >
+                    Dataset (1,067 rows mounted)
+                  </button>
+                </div>
+
+                <div className="r1-wb-tab-content">
+                  {workbenchTab === "console" ? (
+                    <div className="r1-wb-terminal">
+                      <div className="r1-terminal-meta">
+                        <span>
+                          <strong>Runtime:</strong> CPython 3.14 (Gringotts Engine)
+                        </span>
+                        {workbenchOutput ? (
+                          <span
+                            className={`r1-terminal-status ${
+                              workbenchOutput.exitCode === 0 ? "success" : "error"
+                            }`}
+                          >
+                            Exit Code: {workbenchOutput.exitCode} · {workbenchOutput.durationMs}ms
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {workbenchOutput?.stdout ? (
+                        <div className="r1-terminal-stdout">{workbenchOutput.stdout}</div>
+                      ) : null}
+
+                      {workbenchOutput?.stderr ? (
+                        <div className="r1-terminal-stderr">{workbenchOutput.stderr}</div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="r1-wb-dataset-inspector">
+                      <div className="r1-wb-dataset-info">
+                        <span>
+                          <strong>gringotts_ledger_r1.csv</strong> · 1,067 records
+                        </span>
+                        <button
+                          type="button"
+                          className="r1-btn-view-code"
+                          onClick={handleDownloadCSV}
+                        >
+                          <Download size={11} style={{ display: "inline", marginRight: "3px" }} />
+                          Download CSV
+                        </button>
+                      </div>
+                      <div style={{ padding: "1rem", fontFamily: "var(--r1-font-mono)", fontSize: "0.78rem", color: "#cbd5e1", lineHeight: 1.6 }}>
+                        The master dataset is accessible directly by opening <code>gringotts_ledger_r1.csv</code> in your Python script.
+                        <br /><br />
+                        Columns: <code>tx_code, tx_date, vault_id, account_holder, counterparty_entity, tx_type, amount_galleons, balance_before, balance_after</code>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* MODAL 1: CURSED LEDGER SCHEMA */}
+      <div className={`r1-modal-backdrop ${isInspectorOpen ? "open" : ""}`}>
+        <div className="r1-modal-parchment">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              borderBottom: "2px solid #3a2714",
+              paddingBottom: "0.75rem",
+              marginBottom: "1rem",
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  fontFamily: "var(--r1-font-mono)",
+                  fontSize: "0.7rem",
+                  color: "#275852",
+                  fontWeight: 700,
+                  letterSpacing: "0.12em",
+                }}
+              >
+                OFFICIAL DOSSIER SCHEMA // GRINGOTTS_LEDGER_R1.CSV
+              </div>
+              <h3 style={{ fontFamily: "var(--r1-font-display)", fontSize: "1.5rem", fontWeight: 700 }}>
+                The Cursed Gringotts Ledger — Technical Specification
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsInspectorOpen(false)}
+              style={{
+                background: "#3a2714",
+                color: "#f4e8ce",
+                border: "none",
+                padding: "0.35rem 0.75rem",
+                borderRadius: "4px",
+                fontFamily: "var(--r1-font-mono)",
+                fontSize: "0.75rem",
+                cursor: "pointer",
+              }}
+            >
+              ✕ Close
+            </button>
+          </div>
+
+          <p style={{ fontFamily: "var(--r1-font-serif)", fontSize: "1.08rem", marginBottom: "0.85rem" }}>
+            The raw archive ledger contains 1,067 transactions spanning Diagon Alley, Knockturn Alley, and subterranean wizarding vaults. Columns included in <code>gringotts_ledger_r1.csv</code>:
+          </p>
+
+          <div
+            style={{
+              background: "rgba(255,255,255,0.48)",
+              border: "1px solid #785c37",
+              borderRadius: "6px",
+              padding: "0.85rem",
+              fontFamily: "var(--r1-font-mono)",
+              fontSize: "0.82rem",
+              color: "#21160a",
+              lineHeight: 1.6,
+              marginBottom: "1rem",
+            }}
+          >
+            <div><strong>tx_code:</strong> Unique alphanumeric transaction code (e.g., TX-1001)</div>
+            <div><strong>tx_date:</strong> Timestamp of transaction recording</div>
+            <div><strong>vault_id:</strong> Originating Gringotts vault identifier (e.g., VLT-711)</div>
+            <div><strong>account_holder:</strong> Named primary account holder</div>
+            <div><strong>counterparty_entity:</strong> External trading or transferring party</div>
+            <div><strong>tx_type:</strong> Transaction classification (DEPOSIT, WITHDRAWAL, TRANSFER)</div>
+            <div><strong>amount_galleons:</strong> Numeric gold volume in Galleons</div>
+            <div><strong>balance_before:</strong> Vault balance immediately prior to transaction</div>
+            <div><strong>balance_after:</strong> Vault balance recorded immediately subsequent</div>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", flexWrap: "wrap" }}>
+            <button type="button" className="r1-validate-finding-btn" onClick={handleDownloadCSV}>
+              <Download size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} />
+              Download gringotts_ledger_r1.csv
+            </button>
+            <button type="button" className="r1-prev-question-btn" onClick={() => setIsInspectorOpen(false)}>
+              Return to Audit Scroll
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* MODAL 2: ROUND 1 COMPLETION — DUMBLEDORE'S SEALED DISPATCH */}
+      <div className={`r1-modal-backdrop ${isCompletionOpen ? "open" : ""}`}>
+        <div className="r1-modal-parchment" style={{ textAlign: "center" }}>
+          <div
+            style={{
+              fontFamily: "var(--r1-font-mono)",
+              fontSize: "0.72rem",
+              color: "#275852",
+              fontWeight: 700,
+              letterSpacing: "0.16em",
+            }}
+          >
+            ROUND 1 COMPLETE // OFFICIAL AUDIT DOSSIER SEALED
+          </div>
+          <h3
+            style={{
+              fontFamily: "var(--r1-font-display)",
+              fontSize: "1.85rem",
+              fontWeight: 700,
+              margin: "0.4rem 0 0.9rem",
+            }}
+          >
+            Sealed Dispatch from Albus Dumbledore
+          </h3>
+          <blockquote
+            style={{
+              fontFamily: "var(--r1-font-serif)",
+              fontStyle: "italic",
+              fontSize: "1.35rem",
+              lineHeight: 1.45,
+              color: "#2b1d10",
+              background: "rgba(255,255,255,0.42)",
+              borderLeft: "4px solid #275852",
+              padding: "1rem 1.35rem",
+              marginBottom: "1.25rem",
+              textAlign: "left",
+            }}
+          >
+            “You have discovered something far more perilous than corrupted ledgers. Through your audit,
+            the rogue flows into <strong>MORSMORDRE HOLDINGS</strong> and its secret bridge to{" "}
+            <strong>Aethelgard Arcane Research</strong> have been laid bare. Proceed with caution to Round 2: The
+            Goblin’s Gambit.”
+          </blockquote>
+          {submittedAtTime ? (
+            <p style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#6e4e19", marginBottom: "1rem" }}>
+              Officially certified and recorded in Gringotts audit vaults at {submittedAtTime}. Submission is immutable.
+            </p>
+          ) : null}
+          <div style={{ display: "flex", justifyContent: "center", gap: "0.85rem", flexWrap: "wrap" }}>
+            <Link href="/dashboard" className="r1-submit-next-btn">
+              <span>Return to Vault Dashboard</span>
+              <span style={{ fontSize: "1.15rem" }}>→</span>
+            </Link>
+            <button type="button" className="r1-prev-question-btn" onClick={() => setIsCompletionOpen(false)}>
+              View Sealed Dossier
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -86,9 +86,21 @@ class AdminRepository:
         return self.connection.execute(
             f"""select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,
                        roster.captain,roster.captain_email,coalesce(roster.member_count,0)::int member_count,
-                       case when exists(select 1 from public.submissions s join public.challenges c on c.id=s.challenge_id join public.rounds r on r.id=c.round_id where s.team_id=t.id and r.sequence=1) then 'submitted' else 'not_started' end round_1_status,
+                       case when exists(select 1 from public.submissions s join public.challenges c on c.id=s.challenge_id join public.rounds r on r.id=c.round_id where s.team_id=t.id and r.sequence=1) then 'submitted'
+                            when exists(select 1 from public.submission_drafts sd join public.challenges c on c.id=sd.challenge_id join public.rounds r on r.id=c.round_id where sd.team_id=t.id and r.sequence=1) then 'in_progress'
+                            else 'not_started' end round_1_status,
                        case when exists(select 1 from public.loan_contracts lc where lc.team_id=t.id) then 'finalized' else 'not_started' end round_2_status,
                        case when exists(select 1 from public.round3_game_sessions gs where gs.team_id=t.id and gs.turn_status='finalized') then 'completed' when exists(select 1 from public.round3_game_sessions gs where gs.team_id=t.id) then 'in_progress' else 'not_started' end round_3_status,
+                       coalesce(
+                         (select er.automated_score from public.submissions s
+                          join public.challenges c on c.id=s.challenge_id
+                          join public.rounds r on r.id=c.round_id
+                          left join public.evaluation_results er on er.submission_id=s.id
+                          where s.team_id=t.id and r.sequence=1 order by s.version desc limit 1),
+                         (select sc.automated_score from public.scores sc
+                          join public.rounds r on r.id=sc.round_id
+                          where sc.team_id=t.id and r.sequence=1 limit 1)
+                       ) round_1_score,
                        greatest((select max(s.submitted_at) from public.submissions s where s.team_id=t.id),
                                 (select max(gs.updated_at) from public.round3_game_sessions gs where gs.team_id=t.id),
                                 t.created_at) last_activity_at
@@ -365,6 +377,40 @@ class AdminRepository:
                left join public.evaluation_jobs ej on ej.submission_id=s.id
                where s.team_id=%s and r.sequence=1 order by s.submitted_at""", (team_id,),
         ).fetchall()
+        if round1:
+            from app.services.evaluator import compute_round1_evaluation
+            for sub in round1:
+                if sub.get("automated_score") is None:
+                    score, details = compute_round1_evaluation(sub.get("structured_answer") or {}, sub.get("code"), sub.get("files") or [])
+                    sub["automated_score"] = score
+                    sub["evaluation_details"] = details
+                    try:
+                        self.connection.execute(
+                            """insert into public.evaluation_results(submission_id, automated_score, evaluation_details)
+                               values(%s, %s, %s)
+                               on conflict(submission_id) do update set automated_score=excluded.automated_score, evaluation_details=excluded.evaluation_details""",
+                            (sub["id"], score, Jsonb(details)),
+                        )
+                    except Exception:
+                        pass
+        if not round1:
+            draft1 = self.connection.execute(
+                """select d.id,d.challenge_id,'code' submission_type,d.code,d.structured_answer,d.revision as version,'in_progress' status,
+                          d.created_at submitted_at,d.updated_at finalized_at,c.title question_title,c.configuration question_version,
+                          coalesce((select jsonb_agg(jsonb_build_object('id',sf.id,'original_filename',sf.original_filename,
+                             'media_type',sf.media_type,'size_bytes',sf.size_bytes,'created_at',sf.created_at) order by sf.created_at)
+                             from public.submission_draft_files sf where sf.draft_id=d.id),'[]'::jsonb) files,
+                          null automated_score,'{}'::jsonb evaluation_details,'in_progress' evaluation_status
+                   from public.submission_drafts d join public.challenges c on c.id=d.challenge_id
+                   join public.rounds r on r.id=c.round_id where d.team_id=%s and r.sequence=1""", (team_id,),
+            ).fetchall()
+            if draft1:
+                from app.services.evaluator import compute_round1_evaluation
+                for d in draft1:
+                    live_score, live_details = compute_round1_evaluation(d["structured_answer"], d["code"], d["files"])
+                    d["automated_score"] = live_score
+                    d["evaluation_details"] = live_details
+                round1 = draft1
         contract = self.connection.execute(
             "select * from public.loan_contracts where team_id=%s order by finalized_at desc limit 1", (team_id,),
         ).fetchone()
@@ -488,7 +534,20 @@ class AdminRepository:
         self.require("submissions.read")
         rows = self.connection.execute(
             """select t.id team_id,t.name team_name,r.id round_id,r.sequence,r.title,
-                      s.automated_score,s.manual_score,s.total_score,s.released_at,s.updated_at
+                      coalesce(s.automated_score, (
+                        select er.automated_score from public.submissions sub
+                        join public.challenges c on c.id=sub.challenge_id
+                        left join public.evaluation_results er on er.submission_id=sub.id
+                        where sub.team_id=t.id and c.round_id=r.id order by sub.version desc limit 1
+                      )) automated_score,
+                      s.manual_score,
+                      coalesce(s.total_score, s.automated_score, (
+                        select er.automated_score from public.submissions sub
+                        join public.challenges c on c.id=sub.challenge_id
+                        left join public.evaluation_results er on er.submission_id=sub.id
+                        where sub.team_id=t.id and c.round_id=r.id order by sub.version desc limit 1
+                      )) total_score,
+                      s.released_at,s.updated_at
                from public.teams t cross join public.rounds r
                left join public.scores s on s.team_id=t.id and s.round_id=r.id
                order by t.name,r.sequence"""
