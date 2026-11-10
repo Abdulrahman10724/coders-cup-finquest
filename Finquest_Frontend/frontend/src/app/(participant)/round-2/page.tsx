@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { TreasuryWorkspace } from "@/features/round-two/treasury-workspace";
+import RoundTwoReplacement from "@/features/round-two/replacement/round-two-replacement";
 
-export const metadata: Metadata = { title: "The Dark Lord's Treasury · Round II" };
+export const metadata: Metadata = { title: "Gringotts Credit Council · Round II" };
 
 export default function Round2Page() {
-  return <TreasuryWorkspace />;
+  return <RoundTwoReplacement />;
 }
