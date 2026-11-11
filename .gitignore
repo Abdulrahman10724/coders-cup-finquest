@@ -1,5 +1,7 @@
 .agents/
 .aider-desk/ 
+.claude/ 
+round2_frontend/ 
 node_modules/
 .env*
 !.env.example
