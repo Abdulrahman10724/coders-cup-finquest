@@ -82,7 +82,9 @@ export function BorrowerMessagingApp({
     return initial;
   });
 
-  const [isQuillWriting, setIsQuillWriting] = useState(false);
+  const [typingBorrowerId, setTypingBorrowerId] = useState<string | null>(null);
+  const isQuillWriting = selectedBorrowerId === typingBorrowerId;
+  const replyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const activeBorrower = SIX_BORROWERS.find((b) => b.id === selectedBorrowerId);
@@ -91,9 +93,14 @@ export function BorrowerMessagingApp({
   // Auto-scroll within the conversation
   useEffect(() => {
     if (selectedBorrowerId) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      const thread = messagesEndRef.current?.parentElement;
+      thread?.scrollTo({ top: thread.scrollHeight, behavior: "smooth" });
     }
   }, [selectedBorrowerId, activeState?.messages.length, isQuillWriting]);
+
+  useEffect(() => () => {
+    if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
+  }, []);
 
   // Open individual chat (clears unread marker)
   const handleOpenBorrower = (id: string) => {
@@ -138,7 +145,7 @@ export function BorrowerMessagingApp({
       timestamp: now,
     };
 
-    setIsQuillWriting(true);
+    setTypingBorrowerId(selectedBorrowerId);
 
     setBorrowerStates((prev) => ({
       ...prev,
@@ -149,7 +156,7 @@ export function BorrowerMessagingApp({
       },
     }));
 
-    setTimeout(() => {
+    replyTimerRef.current = setTimeout(() => {
       const newBorrowerMsg: ChatMessage = {
         id: `borrower-${Date.now()}`,
         sender: "borrower",
@@ -167,8 +174,8 @@ export function BorrowerMessagingApp({
           messages: [...prev[selectedBorrowerId].messages, newBorrowerMsg],
         },
       }));
-      setIsQuillWriting(false);
-    }, 750);
+      setTypingBorrowerId(null);
+    }, 1100);
   };
 
   // Change preset terms
@@ -269,7 +276,7 @@ export function BorrowerMessagingApp({
   const handleSendOffer = () => {
     if (!activeBorrower || !selectedBorrowerId || !activeState || isLocked) return;
     if (stagedBorrowerIds.length >= 3 && !stagedBorrowerIds.includes(activeBorrower.id)) return;
-    setIsQuillWriting(true);
+    setTypingBorrowerId(selectedBorrowerId);
 
     const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const offerMsg: ChatMessage = {
@@ -296,7 +303,7 @@ export function BorrowerMessagingApp({
     }));
 
     // Personality & deterministic evaluation logic
-    setTimeout(() => {
+    replyTimerRef.current = setTimeout(() => {
       const upfrontRatio = activeState.immediatePayment / activeBorrower.principal;
       const rate = activeState.interestRate;
 
@@ -341,8 +348,8 @@ export function BorrowerMessagingApp({
           messages: [...prev[selectedBorrowerId].messages, replyMsg],
         },
       }));
-      setIsQuillWriting(false);
-    }, 850);
+      setTypingBorrowerId(null);
+    }, 1200);
   };
 
   // ══════════════════════════════════════════════════════════════════════════════
@@ -549,8 +556,8 @@ export function BorrowerMessagingApp({
             {/* Enchanted Quill Writing Indicator */}
             {isQuillWriting && (
               <div className="r3-quill-indicator-row">
-                <Feather className="r3-quill-icon" />
-                <span className="r3-quill-text">{activeBorrower.name} is penning a response...</span>
+                <span className="r3-typing-dots" aria-hidden="true"><i /><i /><i /></span>
+                <span className="r3-quill-text">{activeBorrower.name} is typing</span>
               </div>
             )}
 

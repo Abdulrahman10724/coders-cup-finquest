@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowLeft, ArrowRight, ArrowUpRight, Award, Banknote,
   BookOpenText, Boxes, CheckCircle2, ChevronRight, Clock3, Coins,
@@ -30,6 +31,30 @@ export type ScreenState =
 
 type GameState = ReturnType<typeof useLivingVault>;
 
+const screenPaths: Record<ScreenState["view"], string> = {
+  alert: "/round-3",
+  dashboard: "/round-3/dashboard",
+  borrowers: "/round-3/borrowers",
+  assets_intro: "/round-3/assets/briefing",
+  assets_workspace: "/round-3/assets",
+  outflows_intro: "/round-3/outflows/briefing",
+  outflows_workspace: "/round-3/outflows",
+  review: "/round-3/review",
+  verdict: "/round-3/verdict",
+};
+
+function screenForPath(pathname: string): ScreenState {
+  if (pathname === "/round-3/dashboard") return { view: "dashboard" };
+  if (pathname === "/round-3/borrowers") return { view: "borrowers" };
+  if (pathname === "/round-3/assets/briefing") return { view: "assets_intro" };
+  if (pathname.startsWith("/round-3/assets")) return { view: "assets_workspace" };
+  if (pathname === "/round-3/outflows/briefing") return { view: "outflows_intro" };
+  if (pathname.startsWith("/round-3/outflows")) return { view: "outflows_workspace" };
+  if (pathname === "/round-3/review") return { view: "review" };
+  if (pathname === "/round-3/verdict") return { view: "verdict" };
+  return { view: "alert" };
+}
+
 const actionName = (action: CrisisAction) =>
   ({
     route_gold: "Route gold",
@@ -40,25 +65,18 @@ const actionName = (action: CrisisAction) =>
     deploy_defense: "Deploy defense",
   })[action.kind] ?? action.kind;
 
-// ─── Clean Single Navbar — Back + Title | Breadcrumb | Timer + Dashboard ──────
+// ─── Single Round III navbar ─────────────────────────────────────────────────
 function Round3TopNav({
   breadcrumbSub,
   timerText,
-  onBack,
 }: {
   breadcrumbSub?: string;
   timerText?: string;
-  onBack?: () => void;
 }) {
   return (
     <header className="r3-topbar">
-      {/* LEFT: Back button + Round title */}
+      {/* LEFT: Round title */}
       <div className="r3-topbar-left">
-        {onBack && (
-          <button className="r3-back-btn" onClick={onBack} aria-label="Go back">
-            <ArrowLeft />
-          </button>
-        )}
         <div className="r3-topbar-title-group">
           <span className="r3-topbar-title">ROUND III: LIQUIDITY CRISIS</span>
         </div>
@@ -172,6 +190,7 @@ function ScreenCrisisAlert({
   onEnter: () => void;
 }) {
   const [openingCash, setOpeningCash] = useState(1280);
+  const sirenRef = useRef<HTMLDivElement>(null);
   const currentCash = parseFloat(game.state?.available_liquidity ?? "420");
 
   useEffect(() => {
@@ -187,21 +206,29 @@ function ScreenCrisisAlert({
     return () => clearInterval(timer);
   }, [currentCash]);
 
+  useEffect(() => {
+    const effects = sirenRef.current?.querySelectorAll<HTMLElement>(".r3-siren-beam, .r3-emergency-lamp");
+    effects?.forEach((effect, index) => {
+      effect.style.animationDuration = `${0.65 + Math.random() * 1.8}s`;
+      effect.style.animationDelay = `${-Math.random() * (index + 1)}s`;
+    });
+  }, []);
+
   return (
     <section className="r3-crisis-alert-view">
       {/* High-Alert Emergency Red Police Siren Lighting System */}
-      <div className="r3-siren-background" aria-hidden="true">
-        {/* Beacon 1: High-speed clockwise primary rotating beam (1.3s) */}
+      <div ref={sirenRef} className="r3-siren-background" aria-hidden="true">
+        {/* Independent vault beacons, each with its own irregular cadence */}
         <div className="r3-siren-beam r3-beacon-1" />
-        {/* Beacon 2: Rapid counter-clockwise intersecting beam (1.8s) */}
         <div className="r3-siren-beam r3-beacon-2" />
-        {/* Beacon 3: Asymmetrical oblique sweep (2.2s) */}
         <div className="r3-siren-beam r3-beacon-3" />
-        {/* Beacon 4: Fast vault wall reflection sweep (1.6s) */}
         <div className="r3-siren-beam r3-beacon-4" />
-        {/* Irregular High-Speed Perimeter Alarm Strobes */}
+        {/* Localized wall reflections and low intensity perimeter wash */}
         <div className="r3-siren-strobe-fast" />
         <div className="r3-siren-strobe-irregular" />
+        {[0, 1, 2, 3].map((lamp) => (
+          <span key={lamp} className={`r3-emergency-lamp r3-emergency-lamp-${lamp + 1}`} />
+        ))}
         {/* Ambient Red Alarm Pulse */}
         <div className="r3-siren-ambient-alarm" />
         {/* Contrast protection vignette */}
@@ -306,18 +333,6 @@ function ScreenMainDashboard({
           <p className="r3-welcome-body">
             Gringotts is facing an unprecedented liquidity crisis. A sudden wave of withdrawals has left the bank struggling to maintain its required reserves. Your task is to restore liquidity through strategic financial decisions before time runs out.
           </p>
-          <div className="r3-welcome-tracks-guide">
-            <span className="r3-track-guide-title">TWO AVAILABLE INTERVENTION TRACKS:</span>
-            <div className="r3-welcome-tracks">
-              <span className="r3-welcome-track-pill"><strong>01</strong> Borrower Recovery (Early Repayments)</span>
-              <span className="r3-welcome-sep">+</span>
-              <span className="r3-welcome-track-pill"><strong>02</strong> Asset Liquidation (Distressed Auctions)</span>
-              <span className="r3-welcome-sep">→</span>
-              <span className={`r3-welcome-track-pill ${isSubmissionUnlocked ? "is-ready" : "r3-welcome-track-final"}`}>
-                {isSubmissionUnlocked ? <CheckCircle2 /> : <Lock />} Final Treasury Submission (Unlocks after locking both tracks)
-              </span>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -898,7 +913,13 @@ function ScreenVerdict({
 // ─── MASTER CONTROLLER ────────────────────────────────────────────────────────
 export function LivingVaultGame() {
   const game = useLivingVault();
-  const [screen, setScreen] = useState<ScreenState>({ view: "alert" });
+  const pathname = usePathname();
+  const router = useRouter();
+  const screen = screenForPath(pathname);
+  const navigateScreen = (next: ScreenState) => {
+    const path = screenPaths[next.view];
+    if (pathname !== path) router.push(path, { scroll: false });
+  };
   const [historyOpen, setHistoryOpen] = useState(false);
   const [borrowerLocked, setBorrowerLocked] = useState(false);
   const [assetLocked, setAssetLocked] = useState(false);
@@ -907,10 +928,10 @@ export function LivingVaultGame() {
 
   // If chapter is finalized, direct to verdict
   useEffect(() => {
-    if (game.state?.turn_status === "finalized") {
-      setScreen({ view: "verdict" });
+    if (game.state?.turn_status === "finalized" && pathname !== screenPaths.verdict) {
+      router.replace(screenPaths.verdict, { scroll: false });
     }
-  }, [game.state?.turn_status]);
+  }, [game.state?.turn_status, pathname, router]);
 
   // Compute dynamic location label for the navbar
   const breadcrumbSub = (() => {
@@ -924,21 +945,6 @@ export function LivingVaultGame() {
       case "outflows_workspace": return "OUTFLOW MANAGEMENT";
       case "review":      return "FINAL TREASURY REVIEW";
       case "verdict":     return "TREASURY VERDICT";
-    }
-  })();
-
-  // Back button navigation — respects screen hierarchy
-  const handleBack = (() => {
-    switch (screen.view) {
-      case "alert":    return undefined;
-      case "dashboard":    return () => setScreen({ view: "alert" });
-      case "borrowers":   return () => setScreen({ view: "dashboard" });
-      case "assets_intro":    return () => setScreen({ view: "dashboard" });
-      case "assets_workspace": return () => setScreen({ view: "dashboard" });
-      case "outflows_intro":   return () => setScreen({ view: "dashboard" });
-      case "outflows_workspace": return () => setScreen({ view: "dashboard" });
-      case "review":    return () => setScreen({ view: "dashboard" });
-      case "verdict":   return undefined;
     }
   })();
 
@@ -961,17 +967,13 @@ export function LivingVaultGame() {
   return (
     <div className="r3-master-container">
       {/* 1. Substantial, Premium Top Navigation Bar (76–90px) */}
-      <Round3TopNav
-        breadcrumbSub={breadcrumbSub}
-        timerText={timerText}
-        onBack={handleBack}
-      />
+      <Round3TopNav breadcrumbSub={breadcrumbSub} timerText={timerText} />
 
       {/* SCREEN 1: Crisis Alert */}
       {screen.view === "alert" && (
         <ScreenCrisisAlert
           game={game}
-          onEnter={() => setScreen({ view: "dashboard" })}
+          onEnter={() => navigateScreen({ view: "dashboard" })}
         />
       )}
 
@@ -984,10 +986,10 @@ export function LivingVaultGame() {
           assetLocked={assetLocked}
           setAssetLocked={setAssetLocked}
           onOpenStation={(station) => {
-            if (station === "borrowers") setScreen({ view: "borrowers" });
-            else if (station === "assets") setScreen({ view: "assets_workspace" });
+            if (station === "borrowers") navigateScreen({ view: "borrowers" });
+            else if (station === "assets") navigateScreen({ view: "assets_workspace" });
           }}
-          onOpenReview={() => setScreen({ view: "review" })}
+          onOpenReview={() => navigateScreen({ view: "review" })}
           onOpenHistory={() => setHistoryOpen(true)}
         />
       )}
@@ -995,7 +997,7 @@ export function LivingVaultGame() {
       {/* SUB-ROUND A: Complete Interactive Borrower Messaging & Negotiation Application */}
       {screen.view === "borrowers" && (
         <BorrowerMessagingApp
-          onReturnToDashboard={() => setScreen({ view: "dashboard" })}
+          onReturnToDashboard={() => navigateScreen({ view: "dashboard" })}
           onActionStaged={(action) => game.addAction(action)}
           stagedBorrowerIds={stagedBorrowerIds}
           isLocked={borrowerLocked}
@@ -1005,13 +1007,13 @@ export function LivingVaultGame() {
       {/* SUB-ROUND B: Asset Liquidation Flow (Intro -> Workspace) */}
       {screen.view === "assets_intro" && (
         <StationIntroAssets
-          onProceed={() => setScreen({ view: "assets_workspace" })}
-          onReturn={() => setScreen({ view: "dashboard" })}
+          onProceed={() => navigateScreen({ view: "assets_workspace" })}
+          onReturn={() => navigateScreen({ view: "dashboard" })}
         />
       )}
       {screen.view === "assets_workspace" && (
         <AssetCatalogWorkspace
-          onReturnToDashboard={() => setScreen({ view: "dashboard" })}
+          onReturnToDashboard={() => navigateScreen({ view: "dashboard" })}
           onActionStaged={(action) => game.addAction(action)}
           stagedAssetKeys={game.plan
             .filter((p) => p.kind === "sell_asset" && p.asset_key)
@@ -1031,14 +1033,14 @@ export function LivingVaultGame() {
       {/* SUB-ROUND C: Outflow Management Flow (Intro -> Workspace) */}
       {screen.view === "outflows_intro" && (
         <StationIntroOutflows
-          onProceed={() => setScreen({ view: "outflows_workspace" })}
-          onReturn={() => setScreen({ view: "dashboard" })}
+          onProceed={() => navigateScreen({ view: "outflows_workspace" })}
+          onReturn={() => navigateScreen({ view: "dashboard" })}
         />
       )}
       {screen.view === "outflows_workspace" && (
         <WorkspaceOutflows
           game={game}
-          onReturn={() => setScreen({ view: "dashboard" })}
+          onReturn={() => navigateScreen({ view: "dashboard" })}
         />
       )}
 
@@ -1046,8 +1048,8 @@ export function LivingVaultGame() {
       {screen.view === "review" && (
         <ScreenTreasuryReview
           game={game}
-          onReturn={() => setScreen({ view: "dashboard" })}
-          onSubmitFinal={() => setScreen({ view: "verdict" })}
+          onReturn={() => navigateScreen({ view: "dashboard" })}
+          onSubmitFinal={() => navigateScreen({ view: "verdict" })}
         />
       )}
 
@@ -1055,7 +1057,7 @@ export function LivingVaultGame() {
       {screen.view === "verdict" && (
         <ScreenVerdict
           game={game}
-          onRestart={() => setScreen({ view: "alert" })}
+          onRestart={() => navigateScreen({ view: "alert" })}
         />
       )}
 

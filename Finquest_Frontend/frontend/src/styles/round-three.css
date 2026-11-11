@@ -5532,3 +5532,119 @@
   font-weight: 800;
   font-size: 15px;
 }
+
+/* Round III refinement: calm hierarchy, focused emergency light, and fluid chat. */
+.r3-topbar-left { gap: 0; }
+.r3-topbar { padding-inline: clamp(16px, 3vw, 40px); }
+.r3-topbar-title { font-size: clamp(14px, 1.15vw, 17px); letter-spacing: .055em; }
+.r3-location-label { font-size: 11px; letter-spacing: .08em; }
+
+.r3-siren-beam { filter: blur(48px); }
+.r3-beacon-1, .r3-beacon-2, .r3-beacon-3, .r3-beacon-4 { opacity: .4; }
+.r3-siren-strobe-fast { box-shadow: inset 0 0 88px rgba(170, 15, 20, .18); animation-duration: 1.9s; }
+.r3-siren-strobe-irregular { box-shadow: inset 0 0 72px rgba(210, 24, 28, .15); animation-duration: 2.7s; }
+.r3-siren-ambient-alarm { background: radial-gradient(ellipse at 50% 44%, rgba(150, 12, 18, .17), rgba(5, 7, 10, .85) 76%); animation-duration: 3.1s; }
+.r3-emergency-lamp { position: absolute; z-index: 3; width: 17px; height: 11px; border: 1px solid rgba(255, 180, 180, .8); border-radius: 50%; background: #ff3338; box-shadow: 0 0 13px 4px rgba(255, 35, 40, .95), 0 0 68px 23px rgba(205, 12, 20, .58); animation: r3-lamp-flicker 1s steps(1, end) infinite; }
+.r3-emergency-lamp::after { content: ""; position: absolute; width: min(28vw, 360px); height: min(34vh, 300px); top: 3px; left: 4px; z-index: -1; background: radial-gradient(ellipse at 0 0, rgba(235, 24, 32, .3), rgba(190, 14, 22, .12) 26%, transparent 72%); filter: blur(12px); transform: rotate(22deg); transform-origin: top left; }
+.r3-emergency-lamp-1 { top: 12%; left: 11%; }
+.r3-emergency-lamp-2 { top: 18%; right: 13%; }
+.r3-emergency-lamp-3 { bottom: 14%; left: 18%; }
+.r3-emergency-lamp-4 { bottom: 19%; right: 9%; }
+@keyframes r3-lamp-flicker { 0%, 12%, 27%, 100% { opacity: .16; } 13%, 17%, 31%, 67% { opacity: .95; } 18%, 29%, 68%, 74% { opacity: .38; } }
+.r3-siren-background::after { content: ""; position: absolute; inset: -20%; background: linear-gradient(112deg, transparent 37%, rgba(175, 14, 20, .09) 46%, rgba(225, 26, 31, .16) 50%, transparent 58%); animation: r3-wall-reflection 4.2s ease-in-out infinite alternate; }
+@keyframes r3-wall-reflection { from { transform: translateX(-9%) skewX(-8deg); opacity: .4; } to { transform: translateX(8%) skewX(8deg); opacity: .9; } }
+.r3-siren-vignette { background: radial-gradient(ellipse at center, rgba(5, 7, 10, .68) 18%, rgba(5, 7, 10, .9) 78%); }
+
+.r3-dashboard-welcome { padding-block: clamp(20px, 3vw, 34px); }
+.r3-welcome-heading { font-size: clamp(25px, 3.2vw, 40px); line-height: 1.12; letter-spacing: .015em; }
+.r3-welcome-body { max-width: 760px; font-size: 15px; line-height: 1.65; }
+.r3-combined-dashboard { gap: clamp(16px, 2vw, 24px); padding: clamp(18px, 3vw, 32px); }
+.r3-section-title-strip h3 { font-size: clamp(17px, 1.5vw, 21px); letter-spacing: .025em; }
+.r3-station-content { padding: 18px 20px 22px; }
+.r3-station-content h4 { font-size: 20px; }
+.r3-station-content p { font-size: 14px; line-height: 1.55; }
+.r3-station-dept { font-size: 10px; letter-spacing: .08em; }
+.r3-card-stats-grid dt { font-size: 10px; letter-spacing: .035em; text-transform: none; }
+.r3-card-stats-grid dd { font-size: 14px; }
+.r3-submission-card.is-locked { filter: saturate(.45); opacity: .82; }
+.r3-submission-card.is-locked .r3-station-artwork { filter: grayscale(.7); }
+.r3-submission-card.is-locked .r3-seal-emblem { width: 48px; height: 48px; color: #d7d4ce; background: rgba(8, 10, 14, .92); border-color: rgba(220, 220, 220, .5); }
+.r3-submission-card.is-locked .r3-seal-emblem svg { width: 21px; height: 21px; }
+.r3-submission-card.is-locked .r3-station-badge { color: #dedbd5; background: rgba(20, 22, 26, .94); border-color: rgba(220, 220, 220, .32); }
+.r3-submission-card.is-locked .r3-locked-hint { color: #c5c5c4; font-size: 13px; }
+.r3-submission-card.is-locked .r3-locked-hint svg { display: none; }
+.r3-submission-card.is-locked .r3-submission-status-box { padding: 12px 14px; border-color: rgba(210, 210, 210, .2); background: rgba(0, 0, 0, .55); }
+.r3-submission-card.is-locked .r3-station-enter-btn.is-disabled-lock { align-self: stretch; justify-content: center; min-height: 44px; font-size: 12px; letter-spacing: .08em; }
+
+.r3-borrower-inbox-screen { max-width: 1080px; padding: clamp(18px, 3vw, 32px) clamp(16px, 4vw, 48px) 40px; }
+.r3-inbox-header { align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; padding-bottom: 16px; }
+.r3-inbox-title-group h2 { font-size: clamp(22px, 2.4vw, 30px); letter-spacing: .02em; text-transform: none; }
+.r3-inbox-legend { font-size: 12px; letter-spacing: .025em; gap: 12px; }
+.r3-inbox-grid { display: flex; flex-direction: column; gap: 0; max-height: calc(100svh - 265px); min-height: 220px; overflow-y: auto; border-top: 1px solid rgba(201, 162, 74, .24); }
+.r3-inbox-card { min-height: 92px; border: 0; border-bottom: 1px solid rgba(201, 162, 74, .18); border-radius: 0; box-shadow: none; background: rgba(14, 19, 26, .58); }
+.r3-inbox-card:hover { transform: none; background: rgba(201, 162, 74, .07); box-shadow: inset 3px 0 #c9a24a; }
+.r3-inbox-card.is-sealed { background: rgba(85, 197, 122, .045); }
+.r3-inbox-preview-text { font-size: 13px; }
+.r3-inbox-card-top-line h4 { font-size: 16px; }
+.r3-inbox-personality { font-size: 11px; letter-spacing: .03em; text-transform: none; }
+
+.r3-borrower-chat-screen { height: calc(100svh - 80px); min-height: 0; }
+.r3-chat-header { flex-shrink: 0; padding-inline: clamp(12px, 2.5vw, 32px); }
+.r3-chat-header-left, .r3-chat-header-right { min-width: 0; gap: clamp(8px, 1.5vw, 18px); }
+.r3-back-inbox-btn, .r3-return-dash-btn { white-space: nowrap; }
+.r3-single-conversation-workspace { min-height: 0; padding: 12px clamp(10px, 3vw, 32px) 14px; }
+.r3-parchment-sheet-container { min-height: 0; }
+.r3-correspondence-thread { min-height: 0; overscroll-behavior: contain; scroll-behavior: smooth; padding: clamp(14px, 2.2vw, 24px); }
+.r3-negotiation-instrument-drawer { flex-shrink: 0; max-height: 46dvh; overflow-y: auto; overscroll-behavior: contain; padding: 12px clamp(12px, 2.5vw, 28px); }
+.r3-correspondence-entry { max-width: min(82%, 700px); overflow-wrap: anywhere; padding: 13px 17px; }
+.r3-quill-indicator-row { animation: none; }
+.r3-typing-dots { display: inline-flex; gap: 4px; }
+.r3-typing-dots i { width: 5px; height: 5px; border-radius: 50%; background: #c9a24a; animation: r3-typing-dot .95s ease-in-out infinite; }
+.r3-typing-dots i:nth-child(2) { animation-delay: .14s; }
+.r3-typing-dots i:nth-child(3) { animation-delay: .28s; }
+@keyframes r3-typing-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-3px); opacity: 1; } }
+
+@media (max-width: 760px) {
+  .r3-topbar { height: 64px; gap: 8px; }
+  .r3-topbar-title { white-space: normal; font-size: 12px; }
+  .r3-topbar-right { gap: 8px; }
+  .r3-topbar-dash-btn { padding: 8px; }
+  .r3-combined-dashboard { padding: 16px; }
+  .r3-stations-cards-grid { grid-template-columns: 1fr; }
+  .r3-inbox-header { align-items: flex-start; }
+  .r3-inbox-legend { flex-wrap: wrap; }
+  .r3-inbox-grid { max-height: none; }
+  .r3-borrower-chat-screen { height: calc(100dvh - 64px); min-height: 0; }
+  .r3-chat-header { min-height: 74px; height: auto; padding: 8px 12px; gap: 8px; }
+  .r3-chat-header-left { gap: 8px; }
+  .r3-back-inbox-btn { width: 38px; height: 38px; padding: 0; justify-content: center; font-size: 0; letter-spacing: 0; }
+  .r3-back-inbox-btn svg { width: 18px; height: 18px; }
+  .r3-chat-active-profile { gap: 8px; }
+  .r3-small-avatar { width: 34px; height: 34px; }
+  .r3-name-row h3 { font-size: 14px; }
+  .r3-chat-status-line { font-size: 9px; letter-spacing: 0; text-transform: none; max-width: 42vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .r3-chat-header-right { gap: 6px; }
+  .r3-debt-indicator-box { display: none; }
+  .r3-return-dash-btn { font-size: 0; padding: 9px; }
+  .r3-return-dash-btn svg { width: 16px; height: 16px; }
+  .r3-single-conversation-workspace { padding: 0; }
+  .r3-parchment-sheet-container { border: 0; border-radius: 0; }
+  .r3-parchment-sheet-header { padding: 8px 12px; }
+  .r3-sheet-crest-rule { gap: 6px; }
+  .r3-crest-emblem { font-size: 8px; letter-spacing: .06em; }
+  .r3-sheet-meta-bar { flex-wrap: wrap; gap: 2px 10px; font-size: 10px; }
+  .r3-correspondence-thread { padding: 12px; gap: 12px; }
+  .r3-correspondence-entry { max-width: 92%; padding: 11px 13px; font-size: 14px; }
+  .r3-entry-author { font-size: 10px; letter-spacing: .03em; }
+}
+
+@media (max-width: 420px) {
+  .r3-topbar-title { max-width: 190px; }
+  .r3-name-row { gap: 5px; }
+  .r3-debtor-id-pill { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3-emergency-lamp, .r3-siren-background::after, .r3-typing-dots i { animation: none !important; }
+  .r3-emergency-lamp { opacity: .8; }
+}
