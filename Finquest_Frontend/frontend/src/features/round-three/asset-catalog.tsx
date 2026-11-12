@@ -3,9 +3,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Image from "next/image";
 import {
-  ArrowLeft, CheckCircle2, ChevronRight, Eye, Boxes,
+  AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, Eye, Boxes,
 } from "lucide-react";
 import type { CrisisAction } from "@/types/api";
+import { BrassButton, DeskBackground, DocMasthead, DocumentSheet, FieldRow, RedactedStrip, Stamp } from "./design-system";
 
 export interface AssetRecord {
   id: string;
@@ -536,26 +537,20 @@ export function AssetCatalogWorkspace({
     const canProceedToSale = !isSold && !isLocked && soldCount < 3;
 
     return (
-      <section className="r3-air-screen" aria-label="Gringotts Asset Investigation Record">
-        <article className="r3-air-doc">
-          <span className="r3-air-stamp r3-air-stamp-confidential" aria-hidden="true">CONFIDENTIAL</span>
+      <DeskBackground className="r3-air-screen" aria-label="Gringotts Asset Investigation Record">
+        <DocumentSheet className="r3-air-doc">
+          <Stamp tone="umber" className="r3-air-stamp r3-air-stamp-confidential">CONFIDENTIAL</Stamp>
           {isSold ? (
-            <span className="r3-air-stamp r3-air-stamp-order" aria-hidden="true">AUCTION ORDER</span>
+            <Stamp tone="verdigris" className="r3-air-stamp r3-air-stamp-order">AUCTION ORDER</Stamp>
           ) : null}
 
-          <header className="r3-air-masthead">
-            <div className="r3-air-identity">
-              <p className="r3-air-corp">GRINGOTTS BANKING CORPORATION</p>
-              <h1 className="r3-air-title">ASSET INVESTIGATION RECORD</h1>
-              <p className="r3-air-meta">
-                <span>Ref. {documentReference(activeAsset)}</span>
-                <span className="r3-air-meta-dot" aria-hidden="true">·</span>
-                <span>Status: {investigationStatus}</span>
-                <span className="r3-air-meta-dot" aria-hidden="true">·</span>
-                <span>File copy — vault audit</span>
-              </p>
-            </div>
-
+          <DocMasthead
+            className="r3-air-masthead"
+            organization="Gringotts Banking Corporation"
+            title="Asset Investigation Record"
+            reference={`Ref. ${documentReference(activeAsset)}`}
+            status={`Status: ${investigationStatus} · File copy — vault audit`}
+          >
             <figure className="r3-air-photo">
               <Image
                 src={activeAsset.image}
@@ -566,59 +561,26 @@ export function AssetCatalogWorkspace({
                 className="r3-air-photo-img"
               />
             </figure>
-          </header>
+          </DocMasthead>
 
           <div className="r3-air-asset-block">
             <h2 className="r3-air-asset-name">{activeAsset.name}</h2>
-            <dl className="r3-air-fields">
-              <div>
-                <dt>Asset</dt>
-                <dd>{activeAsset.name}</dd>
-              </div>
-              <div>
-                <dt>Category</dt>
-                <dd>{activeAsset.category}</dd>
-              </div>
-              <div>
-                <dt>Book Value</dt>
-                <dd className="r3-air-mono">{activeAsset.bookValue.toLocaleString("en-GB")} G</dd>
-              </div>
-              <div>
-                <dt>Net Proceeds</dt>
-                <dd className="r3-air-mono">+{activeAsset.saleValue.toLocaleString("en-GB")} G</dd>
-              </div>
-              <div>
-                <dt>Tag</dt>
-                <dd>{activeAsset.tag}</dd>
-              </div>
-              <div>
-                <dt>Origin</dt>
-                <dd>{activeAsset.origin}</dd>
-              </div>
-              <div>
-                <dt>Vault Location</dt>
-                <dd>{activeAsset.vaultTier}</dd>
-              </div>
-              <div>
-                <dt>Collateral Status</dt>
-                <dd>{activeAsset.collateralType}</dd>
-              </div>
-              <div>
-                <dt>Distressed Discount</dt>
-                <dd className="r3-air-mono">-{bookLoss} G ({activeAsset.discount})</dd>
-              </div>
-              <div>
-                <dt>Settlement</dt>
-                <dd>Instant (Turn 0 Gold)</dd>
-              </div>
+            <dl className="r3-air-fields r3-field-grid">
+              <FieldRow label="Asset">{activeAsset.name}</FieldRow>
+              <FieldRow label="Category">{activeAsset.category}</FieldRow>
+              <FieldRow label="Book Value" mono>{activeAsset.bookValue.toLocaleString("en-GB")} G</FieldRow>
+              <FieldRow label="Net Proceeds" mono>+{activeAsset.saleValue.toLocaleString("en-GB")} G</FieldRow>
+              <FieldRow label="Tag">{activeAsset.tag}</FieldRow>
+              <FieldRow label="Origin">{activeAsset.origin}</FieldRow>
+              <FieldRow label="Vault Location">{activeAsset.vaultTier}</FieldRow>
+              <FieldRow label="Collateral Status">{activeAsset.collateralType}</FieldRow>
+              <FieldRow label="Distressed Discount" mono>-{bookLoss} G ({activeAsset.discount})</FieldRow>
+              <FieldRow label="Settlement">Instant (Turn 0 Gold)</FieldRow>
             </dl>
             <p className="r3-air-description">{activeAsset.description}</p>
             <dl className="r3-air-specs">
               {activeAsset.specifications.map((spec) => (
-                <div key={spec.label}>
-                  <dt>{spec.label}</dt>
-                  <dd>{spec.value}</dd>
-                </div>
+                <FieldRow key={spec.label} label={spec.label}>{spec.value}</FieldRow>
               ))}
             </dl>
           </div>
@@ -627,13 +589,13 @@ export function AssetCatalogWorkspace({
             <div className="r3-air-section-head">
               <h3 id="r3-air-clues-heading">CONFIDENTIAL INVESTIGATION RECORD</h3>
               {revealStage === 0 && !isInvestigated ? (
-                <button
+                <BrassButton
                   className="r3-air-btn-gold"
                   onClick={handlePerformInvestigation}
                   disabled={isInvestigating || credits <= 0}
                 >
                   {credits <= 0 ? "NO CREDITS REMAINING" : "UNSEAL RECORD (−1 CREDIT)"}
-                </button>
+                </BrassButton>
               ) : null}
             </div>
 
@@ -649,7 +611,7 @@ export function AssetCatalogWorkspace({
                 >
                   <div className="r3-air-clue-head">
                     <span className="r3-air-clue-ref">CLUE {entry.ref}</span>
-                    <h4>CLUE {entry.ref} — {entry.heading}</h4>
+                    <h4>{entry.heading}</h4>
                     {revealed ? (
                       <span className="r3-air-mini-stamp">REVEALED</span>
                     ) : (
@@ -663,7 +625,7 @@ export function AssetCatalogWorkspace({
                       className="r3-air-clue-body"
                     />
                   ) : (
-                    <p className="r3-air-clue-body is-redacted">{entry.sealed}</p>
+                    <RedactedStrip className="r3-air-clue-body is-redacted">{entry.sealed}</RedactedStrip>
                   )}
                 </div>
               );
@@ -674,13 +636,8 @@ export function AssetCatalogWorkspace({
             <section className="r3-air-section" aria-labelledby="r3-air-findings-heading">
               <h3 id="r3-air-findings-heading">INVESTIGATION FINDINGS</h3>
               <dl className="r3-air-findings">
-                <div>
-                  <dt>Collective indication</dt>
-                  <dd>{activeAsset.findings.summary}</dd>
-                </div>
-                <div>
-                  <dt>Financial implications</dt>
-                  <dd>
+                  <FieldRow label="Collective indication">{activeAsset.findings.summary}</FieldRow>
+                  <FieldRow label="Financial implications">
                     Immediate recovery of{" "}
                     <em className="r3-air-figure">+{activeAsset.findings.netCash} G</em>
                     {" "}against book value of{" "}
@@ -688,16 +645,9 @@ export function AssetCatalogWorkspace({
                     , a permanent concession of{" "}
                     <em className="r3-air-figure">-{bookLoss} G</em>
                     {" "}({activeAsset.discount}).
-                  </dd>
-                </div>
-                <div>
-                  <dt>Risks / limitations</dt>
-                  <dd>{activeAsset.findings.risk}.</dd>
-                </div>
-                <div>
-                  <dt>Asset assessment</dt>
-                  <dd>{activeAsset.findings.recommendation}</dd>
-                </div>
+                  </FieldRow>
+                  <FieldRow label="Risks / limitations">{activeAsset.findings.risk}.</FieldRow>
+                  <FieldRow label="Asset assessment">{activeAsset.findings.recommendation}</FieldRow>
               </dl>
             </section>
           ) : null}
@@ -711,28 +661,28 @@ export function AssetCatalogWorkspace({
           ) : null}
 
           <footer className="r3-air-actions">
-            <button className="r3-air-btn-mute" onClick={() => setSelectedAssetId(null)}>
+          <BrassButton variant="secondary" className="r3-air-btn-mute" onClick={() => setSelectedAssetId(null)}>
               BACK TO ASSET CATALOGUE
-            </button>
+          </BrassButton>
             {isSold ? (
               <span className="r3-air-staged-note">Auction order already staged (+{activeAsset.saleValue} G)</span>
             ) : (
-              <button
+              <BrassButton
                 className="r3-air-btn-gold"
                 onClick={() => setConfirmModal(true)}
                 disabled={!canProceedToSale}
               >
                 {soldCount >= 3 ? "SALE QUOTA REACHED" : "PROCEED TO LIQUIDATION DECISION"}
-              </button>
+              </BrassButton>
             )}
           </footer>
-        </article>
+        </DocumentSheet>
 
         {confirmModal && (
           <div className="commit-dialog r3-air-sale-dialog" role="dialog" aria-modal="true">
             <div>
               <div className="r3-parchment-notice r3-air-sale-sheet">
-                <div className="r3-seal-stamp">AUCTION ORDER</div>
+                  <Stamp tone="brass" className="r3-seal-stamp">AUCTION ORDER</Stamp>
                 <h3>CONFIRM ASSET LIQUIDATION</h3>
                 <p>
                   You are ordering the emergency auction of <strong>{activeAsset.name}</strong> to raise immediate cash reserves.
@@ -747,17 +697,17 @@ export function AssetCatalogWorkspace({
                   <div><span>Settlement:</span> <strong>Instant (Turn 0 Unrestricted Gold)</strong></div>
                 </dl>
                 <p className="is-warning-text">
-                  ⚠ This sale cannot be rescinded. The asset will be permanently removed from Gringotts&apos; balance sheet.
+                <AlertTriangle aria-hidden="true" /> This sale cannot be rescinded. The asset will be permanently removed from Gringotts&apos; balance sheet.
                 </p>
                 <div className="r3-dialog-btns">
-                  <button className="r3-air-btn-gold" onClick={handleConfirmSale}>CONFIRM &amp; STAGE SALE</button>
-                  <button className="r3-air-btn-mute" onClick={() => setConfirmModal(false)}>CANCEL</button>
+                  <BrassButton className="r3-air-btn-gold" onClick={handleConfirmSale}>CONFIRM &amp; STAGE SALE</BrassButton>
+                  <BrassButton variant="secondary" className="r3-air-btn-mute" onClick={() => setConfirmModal(false)}>CANCEL</BrassButton>
                 </div>
               </div>
             </div>
           </div>
         )}
-      </section>
+      </DeskBackground>
     );
   }
 
