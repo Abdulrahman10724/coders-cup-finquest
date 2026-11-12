@@ -3,10 +3,11 @@
   "key": "round-2-treasury-tools-test",
   "type": "treasury_toolset",
   "version": 1,
-  "state": "published",
+  "state": "archived",
   "public": {
     "round_key": "round-2",
     "scenario_key": "round-2-treasury-400-test",
+    "scenario_version": 1,
     "supported_units": ["G", "percent", "ratio"],
     "tools": [
       {

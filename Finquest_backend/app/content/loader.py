@@ -66,6 +66,8 @@ def _validate_scenario(item: AuthoredContent) -> None:
             borrower_keys.add(key)
             borrower_ids.add(str(borrower["id"]))
             _decimal(borrower.get("requested_amount"), f"{item.key}.{key}.requested_amount")
+        if public.get("schema_version") == "round2-scenario-v2":
+            _validate_round2_credit_council(item, borrowers)
     elif public.get("round_key") == "round-3":
         gameplay = item.private.get("gameplay", {})
         configured = {**public, **gameplay}
@@ -138,9 +140,87 @@ def _validate_scenario(item: AuthoredContent) -> None:
             event_keys.add(event["key"])
 
 
-def _validate_toolset(item: AuthoredContent, by_key: dict[str, AuthoredContent]) -> None:
+def _validate_round2_credit_council(item: AuthoredContent, borrowers: list[dict[str, Any]]) -> None:
+    """Validate the complete six-borrower public dossier without reading private answers."""
     public = item.public
-    scenario = by_key.get(str(public.get("scenario_key")))
+    expected_tabs = {
+        "Loan Petition", "Supplier Contract", "Financial Statement", "Collateral Register",
+        "Bank Statement", "Historical Transaction Extract", "Monthly Records",
+    }
+    if len(borrowers) != 6:
+        raise ContentValidationError(f"{item.key} requires exactly six borrowers")
+    rules = public.get("financial_rules")
+    if not isinstance(rules, dict) or rules.get("calculation_version") != "r2-flat-interest-v1":
+        raise ContentValidationError(f"{item.key} requires the versioned Round 2 financial rules")
+    if int(rules.get("round_duration_seconds", 0)) != 2700:
+        raise ContentValidationError(f"{item.key} must use the official 2700-second duration")
+    if set(rules.get("allowed_durations_months", [])) != {3, 6, 9}:
+        raise ContentValidationError(f"{item.key} has invalid allowed durations")
+    if _decimal(rules.get("treasury_galleons"), "treasury") != _decimal(public["treasury_amount"], "treasury"):
+        raise ContentValidationError(f"{item.key} ruleset treasury does not match the scenario")
+    all_document_ids: set[str] = set()
+    for borrower in borrowers:
+        context = borrower.get("context")
+        if not isinstance(context, dict) or context.get("id") != borrower.get("key"):
+            raise ContentValidationError(f"{item.key}.{borrower.get('key')} has invalid UI context")
+        petition = context.get("declaredPetition", {})
+        if _decimal(petition.get("requestedLoan"), "request") != _decimal(borrower["requested_amount"], "request"):
+            raise ContentValidationError(f"{item.key}.{borrower['key']} request mismatch")
+        for field in ("monthlyIncome", "monthlyExpenses", "existingDebt", "creditScore", "collateralValue"):
+            _decimal(petition.get(field), f"{item.key}.{borrower['key']}.{field}")
+        documents = context.get("documents")
+        if not isinstance(documents, list) or len(documents) != 7 or {doc.get("tab") for doc in documents} != expected_tabs:
+            raise ContentValidationError(f"{item.key}.{borrower['key']} requires all seven dossier documents")
+        local_ids = {str(doc.get("id", "")) for doc in documents}
+        if "" in local_ids or len(local_ids) != 7 or all_document_ids.intersection(local_ids):
+            raise ContentValidationError(f"{item.key} contains duplicate/blank document IDs")
+        all_document_ids.update(local_ids)
+        for document in documents:
+            for required in ("title", "referenceNumber", "date", "issuer", "sealText", "introText", "signature"):
+                if not str(document.get(required, "")).strip():
+                    raise ContentValidationError(f"{document.get('id')} is missing {required}")
+            for field in document.get("fields", []):
+                linked = field.get("linkedTab")
+                if linked is not None and linked not in expected_tabs:
+                    raise ContentValidationError(f"{document['id']} has a broken dossier cross-link")
+            if document["tab"] == "Monthly Records" and not document.get("monthlyRows"):
+                raise ContentValidationError(f"{document['id']} is missing monthly records")
+        nodes = context.get("mapNodes")
+        edges = context.get("mapEdges")
+        if not isinstance(nodes, list) or not isinstance(edges, list):
+            raise ContentValidationError(f"{borrower['key']} relationship graph is missing")
+        node_ids = {node.get("id") for node in nodes}
+        edge_ids = {edge.get("id") for edge in edges}
+        if None in node_ids or len(node_ids) != len(nodes) or None in edge_ids or len(edge_ids) != len(edges):
+            raise ContentValidationError(f"{borrower['key']} graph contains duplicate/blank identities")
+        for edge in edges:
+            if edge.get("fromNodeId") not in node_ids or edge.get("toNodeId") not in node_ids:
+                raise ContentValidationError(f"{edge.get('id')} has a broken graph endpoint")
+            if edge.get("sourceDocId") not in local_ids or edge.get("sourceTab") not in expected_tabs:
+                raise ContentValidationError(f"{edge.get('id')} has a broken evidence reference")
+    if len(all_document_ids) != 42:
+        raise ContentValidationError(f"{item.key} must publish exactly 42 unique documents")
+    serialized_public = json.dumps(public).lower()
+    if "organizer_truth" in serialized_public or "prohibitedrouteexists" in serialized_public:
+        raise ContentValidationError(f"{item.key} leaks private organizer truth in its public payload")
+    truth = item.private.get("organizer_truth")
+    if not isinstance(truth, dict) or set(truth) != {borrower["key"] for borrower in borrowers}:
+        raise ContentValidationError(f"{item.key} private organizer truth is incomplete")
+
+
+def _validate_toolset(
+    item: AuthoredContent,
+    by_key: dict[str, AuthoredContent],
+    by_identity: dict[tuple[str, int], AuthoredContent],
+) -> None:
+    public = item.public
+    scenario_key = str(public.get("scenario_key"))
+    scenario_version = public.get("scenario_version")
+    scenario = (
+        by_identity.get((scenario_key, int(scenario_version)))
+        if scenario_version is not None
+        else by_key.get(scenario_key)
+    )
     if not scenario or scenario.type != "scenario" or scenario.public.get("round_key") != "round-2":
         raise ContentValidationError(f"{item.key} references an unknown Round 2 scenario")
     borrower_keys = {value["key"] for value in scenario.public.get("borrowers", [])}
@@ -292,6 +372,7 @@ def load_content(root: Path) -> list[AuthoredContent]:
         loaded.append(item)
     keys = {item.key for item in loaded}
     by_key = {item.key: item for item in loaded}
+    by_identity = {(item.key, item.version): item for item in loaded}
     for item in loaded:
         for reference in (item.public.get("round_key"), item.public.get("question_key")):
             if reference and reference not in keys:
@@ -300,7 +381,7 @@ def load_content(root: Path) -> list[AuthoredContent]:
             if dataset_key not in keys:
                 raise ContentValidationError(f"{item.key} references unknown dataset {dataset_key}")
         if item.type == "treasury_toolset":
-            _validate_toolset(item, by_key)
+            _validate_toolset(item, by_key, by_identity)
     if {item.public.get("sequence") for item in loaded if item.type == "round"} != {1, 2, 3}:
         raise ContentValidationError("All three round definitions are required")
     published_round2 = [item for item in loaded if item.type == "scenario"

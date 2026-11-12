@@ -39,6 +39,9 @@ class FakeRepo:
 def test_unauthenticated_round2_api_is_rejected():
     response = TestClient(app).get("/api/v1/round-2/scenario")
     assert response.status_code == 401
+    assert TestClient(app).get("/api/v1/round-2/bootstrap").status_code == 401
+    assert TestClient(app).get("/api/v1/round-2/handoff").status_code == 401
+    assert TestClient(app).get("/api/v1/round-2/results").status_code == 401
 
 
 def test_api_response_changes_from_400_to_600_without_route_changes():

@@ -52,6 +52,21 @@ def test_private_answers_are_not_part_of_public_payload():
     question = next(item for item in load_content(CONTENT) if item.key == "round-1-question-01")
     assert "answer_key" not in question.public
     assert "answer_key" in question.private
+    scenario = next(item for item in load_content(CONTENT)
+                    if item.key == "round-2-treasury-400-test" and item.version == 2)
+    assert "organizer_truth" not in scenario.public
+    assert "organizer_truth" in scenario.private
+
+
+def test_round2_broken_document_and_graph_references_are_rejected(tmp_path):
+    copied = tmp_path / "round2-broken"
+    shutil.copytree(CONTENT, copied)
+    path = copied / "round-2/scenarios/credit-council-v2.json"
+    value = json.loads(path.read_text(encoding="utf-8"))
+    value["public"]["borrowers"][0]["context"]["mapEdges"][0]["sourceDocId"] = "missing-document"
+    path.write_text(json.dumps(value), encoding="utf-8")
+    with pytest.raises(ContentValidationError, match="broken evidence reference"):
+        load_content(copied)
 
 
 def test_test_fixtures_cannot_be_published(tmp_path):

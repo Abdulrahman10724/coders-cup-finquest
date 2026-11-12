@@ -8,6 +8,7 @@ from app.core.security import AuthenticatedUser, get_current_user
 from app.repositories.finance import FinanceRepository
 from app.schemas.finance import (
     FinancialDraft, FinancialDraftUpdate, FinancialFinalize, FinancialScenario, LoanContract,
+    RoundTwoBootstrap, RoundTwoHandoff, RoundTwoResults,
 )
 
 
@@ -24,6 +25,12 @@ def repository(
 @router.get("/scenario", response_model=FinancialScenario)
 def scenario(repo: FinanceRepository = Depends(repository)):
     return repo.scenario()
+
+
+@router.get("/bootstrap", response_model=RoundTwoBootstrap)
+def bootstrap(repo: FinanceRepository = Depends(repository)):
+    """Return released static content, official team clock, draft and receipt in one request."""
+    return repo.bootstrap()
 
 
 @router.get("/draft", response_model=FinancialDraft)
@@ -55,3 +62,15 @@ def contract_by_id(contract_id: UUID, repo: FinanceRepository = Depends(reposito
     if not value:
         raise HTTPException(404, "Round 2 contract not found.")
     return value
+
+
+@router.get("/handoff", response_model=RoundTwoHandoff)
+def handoff(repo: FinanceRepository = Depends(repository)):
+    """Read-only, team-scoped Round 2 contract for the later Round 3 consumer."""
+    return repo.handoff()
+
+
+@router.get("/results", response_model=RoundTwoResults)
+def released_results(repo: FinanceRepository = Depends(repository)):
+    """Return this team's private evaluation only after an official results publication."""
+    return repo.results_after_release()

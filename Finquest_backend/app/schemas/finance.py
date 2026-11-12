@@ -35,6 +35,44 @@ class FinancialScenario(BaseModel):
     interest_policy: dict[str, Any]
     required_submission_fields: list[str]
     borrowers: list[Borrower]
+    schema_version: str = "legacy"
+    public_content: dict[str, Any] = Field(default_factory=dict)
+
+
+class MatrixCalculations(BaseModel):
+    fcf: str = ""
+    maxPayment: str = ""
+    paymentBurden: str = ""
+    pd: str = ""
+    lgd: str = ""
+    ltv: str = ""
+    ecl: str = ""
+    expectedNetProfit: str = ""
+
+
+class EvidenceCitation(BaseModel):
+    document_id: str = Field(min_length=1, max_length=200)
+    why: str = Field(default="", max_length=80)
+
+
+class BorrowerDecision(BaseModel):
+    borrower_id: str = Field(min_length=1, max_length=100)
+    rejected: bool = False
+    allocation: Decimal = Field(ge=0)
+    annual_interest_rate: Decimal | None = None
+    rate_confirmed: bool = False
+    duration_months: Literal[3, 6, 9] | None = None
+    compliance_assessment: Literal[
+        "Eligible under the published policy",
+        "Restricted under the published policy",
+        "Insufficient evidence for a definitive conclusion",
+    ] | None = None
+    manual_calculations: MatrixCalculations = Field(default_factory=MatrixCalculations)
+    recheck_flags: dict[str, bool] = Field(default_factory=dict)
+    evidence_citations: list[EvidenceCitation] = Field(default_factory=list, max_length=42)
+    evidence_pins: list[str] = Field(default_factory=list, max_length=42)
+    attestation: str = Field(default="", max_length=500)
+    saved: bool = False
 
 
 class FinancialDraftUpdate(BaseModel):
@@ -42,6 +80,10 @@ class FinancialDraftUpdate(BaseModel):
     justification: str = Field(default="", max_length=20000)
     evidence_references: list[UUID] = Field(default_factory=list, max_length=50)
     expected_revision: int | None = Field(default=None, ge=1)
+    decisions: list[BorrowerDecision] | None = Field(default=None, max_length=6)
+    interface_state: dict[str, Any] = Field(default_factory=dict)
+    graph_progress: dict[str, list[str]] = Field(default_factory=dict)
+    scenario_version: int | None = Field(default=None, ge=1)
 
     @field_validator("allocations")
     @classmethod
@@ -76,6 +118,9 @@ class FinancialDraft(BaseModel):
     revision: int
     updated_at: datetime
     calculations: FinancialCalculation
+    decisions: list[BorrowerDecision] = Field(default_factory=list)
+    interface_state: dict[str, Any] = Field(default_factory=dict)
+    graph_progress: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class FinancialFinalize(BaseModel):
@@ -89,6 +134,14 @@ class LoanLine(BaseModel):
     requested_amount: Decimal
     approved_amount: Decimal
     shortfall: Decimal
+    decision: Literal["APPROVED", "REJECTED"] = "APPROVED"
+    annual_interest_rate: Decimal | None = None
+    duration_months: int | None = None
+    participant_calculations: dict[str, Any] = Field(default_factory=dict)
+    authoritative_calculations: dict[str, Any] = Field(default_factory=dict)
+    compliance_assessment: str | None = None
+    evidence_citations: list[dict[str, Any]] = Field(default_factory=list)
+    attestation: str = ""
 
 
 class LoanContract(BaseModel):
@@ -108,3 +161,65 @@ class LoanContract(BaseModel):
     finalized_at: datetime
     lines: list[LoanLine]
     baseline_id: UUID
+    schema_version: str = "round2-contract-v1"
+    ruleset_version: str = "legacy"
+    receipt_code: str | None = None
+    participant_decisions: list[dict[str, Any]] = Field(default_factory=list)
+    portfolio_evaluation: dict[str, Any] = Field(default_factory=dict)
+
+
+class RoundTwoSession(BaseModel):
+    id: UUID
+    team_id: UUID
+    scenario_id: UUID
+    content_version_id: UUID
+    started_at: datetime
+    ends_at: datetime
+    status: Literal["active", "expired", "finalized"]
+    server_now: datetime
+
+
+class RoundTwoBootstrap(BaseModel):
+    schema_version: Literal["round2-bootstrap-v1"] = "round2-bootstrap-v1"
+    scenario: FinancialScenario
+    session: RoundTwoSession
+    draft: FinancialDraft
+    contract: LoanContract | None = None
+
+
+class HandoffBorrower(BaseModel):
+    borrowerId: str
+    borrowerName: str
+    decision: Literal["APPROVED", "REJECTED"]
+    allocatedAmount: Decimal
+    annualInterestRate: Decimal | None = None
+    durationMonths: int | None = None
+    monthlyInstalment: Decimal
+    totalInterest: Decimal
+    adjustedPD: Decimal
+    LGD: Decimal
+    ECL: Decimal
+    expectedNetProfit: Decimal
+
+
+class RoundTwoHandoff(BaseModel):
+    schemaVersion: Literal["round2-handoff-v1"] = "round2-handoff-v1"
+    teamId: UUID
+    round2SubmissionId: UUID
+    scenarioVersion: int
+    rulesetVersion: str
+    totalAllocated: Decimal
+    remainingTreasury: Decimal
+    approvedBorrowerCount: int
+    rejectedBorrowerCount: int
+    finalizedAt: datetime
+    borrowers: list[HandoffBorrower]
+
+
+class RoundTwoResults(BaseModel):
+    schema_version: Literal["round2-results-v1"] = "round2-results-v1"
+    released_at: datetime
+    receipt_code: str
+    portfolio_evaluation: dict[str, Any]
+    compliance_evaluation: dict[str, Any]
+    scoring_evaluation: dict[str, Any]

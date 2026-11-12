@@ -1,4 +1,4 @@
-import { BORROWER_SCENARIOS, DossierTabName } from '../data/scenarioData';
+import type { BorrowerScenario, DossierTabName } from '../data/contracts';
 
 export type ScreenMode =
   | 'briefing'
@@ -159,8 +159,11 @@ export function createInitialRecheckFlags(): RecheckFlags {
   };
 }
 
-export function createInitialBorrowerState(borrowerId: string): BorrowerWorkspaceState {
-  const scenario = BORROWER_SCENARIOS.find((b) => b.id === borrowerId);
+export function createInitialBorrowerState(
+  borrowerId: string,
+  scenarios: BorrowerScenario[],
+): BorrowerWorkspaceState {
+  const scenario = scenarios.find((b) => b.id === borrowerId);
   const firstNodeId = scenario?.mapNodes[0]?.id ?? `${borrowerId}-n1`;
 
   return {
@@ -188,15 +191,16 @@ export function createInitialBorrowerState(borrowerId: string): BorrowerWorkspac
   };
 }
 
-export function createInitialGameState(): GameState {
+export function createInitialGameState(scenarios: BorrowerScenario[]): GameState {
+  if (scenarios.length === 0) throw new Error('Round 2 scenario has no borrowers');
   const borrowers: Record<string, BorrowerWorkspaceState> = {};
-  for (const b of BORROWER_SCENARIOS) {
-    borrowers[b.id] = createInitialBorrowerState(b.id);
+  for (const b of scenarios) {
+    borrowers[b.id] = createInitialBorrowerState(b.id, scenarios);
   }
 
   return {
     screen: 'briefing',
-    activeBorrowerId: BORROWER_SCENARIOS[0].id,
+    activeBorrowerId: scenarios[0].id,
     activeBorrowerTab: 'dossier',
     activeDossierTab: 'Loan Petition',
     highlightedCouncilBorrowerId: null,

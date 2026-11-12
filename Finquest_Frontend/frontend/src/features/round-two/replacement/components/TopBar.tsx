@@ -13,20 +13,21 @@ import {
   ArrowLeft,
   X,
   AlertTriangle,
-  FileText,
 } from 'lucide-react';
 import {
-  BORROWER_SCENARIOS,
-  GRINGOTTS_LENDING_POLICY,
-  ROUND_DURATION_SECONDS,
-  ORGANIZER_HIDDEN_ANSWERS,
+  BorrowerScenario,
   DossierTabName,
-} from '../data/scenarioData';
+  PolicyClause,
+} from '../data/contracts';
 import { BorrowerTab, GameState } from '../types/gameState';
 import { playDocumentMove } from '../lib/soundEffects';
 
 interface TopBarProps {
   gameState: GameState;
+  borrowers: BorrowerScenario[];
+  publishedPolicy: PolicyClause[];
+  sessionEndsAt: string;
+  serverNow: string;
   onBackToCouncil: () => void;
   onSelectBorrowerTab: (tab: BorrowerTab) => void;
   onOpenTreasury: () => void;
@@ -34,12 +35,14 @@ interface TopBarProps {
   onToggleReducedMotion: () => void;
   onResetDemo: () => void;
   onJumpToDossierTab?: (tab: DossierTabName) => void;
-  devModeOpen: boolean;
-  onCloseDevMode: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
   gameState,
+  borrowers,
+  publishedPolicy,
+  sessionEndsAt,
+  serverNow,
   onBackToCouncil,
   onSelectBorrowerTab,
   onOpenTreasury,
@@ -47,10 +50,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleReducedMotion,
   onResetDemo,
   onJumpToDossierTab,
-  devModeOpen,
-  onCloseDevMode,
 }) => {
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(ROUND_DURATION_SECONDS);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [timerExpiredDismissed, setTimerExpiredDismissed] = useState(false);
   const [gearOpen, setGearOpen] = useState(false);
   const [policyDrawerOpen, setPolicyDrawerOpen] = useState(false);
@@ -61,15 +62,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   const trayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const serverOffset = Date.parse(serverNow) - Date.now();
+    const deadline = Date.parse(sessionEndsAt);
     const updateTimer = () => {
-      const elapsedSec = Math.floor((Date.now() - gameState.roundStartTimestamp) / 1000);
-      const left = Math.max(0, ROUND_DURATION_SECONDS - elapsedSec);
+      const left = Math.max(0, Math.ceil((deadline - (Date.now() + serverOffset)) / 1000));
       setRemainingSeconds(left);
     };
     updateTimer();
     const interval = window.setInterval(updateTimer, 1000);
     return () => window.clearInterval(interval);
-  }, [gameState.roundStartTimestamp]);
+  }, [serverNow, sessionEndsAt]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -89,7 +91,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
   const isTimeUp = remainingSeconds === 0;
 
-  const activeBorrower = BORROWER_SCENARIOS.find((b) => b.id === gameState.activeBorrowerId);
+  const activeBorrower = borrowers.find((b) => b.id === gameState.activeBorrowerId);
   const activeBorrowerState = gameState.borrowers[gameState.activeBorrowerId];
   const pinnedDocs =
     activeBorrower && activeBorrowerState
@@ -402,7 +404,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   className="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-[#E5A9A9] hover:bg-[#6B2327]/30 transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>Reset Demo…</span>
+                  <span>Reload official draft…</span>
                 </button>
               </div>
             )}
@@ -415,7 +417,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 bg-[#2A1D17] border-2 border-[#D4AF37] rounded-md shadow-2xl px-4 py-2.5 flex items-center gap-3 text-xs text-[#F4EFE6]">
           <AlertTriangle className="w-4 h-4 text-[#D4AF37] shrink-0" />
           <span>
-            <strong>45:00 Round Timer Elapsed:</strong> The scheduled session time has reached 00:00. All of your entered calculations, evidence pins, and Decision Slips remain saved and editable.
+            <strong>45:00 Round Timer Elapsed:</strong> The scheduled session time has reached 00:00. Server-saved work remains preserved, but new edits and finalization are no longer accepted.
           </span>
           <button
             type="button"
@@ -452,7 +454,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               </div>
 
               <div className="mt-4 space-y-4">
-                {GRINGOTTS_LENDING_POLICY.map((clause) => (
+                {publishedPolicy.map((clause) => (
                   <div
                     key={clause.id}
                     className="p-3.5 rounded bg-[#FAF3E1] border border-[#8C6D3F]/40 shadow-sm"
@@ -492,11 +494,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             <div className="flex items-center gap-2.5 text-[#D4AF37] pb-3 border-b border-[#8C6D3F]/40">
               <AlertTriangle className="w-5 h-5 shrink-0" />
               <h2 className="font-display text-base uppercase tracking-wider">
-                Reset Credit Council Demo?
+                Reload the official Round 2 draft?
               </h2>
             </div>
             <p className="text-xs text-[#D7C9B1] leading-relaxed mt-3">
-              This will clear all entered calculations, pinned Evidence Tray documents, revealed map nodes, saved Decision Slips, and reset the 45:00 timer and all six borrowers back to <strong>Not reviewed</strong>.
+              This reloads the latest team draft and official deadline from the server. Unsaved edits still waiting to synchronize may be discarded.
             </p>
             <div className="mt-5 flex items-center justify-end gap-2.5">
               <button
@@ -514,53 +516,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }}
                 className="px-4 py-1.5 rounded bg-[#6B2327] hover:bg-[#822B30] border border-[#D4AF37]/60 text-xs font-display uppercase tracking-wider text-[#F4EFE6] font-semibold"
               >
-                Confirm Reset
+                Reload Draft
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Developer Inspection Mode Modal (Strictly gated by ENABLE_DEVELOPER_INSPECTION_MODE && Ctrl+Shift+D) */}
-      {devModeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6">
-          <div className="w-full max-w-2xl rounded-md bg-[#1C130E] border-2 border-[#D4AF37] p-5 text-[#F4EFE6] shadow-2xl max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-[#8C6D3F]/40">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[#D4AF37]" />
-                <h2 className="font-display text-sm uppercase tracking-wider text-[#D4AF37]">
-                  Organizer Developer Inspection Mode (Ctrl+Shift+D)
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={onCloseDevMode}
-                className="p-1 rounded bg-[#2A1D17] text-[#D7C9B1] hover:text-[#F4EFE6]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="mt-3 overflow-y-auto space-y-2.5 pr-1 text-xs">
-              {Object.values(ORGANIZER_HIDDEN_ANSWERS).map((item) => (
-                <div
-                  key={item.borrowerId}
-                  className="p-3 rounded bg-[#2A1D17] border border-[#8C6D3F]/40"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-display font-bold uppercase text-[#D4AF37]">
-                      {item.borrowerId}
-                    </span>
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#1C130E] text-[#D7C9B1]">
-                      {item.category}
-                    </span>
-                  </div>
-                  <p className="text-[#F4EFE6] mt-1 leading-relaxed">{item.summary}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };

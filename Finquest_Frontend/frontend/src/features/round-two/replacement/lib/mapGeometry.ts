@@ -3,7 +3,7 @@ import {
   MapColumnIndex,
   MapEdge,
   MapNode,
-} from '../data/scenarioData';
+} from '../data/contracts';
 
 export const MAP_VIEWBOX_WIDTH = 1140;
 export const MAP_VIEWBOX_HEIGHT = 500;

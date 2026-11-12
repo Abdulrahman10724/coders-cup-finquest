@@ -16,7 +16,7 @@ import {
   DOSSIER_TAB_ORDER,
   DossierTabName,
   DocumentFieldItem,
-} from '../data/scenarioData';
+} from '../data/contracts';
 import { BorrowerWorkspaceState } from '../types/gameState';
 import { playDocumentMove } from '../lib/soundEffects';
 

@@ -33,6 +33,17 @@ def test_unimplemented_routes_fail_closed_with_consistent_errors():
     assert response.json()["error"]["request_id"] == response.headers["x-request-id"]
 
 
+def test_structured_domain_error_preserves_machine_code():
+    application = create_app(settings())
+    @application.get("/structured-error")
+    def structured_error():
+        raise HTTPException(409, {"code": "DRAFT_CONFLICT", "message": "Reload the team draft."})
+    response = TestClient(application).get("/structured-error")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "DRAFT_CONFLICT"
+    assert response.json()["error"]["message"] == "Reload the team draft."
+
+
 def test_competition_routes_require_verified_bearer_token():
     client = TestClient(create_app(settings()))
     response = client.get("/api/v1/me")

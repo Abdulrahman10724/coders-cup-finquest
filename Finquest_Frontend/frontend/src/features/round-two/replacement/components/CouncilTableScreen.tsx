@@ -1,15 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { LayoutGrid, List, Landmark, Check, ArrowRight } from 'lucide-react';
-import {
-  BORROWER_SCENARIOS,
-  BorrowerScenario,
-  TREASURY_TOTAL_GALLEONS,
-} from '../data/scenarioData';
+import type { BorrowerScenario } from '../data/contracts';
 import { GameState, getBorrowerReviewStatus } from '../types/gameState';
 import { playContractSeal, playDocumentMove } from '../lib/soundEffects';
 
 interface CouncilTableScreenProps {
   gameState: GameState;
+  borrowers: BorrowerScenario[];
+  treasuryTotal: number;
   onSelectBorrower: (borrowerId: string) => void;
   onOpenTreasury: () => void;
 }
@@ -151,12 +149,12 @@ export const SealMotifIcon: React.FC<{
  * Shared function that calculates the number of visible 3D coins (0..10) on the 400 G brass treasury disc
  * based on the total saved Approved allocations. Used identically on Council Table and Treasury.
  */
-export function computeVisibleTreasuryCoins(totalSavedApprovedG: number): number {
+export function computeVisibleTreasuryCoins(totalSavedApprovedG: number, treasuryTotal = 400): number {
   const remainingReserveRatio = Math.max(
     0,
-    Math.min(1, (TREASURY_TOTAL_GALLEONS - totalSavedApprovedG) / TREASURY_TOTAL_GALLEONS)
+    Math.min(1, (treasuryTotal - totalSavedApprovedG) / treasuryTotal)
   );
-  return totalSavedApprovedG >= TREASURY_TOTAL_GALLEONS
+  return totalSavedApprovedG >= treasuryTotal
     ? 0
     : Math.max(1, Math.round(remainingReserveRatio * 10));
 }
@@ -167,9 +165,10 @@ export function computeVisibleTreasuryCoins(totalSavedApprovedG: number): number
  */
 export const TreasuryShrinkingCoinStack: React.FC<{
   totalSavedApprovedG: number;
+  treasuryTotal?: number;
   animateDrop?: boolean;
-}> = ({ totalSavedApprovedG, animateDrop = false }) => {
-  const visibleCenterCoins = computeVisibleTreasuryCoins(totalSavedApprovedG);
+}> = ({ totalSavedApprovedG, treasuryTotal = 400, animateDrop = false }) => {
+  const visibleCenterCoins = computeVisibleTreasuryCoins(totalSavedApprovedG, treasuryTotal);
 
   return (
     <div
@@ -300,6 +299,8 @@ function readLastOpenedBorrower(): string | null {
 
 export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
   gameState,
+  borrowers,
+  treasuryTotal,
   onSelectBorrower,
   onOpenTreasury,
 }) => {
@@ -340,13 +341,13 @@ export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, []);
 
-  const reviewedCount = BORROWER_SCENARIOS.filter((b) => {
+  const reviewedCount = borrowers.filter((b) => {
     const bState = gameState.borrowers[b.id];
     return bState?.slipSaved && bState?.savedDecision !== null;
   }).length;
 
   // Calculate total saved Approved allocations so the central 400 G coin stack visibly shrinks
-  const totalSavedApprovedG = BORROWER_SCENARIOS.reduce((sum, b) => {
+  const totalSavedApprovedG = borrowers.reduce((sum, b) => {
     const bState = gameState.borrowers[b.id];
     if (bState?.slipSaved && bState.savedDecision?.status === 'Approved') {
       return sum + bState.savedDecision.allocation;
@@ -805,13 +806,14 @@ export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
                 {/* Dynamic Shrinking Gold Coin Stack in the Center (shared with Treasury) */}
                 <TreasuryShrinkingCoinStack
                   totalSavedApprovedG={totalSavedApprovedG}
+                  treasuryTotal={treasuryTotal}
                   animateDrop={playInitialEntrance}
                 />
 
                 {/* Engraved "400 G" Label */}
                 <div className="z-10 px-3 py-0.5 rounded bg-gradient-to-b from-[#D9B45F] to-[#9E782F] border border-[#F3EEE2]/60 shadow">
                   <span className="font-mono text-lg font-bold text-[#1B1612] tracking-wider leading-none">
-                    {TREASURY_TOTAL_GALLEONS} G
+                    {treasuryTotal} G
                   </span>
                 </div>
               </div>
@@ -820,7 +822,7 @@ export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
             {/* ==============================================================
                 SIX LARGE PORTRAIT PARCHMENT FOLDERS + FRONT BRASS NAMEPLATES
                 ============================================================== */}
-            {BORROWER_SCENARIOS.map((borrower, idx) => {
+            {borrowers.map((borrower, idx) => {
               const seat = FOLDER_SEATS[idx];
               const wax = NEUTRAL_WAX_PALETTE[borrower.id] ?? NEUTRAL_WAX_PALETTE.elara;
               const bState = gameState.borrowers[borrower.id];
@@ -1136,7 +1138,7 @@ export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#B08D4A]/25 text-[#F3EEE2]">
-                {BORROWER_SCENARIOS.map((borrower) => {
+                {borrowers.map((borrower) => {
                   const bState = gameState.borrowers[borrower.id];
                   const status = getBorrowerReviewStatus(bState);
                   return (

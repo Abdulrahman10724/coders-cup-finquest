@@ -5,10 +5,7 @@ import {
   Lock,
   FileSpreadsheet,
 } from 'lucide-react';
-import {
-  BORROWER_SCENARIOS,
-  TREASURY_TOTAL_GALLEONS,
-} from '../data/scenarioData';
+import type { BorrowerScenario } from '../data/contracts';
 import {
   ComplianceStampOption,
   GameState,
@@ -23,10 +20,12 @@ import {
 
 interface TreasuryScreenProps {
   gameState: GameState;
+  borrowers: BorrowerScenario[];
+  treasuryTotal: number;
   onEditBorrowerSlip: (borrowerId: string) => void;
   onJumpToCouncilFolder: (borrowerId: string) => void;
   onBackToCouncil?: () => void;
-  onSealPortfolio: () => void;
+  onSealPortfolio: () => Promise<boolean>;
 }
 
 /**
@@ -71,6 +70,8 @@ const SmallGoldCoinSvg: React.FC = () => (
 
 export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   gameState,
+  borrowers,
+  treasuryTotal,
   onEditBorrowerSlip,
   onJumpToCouncilFolder,
   onSealPortfolio,
@@ -80,7 +81,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   const [showReceiptModal, setShowReceiptModal] = useState(false);
 
   // Sum saved Approved allocations only (a borrower counts as Approved only when saved slip has allocation > 0, confirmed rate, and duration)
-  const totalAllocated = BORROWER_SCENARIOS.reduce((sum, b) => {
+  const totalAllocated = borrowers.reduce((sum, b) => {
     const bState = gameState.borrowers[b.id];
     if (bState?.slipSaved && bState.savedDecision?.status === 'Approved') {
       return sum + bState.savedDecision.allocation;
@@ -88,13 +89,13 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
     return sum;
   }, 0);
 
-  const isOverBudget = totalAllocated > TREASURY_TOTAL_GALLEONS;
-  const overBudgetAmount = Math.max(0, totalAllocated - TREASURY_TOTAL_GALLEONS);
+  const isOverBudget = totalAllocated > treasuryTotal;
+  const overBudgetAmount = Math.max(0, totalAllocated - treasuryTotal);
   // Remaining plaque never shows a negative number ("0 G" + "Over by X G" when over 400 G)
-  const displayRemainingG = Math.max(0, TREASURY_TOTAL_GALLEONS - totalAllocated);
+  const displayRemainingG = Math.max(0, treasuryTotal - totalAllocated);
 
   // Borrowers whose saved allocation exceeds their requested loan amount
-  const borrowersAboveRequest = BORROWER_SCENARIOS.filter((b) => {
+  const borrowersAboveRequest = borrowers.filter((b) => {
     const bState = gameState.borrowers[b.id];
     const saved = bState?.savedDecision;
     return (
@@ -105,7 +106,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   });
 
   // Borrowers that are not yet Approved or Rejected
-  const unreviewedBorrowers = BORROWER_SCENARIOS.filter((b) => {
+  const unreviewedBorrowers = borrowers.filter((b) => {
     const status = getBorrowerReviewStatus(gameState.borrowers[b.id]);
     return status !== 'Approved' && status !== 'Rejected';
   });
@@ -120,10 +121,9 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
     setConfirmSealOpen(false);
     if (gameState.soundEnabled) playTreasuryConfirm();
     setSealingAnim(true);
-    window.setTimeout(() => {
+    window.setTimeout(async () => {
       setSealingAnim(false);
-      onSealPortfolio();
-      setShowReceiptModal(true);
+      if (await onSealPortfolio()) setShowReceiptModal(true);
     }, 420);
   };
 
@@ -187,6 +187,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
               <div className="scale-90 xl:scale-100 origin-center z-10">
                 <TreasuryShrinkingCoinStack
                   totalSavedApprovedG={totalAllocated}
+                  treasuryTotal={treasuryTotal}
                   animateDrop={!gameState.reducedMotion}
                 />
               </div>
@@ -194,7 +195,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
               {/* Engraved "400 G" Label */}
               <div className="z-10 px-2.5 py-0.5 rounded bg-gradient-to-b from-[#D9B45F] to-[#9E782F] border border-[#F3EEE2]/60 shadow">
                 <span className="font-mono-tabular text-[15px] font-bold text-[#1B1612] tracking-wider leading-none block">
-                  {TREASURY_TOTAL_GALLEONS} G
+                  {treasuryTotal} G
                 </span>
               </div>
             </div>
@@ -210,7 +211,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
             <p className="text-[15px] text-[#EADFC4]/90 mt-1">
               Total Chamber Reserve:{' '}
               <strong className="font-mono-tabular text-[#D9B45F]">
-                {TREASURY_TOTAL_GALLEONS} G
+                {treasuryTotal} G
               </strong>
             </p>
           </div>
@@ -278,7 +279,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
 
         {/* Six Equal-Height Ledger Rows Filling the Available Space */}
         <div className="flex-1 min-h-0 flex flex-col divide-y divide-[#7A5824]/40">
-          {BORROWER_SCENARIOS.map((borrower, idx) => {
+          {borrowers.map((borrower, idx) => {
             const bState = gameState.borrowers[borrower.id];
             const status = getBorrowerReviewStatus(bState);
             const saved = bState?.savedDecision;
@@ -597,7 +598,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
 
               {canSealPortfolio && (
                 <div className="text-[15px] font-semibold text-[#F3EEE2]">
-                  All six borrower petitions have a saved decision within the 400 G reserve. Ready to seal the portfolio.
+                  All six borrower petitions have a saved decision within the {treasuryTotal} G reserve. Ready to seal the portfolio.
                 </div>
               )}
             </div>
@@ -722,7 +723,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
               <div className="flex items-start justify-between gap-4 pb-3 border-b-2 border-[#7A5824]">
                 <div>
                   <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded bg-[#2A1D17] text-[#D9B45F] border border-[#B08D4A] font-mono-tabular text-[13px] font-bold uppercase tracking-wider">
-                    Local Demo Receipt
+                    Official Round 2 Receipt
                   </div>
                   <h2
                     id="demo-receipt-title"
@@ -740,7 +741,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
               </div>
 
               <div className="my-3.5 flex items-center justify-between px-4 py-2.5 rounded ivory-marble-panel border border-[#7A5824] font-mono-tabular text-[15px] font-bold text-[#1B1612]">
-                <span>Chamber Reserve: 400 G</span>
+                    <span>Chamber Reserve: {treasuryTotal} G</span>
                 <span>Allocated: {totalAllocated} G</span>
                 <span>Remaining: {displayRemainingG} G</span>
               </div>
@@ -757,7 +758,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#7A5824]/40">
-                  {BORROWER_SCENARIOS.map((b) => {
+                  {borrowers.map((b) => {
                     const sd = gameState.borrowers[b.id]?.savedDecision;
                     const isApp = sd?.status === 'Approved';
                     return (
@@ -799,7 +800,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
 
             <div className="pt-4 mt-4 border-t border-[#7A5824] flex items-center justify-between gap-4">
               <span className="text-[13px] text-[#3A2A22] font-medium">
-                This is a local demo receipt recording your team&apos;s sealed portfolio on this device.
+                Authoritative receipt generated by the FinQuest Round 2 service.
               </span>
               <button
                 type="button"

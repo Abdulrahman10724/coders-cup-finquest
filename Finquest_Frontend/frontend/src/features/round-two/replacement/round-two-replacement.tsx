@@ -1,12 +1,8 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './round-two-replacement.css';
-import {
-  BORROWER_SCENARIOS,
-  DossierTabName,
-  ENABLE_DEVELOPER_INSPECTION_MODE,
-} from './data/scenarioData';
+import type { BorrowerScenario, DossierTabName, RoundTwoBootstrap } from './data/contracts';
 import {
   BorrowerTab,
   ComplianceStampOption,
@@ -23,9 +19,7 @@ import { DossierScreen } from './components/DossierScreen';
 import { MaraudersMapScreen } from './components/MaraudersMapScreen';
 import { DecisionSlipScreen } from './components/DecisionSlipScreen';
 import { TreasuryScreen } from './components/TreasuryScreen';
-
-const STORAGE_KEY = 'gringotts_credit_council_r2_restructured_v1';
-const subscribeToHydration = () => () => undefined;
+import { roundTwoApi } from './round-two-api';
 
 function getCurrentHHMM(): string {
   return new Date().toLocaleTimeString([], {
@@ -35,86 +29,119 @@ function getCurrentHHMM(): string {
   });
 }
 
-function loadPersistedState(): GameState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialGameState();
-    const parsed = JSON.parse(raw) as Partial<GameState>;
-    const initial = createInitialGameState();
-
-    // Ensure all 6 borrowers exist and merge persisted fields
-    const mergedBorrowers = { ...initial.borrowers };
-    if (parsed.borrowers) {
-      for (const b of BORROWER_SCENARIOS) {
-        if (parsed.borrowers[b.id]) {
-          mergedBorrowers[b.id] = {
-            ...initial.borrowers[b.id],
-            ...parsed.borrowers[b.id],
-            calculations: {
-              ...initial.borrowers[b.id].calculations,
-              ...(parsed.borrowers[b.id].calculations ?? {}),
-            },
-            recheckFlags: {
-              ...createInitialRecheckFlags(),
-              ...(parsed.borrowers[b.id].recheckFlags ?? {}),
-            },
-          };
-        }
-      }
-    }
-
-    return {
-      ...initial,
-      ...parsed,
-      // Always start session flag false on fresh load so first save of session plays the 1.2s sequence
-      hasPlayedFullSlipSealInSession: false,
-      roundStartTimestamp:
-        typeof parsed.roundStartTimestamp === 'number'
-          ? parsed.roundStartTimestamp
-          : initial.roundStartTimestamp,
-      borrowers: mergedBorrowers,
+function restoreServerState(scenarios: BorrowerScenario[], bootstrap: RoundTwoBootstrap): GameState {
+  const initial = createInitialGameState(scenarios);
+  const saved = bootstrap.draft.interface_state?.game_state as Partial<GameState> | undefined;
+  const mergedBorrowers = { ...initial.borrowers };
+  for (const borrower of scenarios) {
+    const value = saved?.borrowers?.[borrower.id];
+    if (!value) continue;
+    mergedBorrowers[borrower.id] = {
+      ...initial.borrowers[borrower.id], ...value,
+      calculations: { ...initial.borrowers[borrower.id].calculations, ...(value.calculations ?? {}) },
+      recheckFlags: { ...createInitialRecheckFlags(), ...(value.recheckFlags ?? {}) },
     };
-  } catch {
-    return createInitialGameState();
   }
+  return {
+    ...initial, ...saved, borrowers: mergedBorrowers,
+    roundStartTimestamp: Date.parse(bootstrap.session.started_at),
+    hasPlayedFullSlipSealInSession: false,
+    portfolioSealed: Boolean(bootstrap.contract),
+    sealedReferenceCode: bootstrap.contract?.receipt_code ?? null,
+    sealedTimestamp: bootstrap.contract?.finalized_at
+      ? new Date(bootstrap.contract.finalized_at).toLocaleString()
+      : null,
+  };
 }
 
 export default function App() {
-  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const [gameState, setGameState] = useState<GameState>(() => loadPersistedState());
-  const [devModeOpen, setDevModeOpen] = useState(false);
+  const [bootstrap, setBootstrap] = useState<RoundTwoBootstrap | null>(null);
+  const [gameState, setGameState] = useState<GameState>(null as unknown as GameState);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const revisionRef = useRef(0);
+  const skipAutosaveRef = useRef(true);
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const finalizeKeyRef = useRef<string | null>(null);
+  const borrowers = useMemo(
+    () => bootstrap?.scenario.public_content.borrowers.map((item) => item.context) ?? [],
+    [bootstrap],
+  );
+  const treasuryTotal = Number(bootstrap?.scenario.public_content.treasury_amount ?? 400);
+  const soundEnabled = gameState?.soundEnabled;
 
-  // Persist gameState to localStorage (including roundStartTimestamp)
   useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(gameState));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [gameState, hydrated]);
+    const controller = new AbortController();
+    roundTwoApi.bootstrap(controller.signal).then((data) => {
+      const scenarios = data.scenario.public_content.borrowers.map((item) => item.context);
+      revisionRef.current = data.draft.revision;
+      skipAutosaveRef.current = true;
+      setBootstrap(data);
+      setGameState(restoreServerState(scenarios, data));
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : 'Round 2 could not be loaded.');
+    });
+    return () => controller.abort();
+  }, []);
 
   // Sync acoustic engine state
   useEffect(() => {
-    soundFX.setEnabled(gameState.soundEnabled);
-  }, [gameState.soundEnabled]);
+    if (soundEnabled === undefined) return;
+    soundFX.setEnabled(soundEnabled);
+  }, [soundEnabled]);
 
-  // Developer Inspection Mode shortcut (Ctrl+Shift+D), strictly gated by ENABLE_DEVELOPER_INSPECTION_MODE
+  const persistState = useCallback((state: GameState) => {
+    const operation = saveChainRef.current.catch(() => undefined).then(async () => {
+      const decisions = borrowers.map((borrower) => {
+      const value = state.borrowers[borrower.id];
+      const allocation = value.isRejected ? 0 : Math.max(0, Number(value.allocationInput) || 0);
+      return {
+        borrower_id: borrower.id, rejected: value.isRejected, allocation: String(allocation),
+        annual_interest_rate: value.isRejected || value.ratePercent === null ? null : String(value.ratePercent),
+        rate_confirmed: value.rateLocked, duration_months: value.isRejected ? null : value.durationMonths,
+        compliance_assessment: value.complianceStamp, manual_calculations: value.calculations,
+        recheck_flags: value.recheckFlags,
+        evidence_citations: borrower.documents.filter((doc) => value.citedDocs[doc.id]?.cited)
+          .map((doc) => ({ document_id: doc.id, why: value.citedDocs[doc.id]?.why ?? '' })),
+        evidence_pins: value.pinnedDocIds, attestation: value.signature, saved: value.slipSaved,
+      };
+      });
+      const saved = await roundTwoApi.saveDraft({
+        allocations: Object.fromEntries(decisions.map((item) => [item.borrower_id, item.allocation])),
+        justification: '', evidence_references: [], expected_revision: revisionRef.current,
+        decisions, interface_state: { game_state: state },
+        graph_progress: Object.fromEntries(borrowers.map((item) => [item.id, state.borrowers[item.id].revealedMapNodeIds])),
+        scenario_version: bootstrap?.scenario.content_version,
+      });
+      revisionRef.current = saved.revision;
+      setSaveError('');
+      return saved;
+    });
+    saveChainRef.current = operation.then(() => undefined, () => undefined);
+    return operation;
+  }, [borrowers, bootstrap?.scenario.content_version]);
+
   useEffect(() => {
-    if (!ENABLE_DEVELOPER_INSPECTION_MODE) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && (e.key === 'D' || e.key === 'd')) {
-        e.preventDefault();
-        setDevModeOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+    if (!gameState || !bootstrap || gameState.portfolioSealed) return;
+    if (skipAutosaveRef.current) { skipAutosaveRef.current = false; return; }
+    const timer = window.setTimeout(() => {
+      void persistState(gameState).catch((reason: unknown) =>
+        setSaveError(reason instanceof Error ? reason.message : 'Draft save failed. Reload the official draft before continuing.'));
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [bootstrap, gameState, persistState]);
+
+  if (!gameState || !bootstrap) {
+    return <div className="round-two-replacement h-[100svh] w-full grid place-items-center bg-[#1C130E] text-[#F4EFE6]">
+      <div className="text-center"><div className="font-display text-xl text-[#D4AF37]">Credit Council records</div>
+        <p className="mt-2 text-sm">{loadError || 'Opening the official Round 2 ledger…'}</p>
+        {loadError ? <button className="mt-4 btn-gold-primary px-4 py-2" onClick={() => window.location.reload()}>Try again</button> : null}
+      </div>
+    </div>;
+  }
 
   const activeBorrower =
-    BORROWER_SCENARIOS.find((b) => b.id === gameState.activeBorrowerId) ??
-    BORROWER_SCENARIOS[0];
+    borrowers.find((b) => b.id === gameState.activeBorrowerId) ?? borrowers[0];
   const activeBorrowerState = gameState.borrowers[activeBorrower.id];
 
   // Navigation Handlers
@@ -566,7 +593,7 @@ export default function App() {
     setGameState((prev) => {
       const bId = prev.activeBorrowerId;
       const bState = prev.borrowers[bId];
-      const scenario = BORROWER_SCENARIOS.find((b) => b.id === bId);
+      const scenario = borrowers.find((b) => b.id === bId);
       const allocNum = bState.isRejected ? 0 : Math.max(0, Number(bState.allocationInput) || 0);
 
       const attachedEvidence = (scenario?.documents ?? [])
@@ -641,30 +668,36 @@ export default function App() {
     }));
   };
 
-  const handleSealPortfolio = () => {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const ss = String(now.getSeconds()).padStart(2, '0');
-    const refCode = `LOCAL-DEMO-R2-${hh}${mm}${ss}`;
-    const formattedTimestamp = `${now.toLocaleDateString()} · ${hh}:${mm}:${ss}`;
-    setGameState((prev) => ({
-      ...prev,
-      portfolioSealed: true,
-      sealedTimestamp: formattedTimestamp,
-      sealedReferenceCode: refCode,
-    }));
+  const handleSealPortfolio = async () => {
+    try {
+      let expectedRevision = revisionRef.current;
+      if (finalizeKeyRef.current === null) {
+        const saved = await persistState(gameState);
+        expectedRevision = saved.revision;
+        finalizeKeyRef.current = crypto.randomUUID();
+      } else {
+        await saveChainRef.current;
+        expectedRevision = revisionRef.current;
+      }
+      const receipt = await roundTwoApi.finalize({
+        idempotency_key: finalizeKeyRef.current, expected_revision: expectedRevision,
+      });
+      setGameState((prev) => ({
+        ...prev, portfolioSealed: true,
+        sealedTimestamp: new Date(receipt.finalized_at).toLocaleString(),
+        sealedReferenceCode: receipt.receipt_code ?? receipt.id,
+      }));
+      setBootstrap((prev) => prev ? ({ ...prev, contract: receipt, session: { ...prev.session, status: 'finalized' } }) : prev);
+      return true;
+    } catch (reason) {
+      setSaveError(reason instanceof Error ? reason.message : 'The portfolio could not be finalized.');
+      return false;
+    }
   };
 
   const handleResetDemo = () => {
-    const fresh = createInitialGameState();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-    setGameState(fresh);
+    window.location.reload();
   };
-
-  if (!hydrated) {
-    return <div className="round-two-replacement h-[100svh] w-full overflow-hidden bg-[#1C130E]" aria-busy="true" />;
-  }
 
   return (
     <div
@@ -675,6 +708,10 @@ export default function App() {
       {/* Slim 56px Top Navigation Bar */}
       <TopBar
         gameState={gameState}
+        borrowers={borrowers}
+        publishedPolicy={bootstrap.scenario.public_content.published_policy}
+        sessionEndsAt={bootstrap.session.ends_at}
+        serverNow={bootstrap.session.server_now}
         onBackToCouncil={handleBackToCouncil}
         onSelectBorrowerTab={handleSelectBorrowerTab}
         onOpenTreasury={() =>
@@ -688,9 +725,11 @@ export default function App() {
         }
         onResetDemo={handleResetDemo}
         onJumpToDossierTab={handleSelectDossierTab}
-        devModeOpen={devModeOpen}
-        onCloseDevMode={() => setDevModeOpen(false)}
       />
+
+      {saveError ? <div role="alert" className="absolute top-16 right-4 z-50 max-w-md border border-[#D4AF37] bg-[#2A1D17] px-4 py-2 text-sm text-[#F4EFE6] shadow-xl">
+        {saveError}
+      </div> : null}
 
       {/* Active Screen Viewport (Fits 1366x768 without scrolling the page) */}
       <main className="flex-1 w-full overflow-hidden">
@@ -704,6 +743,8 @@ export default function App() {
         {gameState.screen === 'council_table' && (
           <CouncilTableScreen
             gameState={gameState}
+            borrowers={borrowers}
+            treasuryTotal={treasuryTotal}
             onSelectBorrower={handleSelectBorrowerFromCouncil}
             onOpenTreasury={() =>
               setGameState((prev) => ({ ...prev, screen: 'treasury' }))
@@ -733,6 +774,7 @@ export default function App() {
             <MaraudersMapScreen
               key={activeBorrower.id}
               borrower={activeBorrower}
+              borrowers={borrowers}
               borrowerState={activeBorrowerState}
               onRevealNodeIds={handleRevealMapNodes}
               onOpenDossierDocument={handleSelectDossierTab}
@@ -748,6 +790,8 @@ export default function App() {
             <DecisionSlipScreen
               key={activeBorrower.id}
               borrower={activeBorrower}
+              borrowers={borrowers}
+              treasuryTotal={treasuryTotal}
               borrowerState={activeBorrowerState}
               allBorrowers={gameState.borrowers}
               portfolioSealed={gameState.portfolioSealed}
@@ -773,6 +817,8 @@ export default function App() {
         {gameState.screen === 'treasury' && (
           <TreasuryScreen
             gameState={gameState}
+            borrowers={borrowers}
+            treasuryTotal={treasuryTotal}
             onEditBorrowerSlip={handleEditBorrowerSlipFromTreasury}
             onJumpToCouncilFolder={handleJumpToCouncilFolderFromTreasury}
             onBackToCouncil={handleBackToCouncil}

@@ -16,14 +16,13 @@ import {
   ScrollText,
 } from 'lucide-react';
 import {
-  BORROWER_SCENARIOS,
   BorrowerScenario,
   DossierTabName,
   MapColumnIndex,
   MapEdge,
   MapNode,
   EdgeVerificationStatus,
-} from '../data/scenarioData';
+} from '../data/contracts';
 import { BorrowerWorkspaceState } from '../types/gameState';
 import { playDocumentMove } from '../lib/soundEffects';
 import {
@@ -47,6 +46,7 @@ import {
 
 interface MaraudersMapScreenProps {
   borrower: BorrowerScenario;
+  borrowers: BorrowerScenario[];
   borrowerState: BorrowerWorkspaceState;
   onRevealNodeIds: (nodeIds: string[]) => void;
   onOpenDossierDocument: (tab: DossierTabName) => void;
@@ -307,6 +307,7 @@ const TrackStatusSampleSvg: React.FC<{
 
 export const MaraudersMapScreen: React.FC<MaraudersMapScreenProps> = ({
   borrower,
+  borrowers,
   borrowerState,
   onRevealNodeIds,
   onOpenDossierDocument,
@@ -331,9 +332,9 @@ export const MaraudersMapScreen: React.FC<MaraudersMapScreenProps> = ({
   useEffect(() => {
     if (!hasRunDevGeometryValidation) {
       hasRunDevGeometryValidation = true;
-      validateAllBorrowerMapsGeometry(BORROWER_SCENARIOS, true);
+      validateAllBorrowerMapsGeometry(borrowers, true);
     }
-  }, []);
+  }, [borrowers]);
 
   // Reset inspector selection when switching borrowers
   useEffect(() => {

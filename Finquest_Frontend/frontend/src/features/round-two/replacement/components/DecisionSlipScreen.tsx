@@ -12,11 +12,7 @@ import {
   Stamp,
   Ban,
 } from 'lucide-react';
-import {
-  BORROWER_SCENARIOS,
-  BorrowerScenario,
-  TREASURY_TOTAL_GALLEONS,
-} from '../data/scenarioData';
+import type { BorrowerScenario } from '../data/contracts';
 import {
   BorrowerWorkspaceState,
   ComplianceStampOption,
@@ -30,6 +26,8 @@ import {
 
 interface DecisionSlipScreenProps {
   borrower: BorrowerScenario;
+  borrowers: BorrowerScenario[];
+  treasuryTotal: number;
   borrowerState: BorrowerWorkspaceState;
   allBorrowers: Record<string, BorrowerWorkspaceState>;
   portfolioSealed: boolean;
@@ -119,6 +117,8 @@ const BrassBookCorner: React.FC<{ position: 'tl' | 'tr' | 'bl' | 'br' }> = ({
 
 export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
   borrower,
+  borrowers,
+  treasuryTotal,
   borrowerState,
   allBorrowers,
   portfolioSealed,
@@ -265,7 +265,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
 
   // "Treasury remaining: N G" = 400 minus saved allocations of OTHER borrowers only
   const otherBorrowersAllocated = useMemo(() => {
-    return BORROWER_SCENARIOS.reduce((sum, b) => {
+    return borrowers.reduce((sum, b) => {
       if (b.id === borrower.id) return sum;
       const otherState = allBorrowers[b.id];
       if (
@@ -276,10 +276,10 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
       }
       return sum;
     }, 0);
-  }, [allBorrowers, borrower.id]);
+  }, [allBorrowers, borrower.id, borrowers]);
 
   const treasuryRemainingOtherBorrowers =
-    TREASURY_TOTAL_GALLEONS - otherBorrowersAllocated;
+    treasuryTotal - otherBorrowersAllocated;
 
   // =========================================================================
   // STEP 3 LOGIC: Missing Checklist, Seal & Save Slip & Wax Seal Animation

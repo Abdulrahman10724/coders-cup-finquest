@@ -47,8 +47,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
-        message = exc.detail if isinstance(exc.detail, str) else "Request could not be completed."
-        return error(request, exc.status_code, f"http_{exc.status_code}", message)
+        if isinstance(exc.detail, dict):
+            code = str(exc.detail.get("code", f"http_{exc.status_code}"))
+            message = str(exc.detail.get("message", "Request could not be completed."))
+        else:
+            code = f"http_{exc.status_code}"
+            message = exc.detail if isinstance(exc.detail, str) else "Request could not be completed."
+        return error(request, exc.status_code, code, message)
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(request: Request, _exc: RequestValidationError):
