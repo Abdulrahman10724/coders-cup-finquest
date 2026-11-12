@@ -8,12 +8,14 @@ import {
   Code2,
   Copy,
   Download,
+  Eye,
   FileCode2,
   FileSpreadsheet,
   Lightbulb,
   LoaderCircle,
   Play,
   RotateCcw,
+  ScrollText,
   Upload,
   X,
 } from "lucide-react";
@@ -42,7 +44,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 1 OF 7: DUPLICATE LEDGER AUDIT",
     prompt:
       "Inspect the raw ledger (gringotts_ledger_r1.csv). How many duplicate rows share an identical tx_code with an earlier row (i.e., extra copies that must be removed)?",
-    placeholder: "Enter finding for Question 1...",
+    placeholder: "",
     userAnswer: "",
     status: "current",
     thinkingHint: "",
@@ -53,7 +55,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 2 OF 7: CORRUPTED AMOUNT SANITIZATION",
     prompt:
       "After removing the duplicate tx_code rows, some rows have missing (NULL/NaN) values in amount_galleons, while others have ' G' text attached (e.g., '145 G'). Strip the ' G' text and drop rows where amount_galleons is missing. How many rows are dropped due to missing (NULL) amounts?",
-    placeholder: "Enter finding for Question 2...",
+    placeholder: "",
     userAnswer: "",
     status: "locked",
     thinkingHint: "",
@@ -64,7 +66,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 3 OF 7: ZERO & NEGATIVE AMOUNTS",
     prompt:
       "Gringotts banking rules strictly forbid transaction amounts of 0 or less (amount_galleons <= 0). In your remaining dataset, how many corrupted rows have amount_galleons <= 0? (Remove these rows before proceeding to Q4).",
-    placeholder: "Enter finding for Question 3...",
+    placeholder: "",
     userAnswer: "",
     status: "locked",
     thinkingHint:
@@ -76,7 +78,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 4 OF 7: RECONCILIATION MATH DISCREPANCY",
     prompt:
       "In a valid row, balance_after must equal balance_before + amount_galleons (for 'DEPOSIT') or balance_before - amount_galleons (for 'WITHDRAWAL' and 'TRANSFER'). Across your cleaned rows, what is the total missing gold (in Galleons) across all rows where the recorded balance_after does not match the expected math? (Remove these broken rows after calculating).",
-    placeholder: "Enter finding for Question 4...",
+    placeholder: "",
     userAnswer: "",
     status: "locked",
     thinkingHint:
@@ -88,7 +90,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 5 OF 7: THE ROGUE SHELL ENTITY",
     prompt:
       "Standardize counterparty_entity and account_holder (convert to uppercase, replace '_' and '-' with spaces, collapse multiple spaces, and strip leading/trailing whitespace). Which shell company (counterparty_entity) is secretly receiving 'TRANSFER' transactions from multiple dark vaults, and what is the total Galleons transferred into it?",
-    placeholder: "Enter finding for Question 5...",
+    placeholder: "",
     userAnswer: "",
     status: "locked",
     thinkingHint:
@@ -100,7 +102,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 6 OF 7: COMPROMISED VAULT FEEDERS",
     prompt:
       "Look at all valid transfers sent into MORSMORDRE HOLDINGS. How many distinct customer vaults (vault_id) funded it, and which single vault_id sent the highest total Galleons?",
-    placeholder: "Enter finding for Question 6...",
+    placeholder: "",
     userAnswer: "",
     status: "locked",
     thinkingHint:
@@ -112,7 +114,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 7 OF 7: THE ROUND 2 TROJAN BORROWER",
     prompt:
       "Now trace where MORSMORDRE HOLDINGS sends its gold (account_holder == 'MORSMORDRE HOLDINGS'). Which Round 2 loan applicant (counterparty_entity) is secretly receiving transfers from MORSMORDRE HOLDINGS, and what is the tx_code of the single largest transfer between them?",
-    placeholder: "Enter finding for Question 7...",
+    placeholder: "",
     userAnswer: "",
     status: "locked",
     thinkingHint:
@@ -124,8 +126,8 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "STAGE 8: FINAL CERTIFICATION & SEAL",
     prompt:
       "Review your recorded forensic findings, verify your continuous Python pipeline script, and attach your cleaned dataset (cleaned_ledger.csv) to permanently certify and seal Round 1.",
-    placeholder: "SEAL-GRINGOTTS-R1",
-    userAnswer: "SEAL-GRINGOTTS-R1",
+    placeholder: "",
+    userAnswer: "",
     status: "locked",
     thinkingHint: "",
   },
@@ -174,19 +176,33 @@ export function RoundOneAuditInterface({
 }) {
   const challengeId = challenge?.id || DEFAULT_CHALLENGE_ID;
 
-  // Questions State: Always merge with INITIAL_QUESTIONS so static fields (fullTitle, prompt, etc.) are never undefined
+  // Team-scoped storage keys so multiple teams never bleed answers or status on the same browser
+  const teamScope = useMemo(() => {
+    return (teamName || "default").trim().toLowerCase().replace(/[^a-z0-9]/g, "_");
+  }, [teamName]);
+
+  const answersStorageKey = `finquest_r1_answers_${teamScope}_${challengeId}`;
+  const workbenchStorageKey = `finquest_r1_pipeline_${teamScope}_${challengeId}`;
+  const submittedStorageKey = `finquest_r1_submitted_${teamScope}_${challengeId}`;
+  const submittedAtStorageKey = `finquest_r1_submitted_at_${teamScope}_${challengeId}`;
+
+  // Questions State: Only questions with non-empty answers can ever be "resolved"
   const [questions, setQuestions] = useState<QuestionItem[]>(() => {
     if (typeof window !== "undefined") {
       try {
-        const cached = localStorage.getItem("finquest_r1_answers_v5");
+        const cached = localStorage.getItem(answersStorageKey);
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && typeof parsed === "object") {
-            return INITIAL_QUESTIONS.map((base) => ({
-              ...base,
-              userAnswer: typeof parsed[base.number]?.userAnswer === "string" ? parsed[base.number].userAnswer : base.userAnswer,
-              status: parsed[base.number]?.status ?? base.status,
-            }));
+            return INITIAL_QUESTIONS.map((base) => {
+              const userAns = typeof parsed[base.number]?.userAnswer === "string" ? parsed[base.number].userAnswer.trim() : "";
+              const hasAnswer = userAns.length > 0;
+              return {
+                ...base,
+                userAnswer: userAns,
+                status: hasAnswer ? "resolved" : base.status,
+              };
+            });
           }
         }
       } catch {
@@ -201,13 +217,13 @@ export function RoundOneAuditInterface({
   const [saveStatus, setSaveStatus] = useState<string>("");
   const [showHint, setShowHint] = useState<boolean>(false);
 
-  // Submission Lockout State (Once submitted, permanently locked)
+  // Submission Lockout State (Scoped to current team)
   const [isSubmitted, setIsSubmitted] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     try {
       return (
-        localStorage.getItem(`finquest_r1_submitted_${challengeId}`) === "true" ||
-        localStorage.getItem("finquest_r1_submitted_v5") === "true"
+        localStorage.getItem(submittedStorageKey) === "true" ||
+        localStorage.getItem(`finquest_r1_submitted_${challengeId}`) === "true"
       );
     } catch {
       return false;
@@ -217,8 +233,8 @@ export function RoundOneAuditInterface({
     if (typeof window === "undefined") return "";
     try {
       return (
+        localStorage.getItem(submittedAtStorageKey) ||
         localStorage.getItem(`finquest_r1_submitted_at_${challengeId}`) ||
-        localStorage.getItem("finquest_r1_submitted_at_v5") ||
         ""
       );
     } catch {
@@ -230,7 +246,7 @@ export function RoundOneAuditInterface({
   const [showWorkbench, setShowWorkbench] = useState(false);
   const [workbenchCode, setWorkbenchCode] = useState<string>(() => {
     if (typeof window !== "undefined") {
-      return localStorage.getItem("finquest_r1_pipeline_code_v5") || MINIMAL_STARTER_CODE;
+      return localStorage.getItem(workbenchStorageKey) || MINIMAL_STARTER_CODE;
     }
     return MINIMAL_STARTER_CODE;
   });
@@ -255,13 +271,13 @@ export function RoundOneAuditInterface({
   const [isCompletionOpen, setIsCompletionOpen] = useState(false);
   const [isSubmittingFinal, setIsSubmittingFinal] = useState(false);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  const [uploadedScriptFile, setUploadedScriptFile] = useState<File | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string>("");
-  const [dragOver, setDragOver] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const stage8FileInputRef = useRef<HTMLInputElement>(null);
+  const pipelineFileInputRef = useRef<HTMLInputElement>(null);
   const answerInputId = useId();
 
   // Safely clamped activeStepIndex and activeQuestion — GUARANTEED never undefined
@@ -280,6 +296,7 @@ export function RoundOneAuditInterface({
             submitted_at?: string;
             finalized_at?: string;
             challenge_id: string;
+            structured_answer?: Record<string, string>;
           }>;
           drafts?: Array<{
             id: string;
@@ -303,16 +320,44 @@ export function RoundOneAuditInterface({
           const formatted = new Date(rawTime).toLocaleString();
           setSubmittedAtTime(formatted);
           try {
+            localStorage.setItem(submittedStorageKey, "true");
+            localStorage.setItem(submittedAtStorageKey, formatted);
             localStorage.setItem(`finquest_r1_submitted_${challengeId}`, "true");
-            localStorage.setItem("finquest_r1_submitted_v5", "true");
             localStorage.setItem(`finquest_r1_submitted_at_${challengeId}`, formatted);
           } catch {
             // ignore
           }
-          setQuestions((prev) => prev.map((q) => ({ ...q, status: "resolved" })));
+          setQuestions((prev) =>
+            prev.map((q) => {
+              const serverAns = existing.structured_answer?.[`q${q.number}_answer`];
+              const effectiveAns = typeof serverAns === "string" && serverAns.trim().length > 0 ? serverAns.trim() : q.userAnswer;
+              return {
+                ...q,
+                status: "resolved",
+                userAnswer: effectiveAns,
+              };
+            })
+          );
         } else {
-          // Team entered Round 1: ensure active draft in backend so /admin immediately shows Round 1 as in_progress (started)
-          void saveDraftAsync(questions);
+          // Restore draft answers from server if present
+          const draft = data.drafts?.find((d) => {
+            const dChallenge = String(d.challenge_id || "").toLowerCase().trim();
+            return dChallenge === normalizedTarget || dChallenge.startsWith("40000000");
+          });
+          if (draft?.structured_answer && Object.keys(draft.structured_answer).length > 0) {
+            setQuestions((prev) =>
+              prev.map((q) => {
+                const draftAns = draft.structured_answer?.[`q${q.number}_answer`];
+                const hasAns = typeof draftAns === "string" && draftAns.trim().length > 0;
+                return hasAns
+                  ? { ...q, userAnswer: draftAns.trim(), status: "resolved" }
+                  : { ...q, status: q.userAnswer.trim().length > 0 ? "resolved" : q.status };
+              })
+            );
+          }
+          if (draft?.code && typeof draft.code === "string" && draft.code.trim().length > 40) {
+            setWorkbenchCode(draft.code);
+          }
         }
       } catch {
         // offline or unauthenticated fallback
@@ -322,29 +367,29 @@ export function RoundOneAuditInterface({
     return () => {
       cancelled = true;
     };
-  }, [challengeId]);
+  }, [challengeId, answersStorageKey, submittedStorageKey, submittedAtStorageKey]);
 
-  // Persist answers state to local storage
+  // Persist answers state to team-scoped local storage
   useEffect(() => {
     try {
       const answersMap: Record<number, { userAnswer: string; status: string }> = {};
       questions.forEach((q) => {
         answersMap[q.number] = { userAnswer: q.userAnswer, status: q.status };
       });
-      localStorage.setItem("finquest_r1_answers_v5", JSON.stringify(answersMap));
+      localStorage.setItem(answersStorageKey, JSON.stringify(answersMap));
     } catch {
       // ignore
     }
-  }, [questions]);
+  }, [questions, answersStorageKey]);
 
-  // Persist workbench code
+  // Persist workbench code to team-scoped local storage
   useEffect(() => {
     try {
-      localStorage.setItem("finquest_r1_pipeline_code_v5", workbenchCode);
+      localStorage.setItem(workbenchStorageKey, workbenchCode);
     } catch {
       // ignore
     }
-  }, [workbenchCode]);
+  }, [workbenchCode, workbenchStorageKey]);
 
   // Sync active question input value when switching steps
   useEffect(() => {
@@ -504,8 +549,27 @@ export function RoundOneAuditInterface({
     }
   }
 
+  // Handle local Python script upload from computer (.py)
+  function handleScriptUpload(files: FileList | null) {
+    if (!files || files.length === 0 || isSubmitted) return;
+    const file = files[0];
+    setUploadedScriptFile(file);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const content = String(e.target?.result ?? "");
+      if (content.trim()) {
+        setWorkbenchCode(content);
+        playSound("validate");
+        const lines = content.trim().split("\n").length;
+        setSaveStatus(`✓ Attached local script: ${file.name} (${lines} lines · ${Math.round(file.size / 1024 || 1)} KB).`);
+        void saveDraftAsync(questions, content);
+      }
+    };
+    reader.readAsText(file);
+  }
+
   // Save draft to backend (AWAITED to avoid race conditions)
-  async function saveDraftAsync(updatedQuestions: QuestionItem[]): Promise<boolean> {
+  async function saveDraftAsync(updatedQuestions: QuestionItem[], overrideCode?: string): Promise<boolean> {
     const structured: Record<string, unknown> = {};
     updatedQuestions.forEach((q) => {
       structured[`q${q.number}_answer`] = q.userAnswer;
@@ -515,7 +579,7 @@ export function RoundOneAuditInterface({
       await apiRequest(`/submissions/${challengeId}/draft`, {
         method: "PUT",
         body: JSON.stringify({
-          code: workbenchCode || undefined,
+          code: overrideCode !== undefined ? overrideCode : (workbenchCode || undefined),
           structured_answer: structured,
         }),
       });
@@ -643,8 +707,9 @@ export function RoundOneAuditInterface({
       const timeStr = new Date().toLocaleString();
       setSubmittedAtTime(timeStr);
       try {
+        localStorage.setItem(submittedStorageKey, "true");
+        localStorage.setItem(submittedAtStorageKey, timeStr);
         localStorage.setItem(`finquest_r1_submitted_${challengeId}`, "true");
-        localStorage.setItem("finquest_r1_submitted_v5", "true");
         localStorage.setItem(`finquest_r1_submitted_at_${challengeId}`, timeStr);
       } catch {
         // ignore
@@ -666,8 +731,9 @@ export function RoundOneAuditInterface({
         const timeStr = new Date().toLocaleString();
         setSubmittedAtTime(timeStr);
         try {
+          localStorage.setItem(submittedStorageKey, "true");
+          localStorage.setItem(submittedAtStorageKey, timeStr);
           localStorage.setItem(`finquest_r1_submitted_${challengeId}`, "true");
-          localStorage.setItem("finquest_r1_submitted_v5", "true");
           localStorage.setItem(`finquest_r1_submitted_at_${challengeId}`, timeStr);
         } catch {
           // ignore
@@ -874,7 +940,10 @@ export function RoundOneAuditInterface({
         <div className="r1-stepper-row">
           {questions.map((q, idx) => {
             const isCurrentView = idx === safeStepIndex;
-            let stateClass = isSubmitted ? "resolved" : q.status;
+            const hasAnswer = Boolean(q.userAnswer && q.userAnswer.trim().length > 0);
+            const isResolved = isSubmitted || (q.status === "resolved" && hasAnswer);
+
+            let stateClass = isResolved ? "resolved" : q.status;
             if (isCurrentView && !isSubmitted && q.status !== "locked") {
               stateClass = "current";
             }
@@ -897,9 +966,9 @@ export function RoundOneAuditInterface({
                   {/* Clean Short Title */}
                   <div className="r1-step-title">{q.shortTitle}</div>
 
-                  {q.status === "resolved" || isSubmitted ? (
+                  {isResolved ? (
                     <div className="r1-step-status-tag resolved">{q.number === 8 ? "SEALED ✓" : "RECORDED ✓"}</div>
-                  ) : q.status === "current" ? (
+                  ) : isCurrentView || q.status === "current" ? (
                     <div className="r1-step-status-tag current">CURRENT</div>
                   ) : (
                     <div className="r1-step-status-tag locked">🔒 LOCKED</div>
@@ -978,7 +1047,7 @@ export function RoundOneAuditInterface({
                       className="r1-ornate-input-box"
                       value={currentAnswer}
                       onChange={(e) => setCurrentAnswer(e.target.value)}
-                      placeholder={activeQuestion.placeholder || "Enter your answer"}
+                      placeholder=""
                       autoComplete="off"
                       readOnly={isSubmitted}
                       onKeyDown={(e) => {
@@ -1023,14 +1092,14 @@ export function RoundOneAuditInterface({
                 {isSubmitted ? (
                   <div
                     style={{
-                      background: "rgba(18, 52, 44, 0.94)",
-                      border: "2px solid #4a9e88",
+                      background: "linear-gradient(135deg, rgba(13, 38, 28, 0.96) 0%, rgba(6, 22, 16, 0.98) 100%)",
+                      border: "2px solid #2d7a5b",
                       borderRadius: "10px",
                       padding: "1.1rem 1.35rem",
                       marginBottom: "1.25rem",
                       color: "#e2f8f3",
                       textAlign: "center",
-                      boxShadow: "0 6px 24px rgba(0,0,0,0.35)",
+                      boxShadow: "0 8px 30px rgba(0,0,0,0.55), inset 0 0 20px rgba(45, 122, 91, 0.25)",
                     }}
                   >
                     <div
@@ -1038,22 +1107,23 @@ export function RoundOneAuditInterface({
                         fontSize: "1.05rem",
                         fontWeight: 800,
                         letterSpacing: "0.08em",
-                        color: "#85f0d6",
+                        color: "#f8cf6a",
                         fontFamily: "var(--r1-font-cinzel)",
+                        textShadow: "0 0 12px rgba(248, 207, 106, 0.35)",
                       }}
                     >
                       ✓ OFFICIAL AUDIT SEALED &amp; IMMUTABLY COMMITTED
                     </div>
                     <div
                       style={{
-                        fontSize: "0.8rem",
-                        marginTop: "0.4rem",
-                        color: "#c1ede4",
+                        fontSize: "0.82rem",
+                        marginTop: "0.45rem",
+                        color: "#d1fae5",
                         fontFamily: "var(--r1-font-mono)",
-                        lineHeight: 1.45,
+                        lineHeight: 1.5,
                       }}
                     >
-                      {submittedAtTime ? <span>Lodged: <strong>{submittedAtTime}</strong> · </span> : null}
+                      {submittedAtTime ? <span>Lodged: <strong style={{ color: "#fef08a" }}>{submittedAtTime}</strong> · </span> : null}
                       Your team&apos;s forensic findings, official Python pipeline code, and cleaned CSV dataset have been permanently registered in the Gringotts Archives. Multiple submissions are strictly blocked.
                     </div>
                   </div>
@@ -1093,6 +1163,14 @@ export function RoundOneAuditInterface({
 
                 {/* 2. Official Single Python Pipeline Script Card */}
                 <div className="r1-stage8-file-box" style={{ marginTop: "1rem" }}>
+                  <input
+                    ref={pipelineFileInputRef}
+                    type="file"
+                    accept=".py,.txt"
+                    style={{ display: "none" }}
+                    disabled={isSubmitted}
+                    onChange={(e) => void handleScriptUpload(e.target.files)}
+                  />
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
                     <div style={{ textAlign: "left", display: "flex", alignItems: "center", gap: "0.75rem" }}>
                       <FileCode2 size={28} color="#b5832c" />
@@ -1101,22 +1179,38 @@ export function RoundOneAuditInterface({
                           Official Python Pipeline Script (audit_pipeline.py):
                         </strong>
                         <div style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#3a2714", marginTop: "2px" }}>
-                          {pipelineLinesCount > 10
+                          {uploadedScriptFile
+                            ? `✓ Attached script file: ${uploadedScriptFile.name} (${pipelineLinesCount} lines · ${Math.round(uploadedScriptFile.size / 1024 || 1)} KB)`
+                            : pipelineLinesCount > 10
                             ? `✓ Audit Pipeline Ready (${pipelineLinesCount} lines · Continuous script)`
-                            : "⚠ Starter template only. Complete your script in the Python Workbench."}
+                            : "⚠ Starter template only. Complete in workbench or upload your own .py file."}
                         </div>
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      className="r1-validate-finding-btn"
-                      onClick={openWorkbench}
-                      title="Open Python Forensic Workbench to edit script"
-                    >
-                      <Code2 size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} />
-                      {pipelineLinesCount > 10 ? "Inspect / Edit Code" : "Open Workbench"}
-                    </button>
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                      {!isSubmitted ? (
+                        <button
+                          type="button"
+                          className="r1-validate-finding-btn"
+                          onClick={() => pipelineFileInputRef.current?.click()}
+                          title="Upload python script (.py) from your computer"
+                        >
+                          <Upload size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} />
+                          Upload .py Script
+                        </button>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        className="r1-validate-finding-btn"
+                        onClick={openWorkbench}
+                        title="Open Python Forensic Workbench to inspect or edit script"
+                      >
+                        <Code2 size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} />
+                        {pipelineLinesCount > 10 ? "Inspect Code" : "Open Workbench"}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -1167,23 +1261,6 @@ export function RoundOneAuditInterface({
                 ) : null}
               </div>
             ) : null}
-
-            {/* PYTHON WORKBENCH CTA */}
-            <div className="r1-open-workbench-prompt">
-              <button
-                type="button"
-                className="r1-open-workbench-cta"
-                onClick={openWorkbench}
-              >
-                <div className="r1-cta-inner">
-                  <span className="r1-cta-icon">🐍</span>
-                  <span className="r1-cta-text">
-                    Open Python Workbench (Pipeline Script · gringotts_ledger_r1.csv)
-                  </span>
-                </div>
-                <span className="r1-cta-arrow">→</span>
-              </button>
-            </div>
           </div>
 
           {/* Bottom Navigation Buttons */}
@@ -1210,19 +1287,20 @@ export function RoundOneAuditInterface({
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "0.5rem",
-                  background: "rgba(16, 185, 129, 0.15)",
-                  border: "1px solid #10b981",
-                  color: "#34d399",
+                  background: "linear-gradient(135deg, rgba(16, 44, 34, 0.95), rgba(9, 28, 22, 0.95))",
+                  border: "1.5px solid #34a371",
+                  color: "#e2f8f0",
                   padding: "0.6rem 1.25rem",
                   borderRadius: "6px",
                   fontFamily: "var(--r1-font-mono)",
                   fontSize: "0.82rem",
                   fontWeight: 700,
                   letterSpacing: "0.06em",
+                  boxShadow: "0 0 14px rgba(52, 163, 113, 0.3)",
                 }}
               >
                 <span>AUDIT SEALED &amp; SUBMITTED</span>
-                <span style={{ fontSize: "1.15rem" }}>✓</span>
+                <span style={{ fontSize: "1.15rem", color: "#f8cf6a" }}>✓</span>
               </div>
             ) : (
               <button
@@ -1251,7 +1329,7 @@ export function RoundOneAuditInterface({
         <aside className="r1-docket-sidebar">
           <div className="r1-docket-heading">AUDIT DOCKET &amp; RESOURCES</div>
 
-          {/* RAZOR-SHARP ENVELOPE CARD */}
+          {/* RAZOR-SHARP ENVELOPE CARD WITH SHIMMER & GLOW */}
           <button
             type="button"
             className="r1-envelope-card-btn"
@@ -1271,124 +1349,39 @@ export function RoundOneAuditInterface({
             </div>
           </button>
 
-          {/* Drag & Drop Cleaned Evidence Upload Zone */}
-          <div
-            className={`r1-upload-dropzone ${dragOver ? "dragover" : ""} ${uploadedFile ? "has-file" : ""}`}
-            onDragOver={(e) => {
-              if (isSubmitted) return;
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => {
-              if (isSubmitted) return;
-              e.preventDefault();
-              setDragOver(false);
-              if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                void handleFileUpload(e.dataTransfer.files);
-              }
-            }}
-            onClick={() => !isSubmitted && fileInputRef.current?.click()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") !isSubmitted && fileInputRef.current?.click();
-            }}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv"
-              style={{ display: "none" }}
-              disabled={isSubmitted}
-              onChange={(e) => void handleFileUpload(e.target.files)}
-            />
+          {/* DEDICATED LEDGER SCHEMA SPECIFICATION CARD */}
+          <div className="r1-sidebar-schema-card">
+            <div className="r1-schema-card-header">
+              <div className="r1-schema-card-icon-title">
+                <ScrollText size={18} color="#f8cf6a" />
+                <span className="r1-schema-card-title">LEDGER SCHEMA</span>
+              </div>
+              <span className="r1-schema-badge">9 COLUMNS</span>
+            </div>
 
-            {uploadedFile ? (
-              <div>
-                <div
-                  style={{
-                    width: "42px",
-                    height: "42px",
-                    borderRadius: "50%",
-                    background: "rgba(71, 138, 128, 0.25)",
-                    border: "1.5px solid #63a19a",
-                    display: "grid",
-                    placeItems: "center",
-                    margin: "0 auto 0.7rem",
-                    color: "#9be2d8",
-                    fontWeight: 700,
-                  }}
-                >
-                  ✓
-                </div>
-                <div
-                  style={{
-                    fontFamily: "var(--r1-font-sans)",
-                    fontSize: "0.82rem",
-                    fontWeight: 700,
-                    color: "#d9ece9",
-                  }}
-                >
-                  EVIDENCE ATTACHED
-                </div>
-                <div
-                  style={{
-                    fontFamily: "var(--r1-font-mono)",
-                    fontSize: "0.68rem",
-                    color: "#8fd9ce",
-                    marginTop: "0.3rem",
-                    wordBreak: "break-all",
-                  }}
-                >
-                  {uploadedFile.name}
-                </div>
-                <div
-                  style={{
-                    fontFamily: "var(--r1-font-mono)",
-                    fontSize: "0.62rem",
-                    color: "#92a0b3",
-                    marginTop: "0.45rem",
-                  }}
-                >
-                  {isSubmitted ? "Sealed with submission" : (uploadStatus || "Click to replace file")}
-                </div>
-              </div>
-            ) : (
-              <div>
-                <Upload
-                  size={36}
-                  strokeWidth={1.8}
-                  color="#8c96a6"
-                  style={{ margin: "0 auto 0.85rem", display: "block" }}
-                />
-                <div
-                  style={{
-                    fontFamily: "var(--r1-font-sans)",
-                    fontSize: "0.84rem",
-                    fontWeight: 700,
-                    color: "#cfd6e2",
-                    letterSpacing: "0.04em",
-                    lineHeight: 1.35,
-                  }}
-                >
-                  DRAG &amp; DROP
-                  <br />
-                  CLEANED EVIDENCE
-                </div>
-                <div
-                  style={{
-                    fontFamily: "var(--r1-font-mono)",
-                    fontSize: "0.66rem",
-                    color: "#7b8494",
-                    marginTop: "0.45rem",
-                    letterSpacing: "0.08em",
-                  }}
-                >
-                  UPLOAD ZONE (.CSV)
-                </div>
-              </div>
-            )}
+            <p className="r1-schema-card-desc">
+              Gringotts technical specification for the 1,067 transactions in <code>gringotts_ledger_r1.csv</code>.
+            </p>
+
+            <div className="r1-schema-tags-grid">
+              <span className="r1-schema-tag">tx_code</span>
+              <span className="r1-schema-tag">vault_id</span>
+              <span className="r1-schema-tag">account_holder</span>
+              <span className="r1-schema-tag">counterparty_entity</span>
+              <span className="r1-schema-tag">amount_galleons</span>
+              <span className="r1-schema-tag">balance_after</span>
+              <span className="r1-schema-tag">tx_type</span>
+            </div>
+
+            <button
+              type="button"
+              className="r1-schema-inspect-btn"
+              onClick={() => setIsInspectorOpen(true)}
+              title="Inspect full data dictionary and column descriptions"
+            >
+              <Eye size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "5px" }} />
+              Inspect Full Schema Specification
+            </button>
           </div>
         </aside>
       </main>

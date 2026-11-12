@@ -1,54 +1,63 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Clock3, ShieldCheck } from "lucide-react";
+import Image from "next/image";
+import { ShieldCheck } from "lucide-react";
 import { useCompetition } from "@/features/competition/competition-provider";
-import { competitionApi } from "@/lib/api/client";
-import type { RoundDetail, SubmissionsResponse } from "@/types/api";
-import { OfficialCountdown } from "./official-countdown";
 import { VaultMission } from "./vault-mission";
 import { OwlDispatch } from "./owl-dispatch";
 import { SubmissionTracker } from "./submission-tracker";
 import { IntelligenceBulletin } from "./intelligence-bulletin";
+import { OfficialCountdown } from "./official-countdown";
 
 export function DashboardOverview() {
   const { me, activeRound, rounds, messages, refreshMessages } = useCompetition();
-  const [submissions, setSubmissions] = useState<SubmissionsResponse>();
-  const [detail, setDetail] = useState<RoundDetail>();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const activeRoundId = activeRound?.id;
 
-  useEffect(() => {
-    let current = true;
-    const roundRequest = activeRoundId ? competitionApi.round(activeRoundId) : Promise.resolve(undefined);
-    Promise.all([competitionApi.submissions(), roundRequest])
-      .then(([submissionData, roundDetail]) => {
-        if (!current) return;
-        setSubmissions(submissionData);
-        setDetail(roundDetail);
-      })
-      .catch((reason) => { if (current) setError(reason instanceof Error ? reason.message : "Submission state is unavailable."); })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
-  }, [activeRoundId]);
+  const displayMessage = messages[0];
 
-  const latestMessage = messages[0];
-  return <div className="dashboard-overview">
-    <header className="dashboard-title"><div><ShieldCheck aria-hidden="true" /><div><p className="section-kicker">Gringotts Special Investigations</p><h1>Investigation Desk</h1></div></div><p>Authoritative competition status from the Gringotts ledger.</p></header>
+  return (
+    <div className="dashboard-desk-container">
+      {/* Top Header with Authentic Victorian Crest */}
+      <header className="desk-header-wrap">
+        <Image
+          src="/assets/gringotts-top-crest-ultra.png"
+          alt="Gringotts Victorian Filigree Crest"
+          width={86}
+          height={40}
+          priority
+          className="desk-header-crest-top"
+        />
+        <span className="desk-header-kicker">GRINGOTTS SPECIAL INVESTIGATIONS</span>
+        <div className="desk-header-main-row">
+          <div className="desk-header-title-wrap">
+            <ShieldCheck className="desk-header-crest-icon" aria-hidden="true" />
+            <h1 className="desk-header-title">INVESTIGATION DESK</h1>
+          </div>
+          <span className="desk-header-subtitle">
+            Authoritative competition status from the Gringotts ledger
+          </span>
+        </div>
+      </header>
 
-    <section className="investigator-identity" aria-labelledby="identity-title">
-      <div><span id="identity-title">Investigator unit</span><strong>{me.team.name}</strong></div>
-      <div><Clock3 aria-hidden="true" /><span>Official competition countdown</span><strong><OfficialCountdown end={activeRound?.ends_at} serverTime={me.server_time} /></strong></div>
-    </section>
+      {/* Row 1: Upper Widgets — PURE CSS Bolted Plaque + 4K Pocket Watch */}
+      <section className="desk-upper-row" aria-label="Investigation Status Widgets">
+        <div className="desk-plaque-card" title={`Investigator Unit: ${me.team.name}`}>
+          <span className="desk-plaque-prefix">INVESTIGATOR UNIT //</span>
+          <span className="desk-plaque-name">{me.team.name}</span>
+        </div>
+        <OfficialCountdown end={activeRound?.ends_at} serverTime={me.server_time} />
+      </section>
 
-    <VaultMission activeRound={activeRound} rounds={rounds} />
+      {/* Row 2: Grand Mission & Vaults Panel — BOLTED BRONZE FRAME */}
+      <VaultMission activeRound={activeRound} rounds={rounds} />
 
-    <div className="dashboard-record-grid">
-      <OwlDispatch message={latestMessage} refresh={refreshMessages} />
-      <SubmissionTracker activeRound={activeRound} detail={detail} data={submissions} loading={loading} error={error} />
+      {/* Row 3: Owl Dispatch + Submission Tracker */}
+      <div className="desk-lower-grid">
+        <OwlDispatch message={displayMessage} refresh={refreshMessages} />
+        <SubmissionTracker activeRound={activeRound} />
+      </div>
+
+      {/* Row 4: Intelligence Bulletin Scroll — Pure CSS */}
+      <IntelligenceBulletin message={displayMessage} />
     </div>
-
-    <IntelligenceBulletin message={latestMessage} />
-  </div>;
+  );
 }

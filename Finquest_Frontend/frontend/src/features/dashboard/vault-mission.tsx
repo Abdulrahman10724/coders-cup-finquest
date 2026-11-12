@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
-import { ArrowRight, Check, LockKeyhole, Shield } from "lucide-react";
+import Image from "next/image";
+import { ArrowRight } from "lucide-react";
 import type { RoundSummary } from "@/types/api";
 
 function vaultState(round: RoundSummary) {
@@ -8,26 +11,134 @@ function vaultState(round: RoundSummary) {
   return "active";
 }
 
-export function VaultMission({ activeRound, rounds }: { activeRound?: RoundSummary; rounds: RoundSummary[] }) {
+export function VaultMission({
+  activeRound,
+  rounds,
+}: {
+  activeRound?: RoundSummary;
+  rounds: RoundSummary[];
+}) {
   const ordered = [...rounds].sort((a, b) => a.sequence - b.sequence).slice(0, 3);
-  return <section className="dashboard-mission" aria-labelledby="active-mission-title">
-    <div className="dashboard-mission-copy">
-      <div><p className="section-kicker">Active mission</p><span className={`mission-state mission-state-${activeRound?.state ?? "locked"}`}>{activeRound?.state ?? "awaiting release"}</span></div>
-      <h2 id="active-mission-title">{activeRound?.title ?? "The next vault remains sealed"}</h2>
-      <p>{activeRound?.objective ?? "Competition organizers have not released another investigation."}</p>
-      {activeRound ? <Link className="dashboard-enter-round" href={`/rounds/${activeRound.id}/cinematic`}>Enter Round {activeRound.sequence}<ArrowRight aria-hidden="true" /></Link> : null}
-    </div>
-    <div className="vault-progress" aria-label="Vault progress">
-      {ordered.map((round) => {
-        const state = vaultState(round);
-        const Icon = state === "locked" ? LockKeyhole : state === "completed" ? Check : Shield;
-        return <article key={round.id} className={`engraved-vault vault-${state}`}>
-          <div className="vault-door" aria-hidden="true"><span><Icon /></span></div>
-          <strong>Vault {String(round.sequence).padStart(2, "0")}</strong>
-          <span>{state === "locked" ? "Sealed" : round.title}</span>
-          <small>{state}</small>
-        </article>;
-      })}
-    </div>
-  </section>;
+
+  // Fallback defaults matching the reference image exactly with ultra 4K HD assets
+  const defaultVaults = [
+    {
+      sequence: 1,
+      title: "The Cursed Ledger",
+      status: "completed",
+      href: "/round-1",
+      img: "/assets/vault-medallion-01-ultra.png",
+      alt: "Vault 01 Bronze Gear Medallion",
+    },
+    {
+      sequence: 2,
+      title: "The Dark Lord's Treasury (TEST)",
+      status: "completed",
+      href: "/round-2",
+      img: "/assets/vault-medallion-02-ultra.png",
+      alt: "Vault 02 Bronze Gear Medallion",
+    },
+    {
+      sequence: 3,
+      title: "Sealed",
+      status: "locked",
+      href: undefined,
+      img: "/assets/vault-medallion-03-ultra.png",
+      alt: "Vault 03 Chained Iron Medallion",
+    },
+  ];
+
+  const roundNum = activeRound?.sequence ?? 1;
+  const isAwaiting = !activeRound || activeRound.state !== "active";
+  const missionTitle = isAwaiting ? "THE NEXT VAULT REMAINS SEALED" : (activeRound.title ? activeRound.title.toUpperCase() : `VAULT 0${roundNum}`);
+  const missionDesc = isAwaiting
+    ? "*Competition organizers have not released another investigation."
+    : (activeRound.objective ?? "Analyze the ledger and file your findings.");
+
+  return (
+    <section className="desk-mission-frame" aria-labelledby="active-mission-title">
+      {/* Left: Active Mission Summary */}
+      <div className="desk-mission-info">
+        <div className="desk-mission-header">
+          <span className="desk-mission-kicker">ACTIVE MISSION</span>
+          <span
+            className={`desk-mission-badge ${
+              !isAwaiting ? "badge-active" : "badge-awaiting"
+            }`}
+          >
+            {isAwaiting ? "Awaiting Release" : "ACTIVE"}
+          </span>
+        </div>
+
+        <h2 id="active-mission-title" className="desk-mission-title">
+          {missionTitle}
+        </h2>
+
+        <p className="desk-mission-desc">
+          {missionDesc}
+        </p>
+
+        {!isAwaiting ? (
+          <Link
+            className="desk-mission-action"
+            href={`/round-${roundNum}`}
+          >
+            <span>ENTER ROUND {roundNum}</span>
+            <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+        ) : null}
+      </div>
+
+      {/* Right: The 3 Vault Medallions (Touchable!) */}
+      <div className="desk-vaults-grid" aria-label="Vault Progress Medallions">
+        {defaultVaults.map((vault) => {
+          const roundData = ordered.find((r) => r.sequence === vault.sequence);
+          const state = roundData ? vaultState(roundData) : vault.status;
+          const displayTitle = roundData && state !== "locked" ? roundData.title : vault.title;
+          const isInteractive = Boolean(vault.href);
+
+          const content = (
+            <>
+              <div className="desk-vault-medallion-wrap">
+                <Image
+                  src={vault.img}
+                  alt={vault.alt}
+                  width={96}
+                  height={96}
+                  priority
+                  className="desk-vault-medallion-img"
+                />
+              </div>
+              <strong className="desk-vault-number">
+                Vault {String(vault.sequence).padStart(2, "0")}
+              </strong>
+              <span className="desk-vault-name">{displayTitle}</span>
+              <span className={`desk-vault-status ${state}`}>
+                {state.charAt(0).toUpperCase() + state.slice(1)}
+              </span>
+            </>
+          );
+
+          if (isInteractive && vault.href) {
+            return (
+              <Link
+                key={vault.sequence}
+                href={vault.href}
+                className="desk-vault-card interactive"
+                title={`Enter Vault ${vault.sequence}: ${displayTitle}`}
+              >
+                {content}
+              </Link>
+            );
+          }
+
+          return (
+            <div key={vault.sequence} className="desk-vault-card">
+              {content}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
 }

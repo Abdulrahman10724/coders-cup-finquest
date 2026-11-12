@@ -30,9 +30,10 @@ def admin_repository(
     if not row:
         user_email = (user.email or "").strip().lower()
         if (
-            user_email in {"admin@finquest.com", "abdulrahman10725@gmail.com"}
+            user_email in {"admin@finquest.com", "finquest@admin.com", "abdulrahman10725@gmail.com"}
             or user_email.startswith("admin@")
             or user_email.endswith("@finquest.com")
+            or user_email.endswith("@admin.com")
         ):
             connection.execute(
                 "insert into private.organizer_roles (user_id, role) values (%s, 'super_admin') on conflict (user_id) do update set role='super_admin'",

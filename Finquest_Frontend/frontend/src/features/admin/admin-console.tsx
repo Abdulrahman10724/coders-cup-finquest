@@ -37,17 +37,24 @@ export function TeamsConsole() {
   const load=useCallback(()=>adminApi.teams(query).then(setTeams).catch(e=>setError(e.message)),[query]);
   useEffect(() => {
     let active = true;
+    let inFlight = false;
     const fetchTeams = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (inFlight) return;
+      inFlight = true;
       adminApi.teams(query)
         .then((value) => {
           if (active) setTeams(value);
         })
         .catch((e) => {
           if (active) setError(e.message);
+        })
+        .finally(() => {
+          inFlight = false;
         });
     };
     fetchTeams();
-    const interval = setInterval(fetchTeams, 8000);
+    const interval = setInterval(fetchTeams, 20000);
     return () => {
       active = false;
       clearInterval(interval);
@@ -333,7 +340,11 @@ export function SubmissionConsole() {
   // Live Auto-Refresh teams every 6 seconds
   useEffect(() => {
     let active = true;
+    let inFlight = false;
     const fetchTeams = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (inFlight) return;
+      inFlight = true;
       adminApi.teams()
         .then((data) => {
           if (active) {
@@ -349,33 +360,43 @@ export function SubmissionConsole() {
         })
         .catch((e) => {
           if (active) setError(e.message);
+        })
+        .finally(() => {
+          inFlight = false;
         });
     };
 
     fetchTeams();
-    const interval = setInterval(fetchTeams, 6000);
+    const interval = setInterval(fetchTeams, 20000);
     return () => {
       active = false;
       clearInterval(interval);
     };
   }, []);
 
-  // When a team is selected, inspect and auto-refresh their review every 6 seconds
+  // When a team is selected, inspect and auto-refresh their review every 15 seconds
   useEffect(() => {
     if (!selected) return;
     let active = true;
+    let inFlight = false;
     const fetchReview = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (inFlight) return;
+      inFlight = true;
       adminApi.review(selected)
         .then((data) => {
           if (active) setReview(data);
         })
         .catch((e) => {
           if (active) setError(e instanceof Error ? e.message : "Review failed.");
+        })
+        .finally(() => {
+          inFlight = false;
         });
     };
 
     fetchReview();
-    const interval = setInterval(fetchReview, 6000);
+    const interval = setInterval(fetchReview, 15000);
     return () => {
       active = false;
       clearInterval(interval);
@@ -478,10 +499,14 @@ export function ResultsConsole() {
   const [error, setError] = useState("");
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
 
-  // Live Auto-Refresh Results every 6 seconds
+  // Live Auto-Refresh Results every 20 seconds with visibility & inFlight guards
   useEffect(() => {
     let active = true;
+    let inFlight = false;
     const fetchResults = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (inFlight) return;
+      inFlight = true;
       adminApi.results()
         .then((val) => {
           if (active) {
@@ -491,11 +516,14 @@ export function ResultsConsole() {
         })
         .catch((e) => {
           if (active) setError(e.message);
+        })
+        .finally(() => {
+          inFlight = false;
         });
     };
 
     fetchResults();
-    const interval = setInterval(fetchResults, 6000);
+    const interval = setInterval(fetchResults, 20000);
     return () => {
       active = false;
       clearInterval(interval);

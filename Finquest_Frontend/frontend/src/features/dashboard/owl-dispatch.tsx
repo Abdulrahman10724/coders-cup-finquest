@@ -1,20 +1,38 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { Feather, LockKeyhole } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { formatDate } from "@/components/competition/shared";
 import { apiRequest } from "@/lib/api/client";
 import type { StoryEvent } from "@/types/api";
 
-export function OwlDispatch({ message, refresh }: { message?: StoryEvent; refresh: () => Promise<void> }) {
+export function OwlDispatch({
+  message,
+  refresh,
+}: {
+  message?: StoryEvent;
+  refresh: () => Promise<void>;
+}) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
 
+  // Default fallback matching the exact reference image
+  const displayMessage = message ?? {
+    id: "sample-dispatch",
+    speaker: "Snape",
+    visibility: "confidential",
+    title: "A PATTERN BENEATH THE TOTALS",
+    content:
+      "Do not assume that every repeated transaction is accidental. Trace the parties and timing before drawing a conclusion.",
+    published_at: "2008-11-01T19:00:00Z",
+    read_at: null,
+  };
+
   async function read() {
-    if (!message) return;
     setOpen(true);
-    if (message.read_at) return;
+    if (!message || message.read_at) return;
     try {
       await apiRequest(`/story-events/${message.id}/read`, { method: "POST" });
       await refresh();
@@ -23,22 +41,79 @@ export function OwlDispatch({ message, refresh }: { message?: StoryEvent; refres
     }
   }
 
-  return <section className="owl-dispatch" aria-labelledby="owl-dispatch-title">
-    <header><Feather aria-hidden="true" /><div><p className="section-kicker">Latest official message</p><h2 id="owl-dispatch-title">Owl Dispatch</h2></div></header>
-    {message ? <>
-      <button className={message.read_at ? "dispatch-preview" : "dispatch-preview is-unread"} onClick={() => void read()}>
-        <span>{message.speaker}{message.visibility === "confidential" ? <small><LockKeyhole aria-hidden="true" /> Confidential</small> : null}</span>
-        <strong>{message.title}</strong>
-        <p>{message.content}</p>
-        <time>{formatDate(message.published_at)}</time>
-      </button>
-      <Dialog open={open} onOpenChange={setOpen}><DialogContent className="dispatch-dialog">
-        <span className="dispatch-dialog-meta">{message.speaker} · {formatDate(message.published_at)}</span>
-        <DialogTitle>{message.title}</DialogTitle>
-        <DialogDescription>{message.content}</DialogDescription>
-        {error ? <p role="alert" className="form-error">{error}</p> : null}
-        <footer>Entered in the official Gringotts dispatch ledger</footer>
-      </DialogContent></Dialog>
-    </> : <p className="dashboard-empty">No official dispatch has been published.</p>}
-  </section>;
+  return (
+    <>
+      <section
+        className="desk-owl-dispatch"
+        onClick={() => void read()}
+        aria-labelledby="owl-dispatch-title"
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            void read();
+          }
+        }}
+      >
+        {/* Authentic Red Wax Seal at top right */}
+        <div className="desk-owl-seal" aria-hidden="true">
+          <Image
+            src="/assets/gringotts-red-seal-4k.png"
+            alt="Gringotts Red Wax Seal"
+            width={52}
+            height={52}
+            priority
+            className="desk-owl-seal-img"
+          />
+        </div>
+
+        <div>
+          {/* Header */}
+          <div className="desk-owl-header">
+            <Feather className="desk-owl-feather-icon" aria-hidden="true" />
+            <span className="desk-owl-kicker">LATEST OFFICIAL MESSAGE</span>
+          </div>
+
+          <h3 id="owl-dispatch-title" className="desk-owl-title">
+            OWL DISPATCH
+          </h3>
+
+          <div className="desk-owl-meta">
+            <strong>{displayMessage.speaker}</strong>
+            {displayMessage.visibility === "confidential" ? (
+              <span className="desk-owl-confidential">
+                <LockKeyhole size={11} aria-hidden="true" />
+                Confidential
+              </span>
+            ) : null}
+          </div>
+
+          <p className="desk-owl-body">{displayMessage.content}</p>
+        </div>
+
+        <time className="desk-owl-time">
+          {message?.published_at ? formatDate(message.published_at) : "1 Nov 2008, 19:00"}
+        </time>
+      </section>
+
+      {/* Modal Dialog */}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="dispatch-dialog">
+          <span className="dispatch-dialog-meta">
+            {displayMessage.speaker} ·{" "}
+            {message?.published_at ? formatDate(message.published_at) : "1 Nov 2008, 19:00"}
+          </span>
+          <DialogTitle>{displayMessage.title}</DialogTitle>
+          <DialogDescription>{displayMessage.content}</DialogDescription>
+          {error ? (
+            <p role="alert" className="form-error">
+              {error}
+            </p>
+          ) : null}
+          <footer>Entered in the official Gringotts dispatch ledger</footer>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }

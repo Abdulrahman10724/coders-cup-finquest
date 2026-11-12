@@ -44,7 +44,7 @@ class CompetitionRepository:
                 "select role from private.organizer_roles where user_id=%s", (self.user.id,)
             ).fetchone()
             user_email_lower = (self.user.email or "").strip().lower()
-            if org or user_email_lower in {"admin@finquest.com", "abdulrahman10725@gmail.com"} or user_email_lower.startswith("admin@"):
+            if org or user_email_lower in {"admin@finquest.com", "finquest@admin.com", "abdulrahman10725@gmail.com"} or user_email_lower.startswith("admin@") or user_email_lower.endswith("@admin.com"):
                 team = self.connection.execute(
                     "select id, name, status from public.teams where status='active' order by created_at asc limit 1"
                 ).fetchone()

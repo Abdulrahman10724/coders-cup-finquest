@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, KeyRound, LoaderCircle } from "lucide-react";
+import Link from "next/link";
+import { LoaderCircle, Eye, EyeOff, Key } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { adminApi } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
@@ -14,22 +15,35 @@ export function LoginForm() {
   const [visible, setVisible] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(""); setPending(true);
+    event.preventDefault();
+    setError("");
+    setPending(true);
     const data = new FormData(event.currentTarget);
     const identifier = String(data.get("identifier") ?? "").trim().toLowerCase();
     const email = identifier.includes("@") ? identifier : `${identifier}@teams.finquest.invalid`;
+
     const { data: authData, error: authError } = await createClient().auth.signInWithPassword({
-      email, password: String(data.get("password") ?? ""),
+      email,
+      password: String(data.get("password") ?? ""),
     });
-    if (authError) { setError("The email or password was not accepted."); setPending(false); return; }
+
+    if (authError) {
+      setError("The team ID or access phrase was not accepted by the bank.");
+      setPending(false);
+      return;
+    }
+
     sessionStorage.removeItem("finquest-welcome-deadline");
+    const nextParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
     const isTeam = !identifier.includes("@") || email.endsWith("@teams.finquest.invalid");
+
     if (isTeam) {
       if (typeof window !== "undefined" && authData?.session?.access_token) {
         localStorage.setItem("finquest_participant_token", authData.session.access_token);
         localStorage.setItem("finquest_participant_email", email);
       }
-      router.replace("/welcome");
+      const target = nextParam && nextParam.startsWith("/") && !nextParam.startsWith("/admin") ? nextParam : "/welcome";
+      router.replace(target);
       router.refresh();
       return;
     }
@@ -40,7 +54,8 @@ export function LoginForm() {
         localStorage.setItem("finquest_admin_email", email);
       }
       await adminApi.me();
-      router.replace("/admin");
+      const target = nextParam && nextParam.startsWith("/") ? nextParam : "/admin";
+      router.replace(target);
       router.refresh();
       return;
     } catch (reason) {
@@ -49,7 +64,8 @@ export function LoginForm() {
           localStorage.setItem("finquest_participant_token", authData.session.access_token);
           localStorage.setItem("finquest_participant_email", email);
         }
-        router.replace("/welcome");
+        const target = nextParam && nextParam.startsWith("/") && !nextParam.startsWith("/admin") ? nextParam : "/welcome";
+        router.replace(target);
         router.refresh();
         return;
       } else {
@@ -60,18 +76,98 @@ export function LoginForm() {
     }
   }
 
-  return <form className="login-form" onSubmit={submit} aria-describedby={error ? "login-error" : undefined}>
-    <div className="field-group"><label htmlFor="identifier">Team Login ID or admin email</label>
-      <input id="identifier" name="identifier" type="text" autoComplete="username" spellCheck={false} required /></div>
-    <div className="field-group"><label htmlFor="password">Access phrase</label>
-      <div className="password-field"><input id="password" name="password" type={visible ? "text" : "password"} autoComplete="current-password" required />
-        <button type="button" className="icon-button" onClick={() => setVisible(value => !value)} aria-label={visible ? "Hide password" : "Show password"} aria-pressed={visible}>
-          {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-        </button></div></div>
-    {error ? <p id="login-error" className="form-error" role="alert">{error}</p> : null}
-    <button className="button button-gold login-submit" disabled={pending}>
-      {pending ? <LoaderCircle className="spin" aria-hidden="true" /> : <KeyRound aria-hidden="true" />} {pending ? "Verifying authority…" : "Enter investigation"}
-    </button>
-    <p className="form-help">Accounts are issued by competition organizers. Password managers and paste are supported.</p>
-  </form>;
+  return (
+    <form className="login-master-form" onSubmit={submit} aria-describedby={error ? "login-error-msg" : undefined}>
+      {/* Label 1: Team Login ID or admin email */}
+      <label htmlFor="identifier" className="login-label-id">
+        Team Login ID or admin email
+      </label>
+
+      {/* Input 1: Team Login ID */}
+      <input
+        id="identifier"
+        name="identifier"
+        type="text"
+        className="login-hitbox-id"
+        autoComplete="username"
+        spellCheck={false}
+        autoCapitalize="none"
+        required
+        disabled={pending}
+        aria-label="Team Login ID or admin email"
+      />
+
+      {/* Label 2: Access phrase */}
+      <label htmlFor="password" className="login-label-password">
+        Access phrase
+      </label>
+
+      {/* Input 2 container: Gold filigree box with inner input and eye toggle */}
+      <div className="login-password-container">
+        <input
+          id="password"
+          name="password"
+          type={visible ? "text" : "password"}
+          className="login-password-field"
+          autoComplete="current-password"
+          required
+          disabled={pending}
+          aria-label="Access phrase"
+        />
+
+        {/* Eye toggle button with vector icon */}
+        <button
+          type="button"
+          className="login-password-eye-btn"
+          onClick={() => setVisible((prev) => !prev)}
+          aria-label={visible ? "Hide access phrase" : "Show access phrase"}
+          title={visible ? "Hide access phrase" : "Show access phrase"}
+        >
+          {visible ? (
+            <EyeOff size={16} className="login-eye-icon" aria-hidden="true" />
+          ) : (
+            <Eye size={16} className="login-eye-icon" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      {/* Submit button: vector key icon + "Enter investigation" */}
+      <button
+        type="submit"
+        className="login-hitbox-submit"
+        disabled={pending}
+        aria-label="Enter investigation"
+        title="Enter investigation"
+      >
+        {pending ? (
+          <span className="login-submit-spinner-overlay">
+            <LoaderCircle className="animate-spin" size={14} aria-hidden="true" />
+            <span>Verifying...</span>
+          </span>
+        ) : (
+          <span className="login-submit-content">
+            <Key size={15} className="login-submit-key-icon" aria-hidden="true" />
+            <span className="login-submit-text">Enter investigation</span>
+          </span>
+        )}
+      </button>
+
+      {/* Error message toast */}
+      {error ? (
+        <div id="login-error-msg" className="login-master-error-toast" role="alert">
+          {error}
+        </div>
+      ) : null}
+
+      {/* Return link: "Return to the public entrance" */}
+      <Link
+        href="/"
+        className="login-hitbox-return"
+        aria-label="Return to the public entrance"
+        title="Return to the public entrance"
+      >
+        Return to the public entrance
+      </Link>
+    </form>
+  );
 }

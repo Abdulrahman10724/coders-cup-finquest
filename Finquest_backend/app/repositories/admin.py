@@ -62,8 +62,21 @@ class AdminRepository:
                join public.challenges ch on ch.id=s.challenge_id join public.rounds r on r.id=ch.round_id
                order by s.submitted_at desc limit 8"""
         ).fetchall()
-        return {**counts, **roster, "rounds": rounds,
-                "round_completion": {str(row["sequence"]): row["completed"] for row in submission_counts},
+        counts_dict = dict(counts) if isinstance(counts, dict) else (
+            {"total_teams": counts[0], "active_teams": counts[1], "inactive_teams": counts[2]}
+            if counts and len(counts) >= 3 else {"total_teams": 0, "active_teams": 0, "inactive_teams": 0}
+        )
+        roster_dict = dict(roster) if isinstance(roster, dict) else (
+            {"total_participants": roster[0]} if roster and len(roster) >= 1 else {"total_participants": 0}
+        )
+        completion_dict = {}
+        for row in (submission_counts or []):
+            if isinstance(row, dict):
+                completion_dict[str(row["sequence"])] = row["completed"]
+            elif len(row) >= 2:
+                completion_dict[str(row[0])] = row[1]
+        return {**counts_dict, **roster_dict, "rounds": rounds,
+                "round_completion": completion_dict,
                 "recent_submissions": recent, "server_time": datetime.now(timezone.utc)}
 
     def teams(self, search: str | None = None, status: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
@@ -84,33 +97,71 @@ class AdminRepository:
         where = "where " + " and ".join(clauses) if clauses else ""
         params.extend([limit, offset])
         return self.connection.execute(
-            f"""select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,
-                       roster.captain,roster.captain_email,coalesce(roster.member_count,0)::int member_count,
-                       case when exists(select 1 from public.submissions s join public.challenges c on c.id=s.challenge_id join public.rounds r on r.id=c.round_id where s.team_id=t.id and r.sequence=1) then 'submitted'
-                            when exists(select 1 from public.submission_drafts sd join public.challenges c on c.id=sd.challenge_id join public.rounds r on r.id=c.round_id where sd.team_id=t.id and r.sequence=1) then 'in_progress'
+            f"""with matched_teams as (
+                   select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status
+                   from public.teams t left join private.team_login_accounts a on a.team_id=t.id
+                   {where} order by t.created_at desc limit %s offset %s
+                ),
+                roster_agg as (
+                   select r.team_id,
+                          max(r.display_name) filter(where r.designation='captain') captain,
+                          max(r.contact_email) filter(where r.designation='captain') captain_email,
+                          count(*)::int member_count
+                   from public.team_roster r
+                   where r.team_id in (select id from matched_teams)
+                   group by r.team_id
+                ),
+                r1_submissions as (
+                   select s.team_id,
+                          max(s.submitted_at) max_submitted_at,
+                          (array_agg(coalesce(er.automated_score, sc.automated_score) order by s.version desc))[1] round_1_score
+                   from public.submissions s
+                   join public.challenges c on c.id=s.challenge_id
+                   join public.rounds r on r.id=c.round_id and r.sequence=1
+                   left join public.evaluation_results er on er.submission_id=s.id
+                   left join public.scores sc on sc.round_id=r.id and sc.team_id=s.team_id
+                   where s.team_id in (select id from matched_teams)
+                   group by s.team_id
+                ),
+                r1_drafts as (
+                   select distinct sd.team_id
+                   from public.submission_drafts sd
+                   join public.challenges c on c.id=sd.challenge_id
+                   join public.rounds r on r.id=c.round_id and r.sequence=1
+                   where sd.team_id in (select id from matched_teams)
+                ),
+                r2_contracts as (
+                   select distinct lc.team_id
+                   from public.loan_contracts lc
+                   where lc.team_id in (select id from matched_teams)
+                ),
+                r3_sessions as (
+                   select gs.team_id,
+                          max(case when gs.turn_status='finalized' then 1 else 0 end) is_finalized,
+                          max(gs.updated_at) max_updated_at
+                   from public.round3_game_sessions gs
+                   where gs.team_id in (select id from matched_teams)
+                   group by gs.team_id
+                )
+                select mt.id,mt.name,mt.status,mt.created_at,mt.login_id,mt.login_status,
+                       ros.captain,ros.captain_email,coalesce(ros.member_count,0)::int member_count,
+                       case when r1s.team_id is not null then 'submitted'
+                            when r1d.team_id is not null then 'in_progress'
                             else 'not_started' end round_1_status,
-                       case when exists(select 1 from public.loan_contracts lc where lc.team_id=t.id) then 'finalized' else 'not_started' end round_2_status,
-                       case when exists(select 1 from public.round3_game_sessions gs where gs.team_id=t.id and gs.turn_status='finalized') then 'completed' when exists(select 1 from public.round3_game_sessions gs where gs.team_id=t.id) then 'in_progress' else 'not_started' end round_3_status,
-                       coalesce(
-                         (select er.automated_score from public.submissions s
-                          join public.challenges c on c.id=s.challenge_id
-                          join public.rounds r on r.id=c.round_id
-                          left join public.evaluation_results er on er.submission_id=s.id
-                          where s.team_id=t.id and r.sequence=1 order by s.version desc limit 1),
-                         (select sc.automated_score from public.scores sc
-                          join public.rounds r on r.id=sc.round_id
-                          where sc.team_id=t.id and r.sequence=1 limit 1)
-                       ) round_1_score,
-                       greatest((select max(s.submitted_at) from public.submissions s where s.team_id=t.id),
-                                (select max(gs.updated_at) from public.round3_game_sessions gs where gs.team_id=t.id),
-                                t.created_at) last_activity_at
-                from public.teams t left join private.team_login_accounts a on a.team_id=t.id
-                left join lateral (
-                  select max(display_name) filter(where designation='captain') captain,
-                         max(contact_email) filter(where designation='captain') captain_email,
-                         count(*) member_count from public.team_roster where team_id=t.id
-                ) roster on true
-                {where} order by t.created_at desc limit %s offset %s""", params,
+                       case when r2c.team_id is not null then 'finalized'
+                            else 'not_started' end round_2_status,
+                       case when r3s.is_finalized=1 then 'completed'
+                            when r3s.team_id is not null then 'in_progress'
+                            else 'not_started' end round_3_status,
+                       r1s.round_1_score,
+                       greatest(r1s.max_submitted_at, r3s.max_updated_at, mt.created_at) last_activity_at
+                from matched_teams mt
+                left join roster_agg ros on ros.team_id=mt.id
+                left join r1_submissions r1s on r1s.team_id=mt.id
+                left join r1_drafts r1d on r1d.team_id=mt.id
+                left join r2_contracts r2c on r2c.team_id=mt.id
+                left join r3_sessions r3s on r3s.team_id=mt.id
+                order by mt.created_at desc""", params,
         ).fetchall()
 
     def team_detail(self, team_id: UUID) -> dict:
@@ -313,7 +364,16 @@ class AdminRepository:
                   "accumulated": row["accumulated_pause_seconds"], "extension": row["extension_seconds"]}
         if action == "schedule": values["state"] = "scheduled"
         elif action in {"open", "start"}:
-            values.update(state="open", started_at=row["started_at"] or now, paused_at=None)
+            allocated = self.connection.execute(
+                "select allocated_minutes from public.competition_schedule_rounds where round_id=%s", (round_id,)
+            ).fetchone()
+            alloc_mins = allocated["allocated_minutes"] if allocated and allocated["allocated_minutes"] else 50
+            total_window_secs = (alloc_mins * 60) + row["extension_seconds"] + row["accumulated_pause_seconds"]
+            is_expired = bool(row["started_at"] and (row["started_at"] + timedelta(seconds=total_window_secs) <= now))
+            if not row["started_at"] or is_expired:
+                values.update(state="open", started_at=now, paused_at=None, accumulated=0, extension=0)
+            else:
+                values.update(state="open", started_at=row["started_at"], paused_at=None)
         elif action == "pause": values.update(state="paused", paused_at=now)
         elif action == "resume":
             values.update(state="open", paused_at=None,
@@ -324,7 +384,17 @@ class AdminRepository:
             # only the timer window; immutable submissions and prior timer events remain.
             values.update(state="locked", started_at=None, paused_at=None, accumulated=0, extension=0)
         elif action == "close": values.update(state="closed", paused_at=None)
-        elif action == "extend": values["extension"] += extension_minutes * 60
+        elif action == "extend":
+            allocated = self.connection.execute(
+                "select allocated_minutes from public.competition_schedule_rounds where round_id=%s", (round_id,)
+            ).fetchone()
+            alloc_mins = allocated["allocated_minutes"] if allocated and allocated["allocated_minutes"] else 50
+            total_window_secs = (alloc_mins * 60) + row["extension_seconds"] + row["accumulated_pause_seconds"]
+            if row["started_at"] and (row["started_at"] + timedelta(seconds=total_window_secs) < now):
+                past_deficit = int((now - (row["started_at"] + timedelta(seconds=total_window_secs))).total_seconds())
+                values["extension"] += past_deficit + (extension_minutes * 60)
+            else:
+                values["extension"] += extension_minutes * 60
         updated = self.connection.execute(
             """update public.round_runtime_controls set state=%s,started_at=%s,paused_at=%s,
                       accumulated_pause_seconds=%s,extension_seconds=%s,revision=revision+1,

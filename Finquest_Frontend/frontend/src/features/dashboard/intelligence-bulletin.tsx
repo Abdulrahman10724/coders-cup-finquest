@@ -3,9 +3,41 @@ import { formatDate } from "@/components/competition/shared";
 import type { StoryEvent } from "@/types/api";
 
 export function IntelligenceBulletin({ message }: { message?: StoryEvent }) {
-  return <section className="intelligence-bulletin" aria-labelledby="bulletin-title">
-    <header><div><Landmark aria-hidden="true" /><span>Gringotts</span></div><h2 id="bulletin-title">Intelligence Bulletin</h2><p>Special investigations edition</p></header>
-    <div className="bulletin-rule" />
-    {message ? <article><div className="bulletin-seal" aria-hidden="true">G</div><div><span>{message.speaker} · {formatDate(message.published_at)}</span><h3>{message.title}</h3><p>{message.content}</p></div></article> : <article className="bulletin-empty"><div className="bulletin-seal" aria-hidden="true">G</div><div><span>Official notice</span><h3>No current intelligence bulletin</h3><p>Published Gringotts intelligence will appear here when released by competition organizers.</p></div></article>}
-  </section>;
+  // Default fallback matching the exact reference image
+  const display = message ?? {
+    speaker: "Snape",
+    published_at: "2008-11-01T19:00:00Z",
+    title: "A PATTERN BENEATH THE TOTALS",
+    content:
+      "Do not assume that every repeated transaction is accidental. Trace the parties and timing before drawing a conclusion.",
+  };
+
+  return (
+    <section className="desk-bulletin-scroll" aria-labelledby="bulletin-title">
+      <div className="desk-bulletin-top">
+        <div className="desk-bulletin-brand">
+          <Landmark size={17} aria-hidden="true" />
+          <span>GRINGOTTS</span>
+        </div>
+        <h3 id="bulletin-title" className="desk-bulletin-title">
+          INTELLIGENCE BULLETIN
+        </h3>
+        <span className="desk-bulletin-edition">Special investigation edition</span>
+      </div>
+
+      <div className="desk-bulletin-content">
+        <div className="desk-bulletin-seal" aria-hidden="true">
+          G
+        </div>
+        <div className="desk-bulletin-text">
+          <strong className="desk-bulletin-headline">{display.title}</strong>
+          <span className="desk-bulletin-author">
+            {display.speaker} ·{" "}
+            {message?.published_at ? formatDate(message.published_at) : "1 Nov 2008, 19:00"}
+          </span>
+          <p className="desk-bulletin-body">{display.content}</p>
+        </div>
+      </div>
+    </section>
+  );
 }

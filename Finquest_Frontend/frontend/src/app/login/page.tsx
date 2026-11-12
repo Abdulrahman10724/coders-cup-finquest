@@ -1,25 +1,79 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Building2, ShieldCheck } from "lucide-react";
-import { BankSeal, Wordmark } from "@/components/brand";
 import { LoginForm } from "@/features/auth/login-form";
+import "@/styles/login-redesign.css";
 
-export const metadata: Metadata = { title: "Participant access" };
+export const metadata: Metadata = {
+  title: "Authorized Investigation Portal | Gringotts Special Investigations",
+  description: "Present the credentials issued to your investigation unit. Gringotts Special Investigations portal.",
+};
 
-export default async function LoginPage() {
-  return <main id="main-content" className="login-page">
-    <section className="login-identity" aria-labelledby="login-title">
-      <Link href="/" className="login-wordmark"><Wordmark /></Link>
-      <div className="login-seal"><BankSeal /></div>
-      <p className="login-authority"><ShieldCheck aria-hidden="true" /> Authorized investigation portal</p>
-      <h1 id="login-title">The bank remembers every signature.</h1>
-      <p>Present the credentials issued to your investigation unit. Your team, evidence and official submissions remain isolated from every other unit.</p>
-      <div className="login-institution"><Building2 aria-hidden="true" /><span>Gringotts Special Investigations<br /><small>Competition operations desk</small></span></div>
-    </section>
-    <section className="login-panel" aria-label="Participant sign in">
-      <div><p className="section-kicker">Identity verification</p><h2>Enter your credentials</h2><p>Access is monitored and recorded in the official audit ledger.</p></div>
-      <LoginForm />
-      <Link href="/" className="quiet-link">Return to the public entrance</Link>
-    </section>
-  </main>;
+export default function LoginPage() {
+  return (
+    <main id="main-content" className="login-viewport-container">
+      <div className="login-master-stage">
+        {/* Left Hero Area: 100% Native Vector Typography */}
+        <aside className="login-hero-container" aria-label="Portal Introduction">
+          {/* Top Brand Logo */}
+          <div className="login-hero-brand-block">
+            <span className="login-hero-brand-title">FINQUEST</span>
+            <span className="login-hero-brand-sub">The Gringotts Chronicles</span>
+          </div>
+
+          {/* Gold Bank Crest Emblem Badge */}
+          <div className="login-hero-emblem-badge" aria-hidden="true">
+            <svg className="login-hero-emblem-icon" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2L2 7V9H22V7L12 2ZM4 11V18H7V11H4ZM10 11V18H14V11H10ZM17 11V18H20V11H17ZM2 20V22H22V20H2Z" />
+            </svg>
+            <span className="login-hero-emblem-text">AUTHORIZED</span>
+          </div>
+
+          <div className="login-hero-middle">
+            {/* Eyebrow / Kicker */}
+            <div className="login-hero-eyebrow">
+              <svg className="login-hero-shield-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="M9 12l2 2 4-4" />
+              </svg>
+              <span>AUTHORIZED INVESTIGATION PORTAL</span>
+            </div>
+
+            {/* Monumental Hero Headline */}
+            <h1 className="login-hero-headline">
+              THE BANK<br />
+              REMEMBERS<br />
+              EVERY SIGNATURE.
+            </h1>
+
+            {/* Body paragraph */}
+            <p className="login-hero-body">
+              Present the credentials issued to your investigation unit. Your team, evidence and official submissions remain isolated from every other unit.
+            </p>
+          </div>
+
+          {/* Bottom Left Footer */}
+          <div className="login-hero-footer">
+            <div className="login-hero-footer-title">
+              <svg className="login-hero-footer-icon" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 2L2 7V9H22V7L12 2ZM4 11V18H7V11H4ZM10 11V18H14V11H10ZM17 11V18H20V11H17ZM2 20V22H22V20H2Z" />
+              </svg>
+              <span>GRINGOTTS SPECIAL INVESTIGATIONS</span>
+            </div>
+            <span className="login-hero-footer-sub">Competition investigation desk</span>
+          </div>
+        </aside>
+
+        {/* Right Card Header: Native Vector Typography */}
+        <div className="login-card-header-clean">
+          <p className="login-card-kicker">IDENTITY VERIFICATION</p>
+          <h2 className="login-card-heading">ENTER YOUR CREDENTIALS</h2>
+          <p className="login-card-subtext">
+            Access is monitored and recorded in the official audit ledger.
+          </p>
+        </div>
+
+        {/* Right Card Form: Vector Labels, Inputs, Eye toggle, Submit button, Return link */}
+        <LoginForm />
+      </div>
+    </main>
+  );
 }

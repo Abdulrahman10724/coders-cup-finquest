@@ -1,0 +1,528 @@
+/* ==========================================================================
+   FinQuest Gringotts Chronicles: Login Page (100% Native Vector Typography)
+   All text across the entire page (left hero & right credentials card) is
+   rendered as native vector typography (Cinzel & Cormorant Garamond) over
+   the clean, high-definition 2560x1440 Gringotts vault background art.
+   ========================================================================== */
+
+.login-viewport-container {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #0b101b;
+  color: #eeddb2;
+  font-family: var(--font-body), 'Inter', sans-serif;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+/* Master Full-Screen Container (100% viewport width and height) */
+.login-master-stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background-image: url('/assets/login-master-composite.jpg');
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  background-position: center;
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: high-quality;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   LEFT HERO SECTION: 100% Native Vector Typography
+   ========================================================================== */
+
+.login-hero-container {
+  position: absolute;
+  left: 6.25%;
+  top: 5.5%;
+  bottom: 5.5%;
+  width: 38%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  z-index: 4;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+/* 1. Top Brand Logo Block */
+.login-hero-brand-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 0;
+}
+
+.login-hero-brand-title {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: clamp(14px, 1.4vw, 19px);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #edd5a1;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 14px rgba(212, 175, 55, 0.25);
+  line-height: 1.15;
+}
+
+.login-hero-brand-sub {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: clamp(11px, 1.05vw, 13.5px);
+  color: #a3998b;
+  margin-top: 2px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+/* 2. Gold Bank Crest Emblem Badge */
+.login-hero-emblem-badge {
+  width: clamp(44px, 4.2vw, 56px);
+  height: clamp(44px, 4.2vw, 56px);
+  background: linear-gradient(135deg, #e5c158 0%, #b8860b 50%, #7d5910 100%);
+  border-radius: 6px;
+  border: 1px solid rgba(255, 235, 175, 0.45);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.85), inset 0 1px 2px rgba(255, 255, 255, 0.4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  margin: 8px 0;
+  box-sizing: border-box;
+}
+
+.login-hero-emblem-icon {
+  width: 22px;
+  height: 22px;
+  color: #241a06;
+  filter: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.3));
+}
+
+.login-hero-emblem-text {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 6.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #241a06;
+  margin-top: 1px;
+}
+
+/* 3. Middle Content Block */
+.login-hero-middle {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: auto 0;
+}
+
+/* Eyebrow: Shield Icon + Text */
+.login-hero-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: clamp(9px, 0.88vw, 11px);
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: #bfa576;
+  text-transform: uppercase;
+  margin: 0 0 10px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+}
+
+.login-hero-shield-icon {
+  width: 14px;
+  height: 14px;
+  color: #bfa576;
+  flex-shrink: 0;
+}
+
+/* Monumental Hero Headline */
+.login-hero-headline {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: clamp(24px, 2.85vw, 42px);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: 0.03em;
+  color: #eeddb2;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 18px rgba(212, 175, 55, 0.22);
+  margin: 0 0 14px 0;
+  text-transform: uppercase;
+}
+
+/* Body Paragraph */
+.login-hero-body {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(12px, 1.15vw, 15px);
+  line-height: 1.45;
+  color: #c4b69f;
+  max-width: 440px;
+  margin: 0;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+/* 4. Bottom Left Footer */
+.login-hero-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin: 0;
+}
+
+.login-hero-footer-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: clamp(9px, 0.85vw, 11px);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: #bfa576;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.login-hero-footer-icon {
+  width: 13px;
+  height: 13px;
+  color: #bfa576;
+  flex-shrink: 0;
+}
+
+.login-hero-footer-sub {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: clamp(9.5px, 0.9vw, 12px);
+  color: #8e8374;
+  margin-left: 19px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+/* ==========================================================================
+   RIGHT CERTIFICATE CARD: 100% Native Vector Typography
+   ========================================================================== */
+
+.login-card-header-clean {
+  position: absolute;
+  left: 69.824%;
+  top: 20.8%;
+  width: 27.5%;
+  height: 16.637%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.login-card-kicker {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: clamp(9px, 0.95vw, 11.5px);
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: #bfa576;
+  text-transform: uppercase;
+  margin: 0 0 4px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+}
+
+.login-card-heading {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: clamp(14px, 1.55vw, 18.5px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #edd5a1;
+  text-transform: uppercase;
+  margin: 0 0 5px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 12px rgba(212, 175, 55, 0.2);
+}
+
+.login-card-subtext {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: clamp(10px, 1.08vw, 12.5px);
+  color: #a3998b;
+  margin: 0;
+  line-height: 1.25;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+/* Form element positioned over the right-hand credentials box */
+.login-master-form {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+}
+
+/* Vector Label 1: Team Login ID */
+.login-label-id {
+  position: absolute;
+  left: 69.824%;
+  top: 39.2%;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(12px, 1.15vw, 14.5px);
+  font-weight: 600;
+  color: #c4b69f;
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* Input 1: Team Login ID */
+.login-hitbox-id {
+  position: absolute;
+  left: 69.824%;
+  top: 42.6%;
+  width: 27.734%;
+  height: 6.8%;
+  min-height: 46px;
+  background: url('/assets/gold-input-box-clean-hd.png') no-repeat center / 100% 100%;
+  border: none;
+  outline: none;
+  color: #f5edd8;
+  font-family: var(--font-body), 'Inter', sans-serif;
+  font-size: clamp(13px, 1.35vw, 15.5px);
+  letter-spacing: 0.04em;
+  caret-color: #e5be62;
+  padding: 0 20px;
+  box-sizing: border-box;
+  z-index: 5;
+  transition: filter 0.15s ease;
+}
+
+.login-hitbox-id:focus {
+  filter: drop-shadow(0 0 6px rgba(235, 193, 88, 0.45));
+}
+
+/* Vector Label 2: Access Phrase */
+.login-label-password {
+  position: absolute;
+  left: 69.824%;
+  top: 52.5%;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(12px, 1.15vw, 14.5px);
+  font-weight: 600;
+  color: #c4b69f;
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* Input 2 Container: Filigree box with input and interactive eye toggle */
+.login-password-container {
+  position: absolute;
+  left: 69.824%;
+  top: 55.8%;
+  width: 27.734%;
+  height: 6.8%;
+  min-height: 46px;
+  background: url('/assets/gold-input-box-clean-hd.png') no-repeat center / 100% 100%;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  z-index: 5;
+  transition: filter 0.15s ease;
+}
+
+.login-password-container:focus-within {
+  filter: drop-shadow(0 0 6px rgba(235, 193, 88, 0.45));
+}
+
+.login-password-field {
+  flex: 1;
+  height: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #f5edd8;
+  font-family: var(--font-body), 'Inter', sans-serif;
+  font-size: clamp(13px, 1.35vw, 15.5px);
+  letter-spacing: 0.05em;
+  caret-color: #e5be62;
+  padding: 0 10px 0 20px;
+  box-sizing: border-box;
+}
+
+.login-password-eye-btn {
+  width: 42px;
+  height: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #e5c158;
+  padding-right: 14px;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.login-password-eye-btn:hover {
+  color: #fff2cc;
+  transform: scale(1.1);
+}
+
+.login-eye-icon {
+  color: #e5c158;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+
+/* Submit Button: Solid Bullion Gold Bar with Key Icon */
+.login-hitbox-submit {
+  position: absolute;
+  left: 69.824%;
+  top: 67.2%;
+  width: 27.734%;
+  height: 6.2%;
+  min-height: 44px;
+  background: linear-gradient(180deg, #fceda6 0%, #dbb040 35%, #b8860b 70%, #7d5910 100%);
+  border: 1px solid rgba(255, 240, 185, 0.7);
+  border-radius: 4px;
+  box-shadow: 
+    0 4px 14px rgba(0, 0, 0, 0.85),
+    inset 0 1px 1px rgba(255, 255, 255, 0.75),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.18s ease;
+  padding: 0;
+  z-index: 6;
+}
+
+.login-submit-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+}
+
+.login-submit-key-icon {
+  color: #241a06;
+  filter: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.35));
+}
+
+.login-submit-text {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: clamp(12px, 1.22vw, 15px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #241a06;
+  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.4);
+}
+
+.login-hitbox-submit:hover:not(:disabled) {
+  filter: brightness(1.1);
+  box-shadow: 
+    0 0 20px rgba(247, 218, 140, 0.55),
+    0 6px 18px rgba(0, 0, 0, 0.9),
+    inset 0 1px 2px rgba(255, 255, 255, 0.9);
+  transform: translateY(-1px);
+}
+
+.login-hitbox-submit:active:not(:disabled) {
+  filter: brightness(0.95);
+  transform: translateY(1px);
+  box-shadow: 
+    0 2px 6px rgba(0, 0, 0, 0.9),
+    inset 0 2px 3px rgba(0, 0, 0, 0.5);
+}
+
+.login-hitbox-submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+/* Spinner during auth */
+.login-submit-spinner-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #241a06;
+  background: rgba(245, 214, 137, 0.95);
+  padding: 4px 12px;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+/* Vector Return Link */
+.login-hitbox-return {
+  position: absolute;
+  left: 69.824%;
+  top: 76.5%;
+  width: 27.734%;
+  height: 4%;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: clamp(12.5px, 1.2vw, 15px);
+  color: #bfa576;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(191, 165, 118, 0.45);
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  transition: color 0.15s ease, text-shadow 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.login-hitbox-return:hover {
+  color: #edd5a1;
+  text-decoration-color: #edd5a1;
+  text-shadow: 0 0 10px rgba(212, 175, 55, 0.45);
+}
+
+/* Error message toast */
+.login-master-error-toast {
+  position: absolute;
+  left: 69.824%;
+  top: 72.4%;
+  width: 27.734%;
+  background: rgba(90, 16, 16, 0.94);
+  border: 1px solid #e55353;
+  color: #fff0f0;
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 6px 12px;
+  border-radius: 4px;
+  text-align: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.85);
+  z-index: 10;
+}
