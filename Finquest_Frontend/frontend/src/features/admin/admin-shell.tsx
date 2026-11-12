@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { BookOpenCheck, Clock3, FileCheck2, Gavel, LayoutDashboard, LogOut, Settings, Shield, TimerReset, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { adminApi, type AdminIdentity } from "@/lib/api/admin";
+import { ApiError } from "@/lib/api/client";
 
 const items = [
   ["Overview", "/admin", LayoutDashboard], ["Teams", "/admin/teams", Users],
@@ -18,12 +19,19 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname(); const router = useRouter();
   const [identity, setIdentity] = useState<AdminIdentity | null>(null);
   const [denied, setDenied] = useState(false);
-  useEffect(() => { adminApi.me().then(setIdentity).catch(() => setDenied(true)); }, []);
+  const [verificationError, setVerificationError] = useState("");
+  useEffect(() => {
+    adminApi.me().then(setIdentity).catch((reason: unknown) => {
+      if (reason instanceof ApiError && [401, 403].includes(reason.status)) setDenied(true);
+      else setVerificationError(reason instanceof Error ? reason.message : "Administrative authority could not be verified.");
+    });
+  }, []);
   async function logout() {
     sessionStorage.removeItem("finquest-welcome-deadline");
     await createClient().auth.signOut({ scope: "local" });
     router.replace("/login"); router.refresh();
   }
+  if (verificationError) return <main className="admin-denied"><Shield /><h1>Authority verification interrupted</h1><p>{verificationError}</p><button type="button" className="button button-outline" onClick={() => location.reload()}>Try again</button><button type="button" className="button button-ghost" onClick={logout}><LogOut aria-hidden="true" /> Sign out</button></main>;
   if (denied) return <main className="admin-denied"><Shield /><h1>Administrative authority required</h1><p>This browser is signed in with an account that does not have an administrator role.</p><button type="button" className="button button-gold" onClick={logout}><LogOut aria-hidden="true" /> Sign out and use admin account</button><Link href="/dashboard" className="button button-outline">Return to participant dashboard</Link></main>;
   if (!identity) return <main className="admin-denied"><p>Verifying administrative authority…</p></main>;
   return <div className="admin-shell">

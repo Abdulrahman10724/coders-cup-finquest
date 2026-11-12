@@ -6,6 +6,7 @@ from app.api.v1.treasury import router as treasury_router
 from app.api.v1.round3 import router as round3_router
 from app.api.v1.asset_liquidation import router as asset_liquidation_router
 from app.api.v1.admin import router as admin_router
+from app.api.v1.auth import router as auth_router
 from app.schemas.common import HealthResponse
 
 router = APIRouter(prefix="/api/v1")
@@ -24,3 +25,4 @@ router.include_router(treasury_router)
 router.include_router(round3_router)
 router.include_router(asset_liquidation_router)
 router.include_router(admin_router)
+router.include_router(auth_router)

@@ -2,8 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, competitionApi } from "@/lib/api/client";
-import { adminApi } from "@/lib/api/admin";
+import { ApiError, authorityApi, competitionApi } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import type { MeResponse, RoundSummary, StoryEvent } from "@/types/api";
 
@@ -34,7 +33,11 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
         if (!current) return;
         if (reason instanceof ApiError && reason.status === 401) { void signOut(); return; }
         if (reason instanceof ApiError && reason.status === 403) {
-          try { await adminApi.me(); if (current) router.replace("/admin"); return; }
+          try {
+            const authority = await authorityApi.resolve();
+            if (current && authority.account_type === "admin") router.replace("/admin");
+            return;
+          }
           catch { /* preserve the participant-facing authorization error */ }
         }
         setError(reason instanceof Error ? reason.message : "Competition data could not be loaded.");

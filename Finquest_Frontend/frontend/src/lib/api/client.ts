@@ -48,6 +48,16 @@ export const competitionApi = {
   story: () => apiRequest<import("@/types/api").StoryEvent[]>("/story-events"),
 };
 
+export interface AccountAuthority {
+  account_type: "admin" | "participant";
+  destination: "/admin" | "/welcome";
+  admin_role: string | null;
+}
+
+export const authorityApi = {
+  resolve: () => apiRequest<AccountAuthority>("/auth/authority"),
+};
+
 export const executionApi = {
   create: (payload: import("@/types/api").ExecutionCreate, signal?: AbortSignal) =>
     apiRequest<import("@/types/api").ExecutionRecord>("/executions", {

@@ -4,8 +4,6 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, KeyRound, LoaderCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { adminApi } from "@/lib/api/admin";
-import { ApiError } from "@/lib/api/client";
 
 export function LoginForm() {
   const router = useRouter();
@@ -18,21 +16,25 @@ export function LoginForm() {
     const data = new FormData(event.currentTarget);
     const identifier = String(data.get("identifier") ?? "").trim().toLowerCase();
     const email = identifier.includes("@") ? identifier : `${identifier}@teams.finquest.invalid`;
-    const { error: authError } = await createClient().auth.signInWithPassword({
-      email, password: String(data.get("password") ?? ""),
-    });
-    if (authError) { setError("The email or password was not accepted."); setPending(false); return; }
-    sessionStorage.removeItem("finquest-welcome-deadline");
+    let authError: { status?: number } | null = null;
     try {
-      await adminApi.me();
-      router.replace("/admin");
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 403) router.replace("/welcome");
-      else {
-        setError(reason instanceof Error ? reason.message : "Your account role could not be resolved.");
-        setPending(false); return;
-      }
+      ({ error: authError } = await createClient().auth.signInWithPassword({
+        email, password: String(data.get("password") ?? ""),
+      }));
+    } catch {
+      setError("The authentication service is temporarily unavailable. Try again.");
+      setPending(false); return;
     }
+    if (authError) {
+      setError(authError.status === 400 || authError.status === 422
+        ? "The email or password was not accepted."
+        : "The authentication service is temporarily unavailable. Try again.");
+      setPending(false); return;
+    }
+    sessionStorage.removeItem("finquest-welcome-deadline");
+    // Authentication succeeded. Resolve authorization on a dedicated screen so
+    // an API outage can never be misreported as an invalid email/password.
+    router.replace("/auth/resolve");
     router.refresh();
   }
 
