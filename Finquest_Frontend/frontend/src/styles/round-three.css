@@ -6056,3 +6056,16 @@
   .r3-emergency-lamp, .r3-siren-background::after, .r3-typing-dots i { animation: none !important; }
   .r3-emergency-lamp { opacity: .8; }
 }
+
+.r3-neg-note, .r3-neg-error { margin: 12px 24px; color: #ebcf86; }
+.r3-neg-error { color: #f0b4a2; }
+.r3-neg-entry { margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid rgba(201, 162, 74, .16); }
+.r3-neg-entry-bank .r3-entry-author { color: #ebcf86; }
+.r3-neg-entry-borrower .r3-entry-author { color: #f0ede6; }
+.r3-neg-questions, .r3-neg-offer, .r3-score-panel { display: grid; gap: 8px; margin-top: 12px; }
+.r3-neg-offer label { display: grid; gap: 4px; font-size: 12px; color: #ebcf86; }
+.r3-neg-offer input { background: #10140c; color: #f0ede6; border: 1px solid rgba(201, 162, 74, .4); padding: 8px; }
+.r3-score-panel { margin: 16px; padding: 16px; border: 1px solid rgba(201, 162, 74, .35); background: rgba(16, 20, 12, .72); }
+.r3-score-panel h3 { margin: 0; color: #f0ede6; }
+.r3-score-panel ul, .r3-score-panel ol { margin: 0; padding-left: 18px; color: #d9d0bf; }
+.r3-score-notes { font-size: 13px; }
