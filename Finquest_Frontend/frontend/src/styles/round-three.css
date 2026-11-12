@@ -4559,7 +4559,415 @@
 }
 
 /* ══════════════════════════════════════════════════════════════════════════════
-   VIEW 2: ASSET DETAIL / INVESTIGATION PAGE (PREMIUM E-COMMERCE PRODUCT LAYOUT)
+   VIEW 2: ASSET INVESTIGATION RECORD (SINGLE GRINGOTTS BANKING DOCUMENT)
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+.r3-air-screen {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 18px 16px 48px;
+}
+
+.r3-air-doc {
+  position: relative;
+  overflow: hidden;
+  color: #322a20;
+  font-family: var(--font-body), Georgia, serif;
+  background-color: #efe6c9;
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 235, 0.42), rgba(90, 70, 40, 0.07)),
+    repeating-linear-gradient(0deg, transparent, transparent 28px, rgba(80, 60, 30, 0.035) 29px);
+  border: 1px solid #c4a15a;
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 6px rgba(196, 161, 90, 0.18);
+  padding: 22px 26px 20px;
+}
+
+.r3-air-doc::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border: 1px solid rgba(50, 42, 32, 0.12);
+  pointer-events: none;
+}
+
+.r3-air-stamp {
+  position: absolute;
+  z-index: 2;
+  border: 2px solid rgba(154, 77, 56, 0.82);
+  color: rgba(154, 77, 56, 0.82);
+  font: 700 10px var(--font-label), serif;
+  letter-spacing: 0.14em;
+  padding: 4px 8px;
+  pointer-events: none;
+}
+
+.r3-air-stamp-confidential {
+  top: 18px;
+  right: 176px;
+  transform: rotate(-12deg);
+}
+
+.r3-air-stamp-order {
+  top: 54px;
+  right: 28px;
+  transform: rotate(8deg);
+}
+
+.r3-air-masthead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(90, 70, 40, 0.28);
+}
+
+.r3-air-corp {
+  margin: 0 0 4px;
+  font: 600 11px var(--font-display), serif;
+  letter-spacing: 0.22em;
+  color: #5a4630;
+}
+
+.r3-air-title {
+  margin: 0 0 8px;
+  font: 600 clamp(20px, 2.4vw, 28px) var(--font-display), serif;
+  letter-spacing: 0.08em;
+  color: #2b2218;
+  line-height: 1.15;
+}
+
+.r3-air-meta {
+  margin: 0;
+  font: 500 11px var(--font-mono), monospace;
+  color: #655847;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.r3-air-meta-dot { color: #b9a681; }
+
+.r3-air-photo {
+  position: relative;
+  flex: 0 0 148px;
+  width: 148px;
+  height: 148px;
+  margin: 0;
+  border: 2px solid #c4a15a;
+  box-shadow: inset 0 0 0 3px rgba(239, 230, 201, 0.7);
+  background: #d9cba6;
+  overflow: hidden;
+}
+
+.r3-air-photo-img {
+  object-fit: cover;
+  object-position: center;
+}
+
+.r3-air-asset-name {
+  margin: 14px 0 10px;
+  font: 600 clamp(18px, 2vw, 24px) var(--font-display), serif;
+  color: #2b2218;
+  letter-spacing: 0.03em;
+  line-height: 1.25;
+}
+
+.r3-air-fields,
+.r3-air-specs,
+.r3-air-findings {
+  display: grid;
+  gap: 4px 22px;
+  margin: 0;
+}
+
+.r3-air-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.r3-air-fields > div,
+.r3-air-specs > div,
+.r3-air-findings > div {
+  display: grid;
+  grid-template-columns: minmax(108px, 34%) 1fr;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(90, 70, 40, 0.16);
+}
+
+.r3-air-fields dt,
+.r3-air-specs dt,
+.r3-air-findings dt {
+  font: 600 10px var(--font-label), serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #655847;
+}
+
+.r3-air-fields dd,
+.r3-air-specs dd,
+.r3-air-findings dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #322a20;
+}
+
+.r3-air-mono,
+.r3-air-figure {
+  font-family: var(--font-mono), monospace;
+  font-style: normal;
+  font-weight: 600;
+  color: #1f1810;
+}
+
+.r3-air-description {
+  margin: 10px 0 8px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #4a3d2c;
+}
+
+.r3-air-specs {
+  grid-template-columns: 1fr;
+}
+
+.r3-air-section {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(90, 70, 40, 0.28);
+}
+
+.r3-air-section h3,
+.r3-air-section-head h3 {
+  margin: 0 0 8px;
+  font: 600 13px var(--font-display), serif;
+  letter-spacing: 0.14em;
+  color: #2b2218;
+}
+
+.r3-air-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.r3-air-clue {
+  padding: 8px 0 10px;
+  border-bottom: 1px solid rgba(90, 70, 40, 0.16);
+}
+
+.r3-air-clue:last-child { border-bottom: 0; }
+
+.r3-air-clue-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.r3-air-clue-ref {
+  font: 700 10px var(--font-mono), monospace;
+  letter-spacing: 0.08em;
+  color: #7a5a28;
+}
+
+.r3-air-clue-head h4 {
+  margin: 0;
+  flex: 1 1 auto;
+  font: 600 13px var(--font-display), serif;
+  letter-spacing: 0.04em;
+  color: #2b2218;
+}
+
+.r3-air-mini-stamp {
+  border: 1.5px solid rgba(154, 77, 56, 0.8);
+  color: rgba(154, 77, 56, 0.86);
+  font: 700 8px var(--font-label), serif;
+  letter-spacing: 0.14em;
+  padding: 2px 6px;
+  transform: rotate(-8deg);
+}
+
+.r3-air-clue-sealed-mark {
+  font: 700 9px var(--font-label), serif;
+  letter-spacing: 0.12em;
+  color: #8a7a62;
+}
+
+.r3-air-clue-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #322a20;
+}
+
+.r3-air-clue-body.is-redacted {
+  color: #7a6b55;
+  font-style: italic;
+}
+
+.r3-air-caret {
+  display: inline-block;
+  width: 6px;
+  height: 12px;
+  margin-left: 2px;
+  background: #7a5a28;
+  animation: r3-air-caret 0.9s steps(1, end) infinite;
+  vertical-align: -1px;
+}
+
+@keyframes r3-air-caret {
+  50% { opacity: 0; }
+}
+
+.r3-air-findings { grid-template-columns: 1fr; }
+
+.r3-air-credits {
+  margin: 14px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(90, 70, 40, 0.28);
+  font: 600 11px var(--font-label), serif;
+  letter-spacing: 0.1em;
+  color: #655847;
+}
+
+.r3-air-credits strong {
+  font-family: var(--font-mono), monospace;
+  color: #2b2218;
+}
+
+.r3-air-lock-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #655847;
+}
+
+.r3-air-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  align-items: center;
+}
+
+.r3-air-btn-gold,
+.r3-air-btn-mute {
+  min-height: 42px;
+  padding: 0 16px;
+  font: 700 11px var(--font-display), serif;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  border-radius: 2px;
+}
+
+.r3-air-btn-gold {
+  background: #d4af37;
+  color: #1a1408;
+  border: 1px solid #b8932b;
+}
+
+.r3-air-btn-gold:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.r3-air-btn-gold:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.r3-air-btn-mute {
+  background: #4a4a45;
+  color: #d8d4c8;
+  border: 1px solid #3a3a36;
+}
+
+.r3-air-btn-mute:hover {
+  background: #3f3f3b;
+}
+
+.r3-air-staged-note {
+  font: 600 12px var(--font-body), serif;
+  color: #4a3d2c;
+}
+
+.commit-dialog.r3-air-sale-dialog > div {
+  width: min(520px, calc(100% - 28px));
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.r3-air-sale-sheet {
+  text-align: left;
+  padding: 26px 28px 22px;
+}
+
+.r3-air-sale-sheet h3 {
+  font: 600 22px var(--font-display), serif;
+  letter-spacing: 0.06em;
+  margin-bottom: 10px;
+}
+
+.r3-air-sale-sheet p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #4a3d2c;
+}
+
+.r3-air-sale-sheet .r3-confirm-table {
+  font-size: 13px;
+  color: #322a20;
+}
+
+.r3-air-sale-sheet .is-warning-text {
+  color: #655847;
+}
+
+.r3-air-sale-sheet .r3-dialog-btns {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .r3-air-doc { padding: 16px 14px 16px; }
+  .r3-air-masthead { flex-direction: column; }
+  .r3-air-photo {
+    order: -1;
+    width: 100%;
+    flex-basis: auto;
+    height: 168px;
+  }
+  .r3-air-stamp-confidential {
+    top: 12px;
+    right: 12px;
+  }
+  .r3-air-fields {
+    grid-template-columns: 1fr;
+  }
+  .r3-air-fields > div,
+  .r3-air-specs > div,
+  .r3-air-findings > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .r3-air-actions { flex-direction: column; align-items: stretch; }
+  .r3-air-btn-gold,
+  .r3-air-btn-mute { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3-air-caret { animation: none; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   LEGACY PRODUCT-DETAIL CLASSES (unused investigation layout kept inert)
    ══════════════════════════════════════════════════════════════════════════════ */
 
 .r3-asset-detail-screen {

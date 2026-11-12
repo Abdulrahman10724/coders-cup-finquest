@@ -1,11 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Image from "next/image";
 import {
-  ArrowLeft, CheckCircle2, ChevronRight, Coins, Eye, FileText,
-  Flame, Landmark, Lock, Search, ShieldAlert, Sparkles, Zap,
-  Boxes, Award, Clock3, AlertCircle, FileCheck2, Scale
+  ArrowLeft, CheckCircle2, ChevronRight, Eye, Boxes,
 } from "lucide-react";
 import type { CrisisAction } from "@/types/api";
 
@@ -359,6 +357,89 @@ export const ASSET_CATALOGUE: AssetRecord[] = [
   },
 ];
 
+const CLUE_ENTRIES = [
+  {
+    key: "ownership" as const,
+    ref: "01",
+    heading: "OWNERSHIP & LEGAL RECORD",
+    sealed: "Classified under Gringotts Bank Security Protocol IV. Investigation required to inspect deeds and registry records.",
+  },
+  {
+    key: "market" as const,
+    ref: "02",
+    heading: "MARKET INTELLIGENCE",
+    sealed: "Diagon Alley and European merchant demand metrics sealed pending investigator audit.",
+  },
+  {
+    key: "financial" as const,
+    ref: "03",
+    heading: "FINANCIAL HISTORY",
+    sealed: "Recurring cash flow yields and maintenance overhead records restricted.",
+  },
+];
+
+function documentReference(asset: AssetRecord) {
+  const serial = asset.id.replace(/[^a-z0-9]/gi, "").slice(0, 8).toUpperCase();
+  return `GBC-AIR-${serial}-${asset.bookValue}`;
+}
+
+function highlightFigures(text: string): ReactNode[] {
+  const parts = text.split(/(\+?-?\d[\d,]*(?:\.\d+)?(?:\s*%|\s*G)?)/g);
+  return parts.map((part, index) =>
+    /^\+?-?\d/.test(part) ? (
+      <em key={`${part}-${index}`} className="r3-air-figure">
+        {part}
+      </em>
+    ) : (
+      <span key={`${part}-${index}`}>{part}</span>
+    ),
+  );
+}
+
+function InkText({
+  text,
+  animate,
+  className,
+}: {
+  text: string;
+  animate: boolean;
+  className?: string;
+}) {
+  const [shown, setShown] = useState(animate ? 0 : text.length);
+
+  useEffect(() => {
+    if (!animate) {
+      setShown(text.length);
+      return;
+    }
+
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) {
+      setShown(text.length);
+      return;
+    }
+
+    setShown(0);
+    let cursor = 0;
+    const timer = window.setInterval(() => {
+      cursor += 2;
+      setShown(Math.min(cursor, text.length));
+      if (cursor >= text.length) window.clearInterval(timer);
+    }, 14);
+
+    return () => window.clearInterval(timer);
+  }, [text, animate]);
+
+  return (
+    <p className={className}>
+      {highlightFigures(text.slice(0, shown))}
+      {shown < text.length ? <span className="r3-air-caret" aria-hidden="true" /> : null}
+    </p>
+  );
+}
+
 export interface AssetCatalogProps {
   onReturnToDashboard: () => void;
   onActionStaged: (action: CrisisAction) => void;
@@ -383,6 +464,7 @@ export function AssetCatalogWorkspace({
   const [localCredits, setLocalCredits] = useState<number>(5);
   const [isInvestigating, setIsInvestigating] = useState<boolean>(false);
   const [confirmModal, setConfirmModal] = useState<boolean>(false);
+  const [revealStage, setRevealStage] = useState(0);
 
   // Use persistent props if available, otherwise local state
   const investigatedIds = externalInvestigatedIds ?? localInvestigatedIds;
@@ -391,20 +473,42 @@ export function AssetCatalogWorkspace({
   const soldCount = stagedAssetKeys.length;
   const activeAsset = ASSET_CATALOGUE.find((a) => a.id === selectedAssetId);
 
-  // Trigger investigation on active asset
+  useEffect(() => {
+    if (!activeAsset) return;
+    setIsInvestigating(false);
+    setRevealStage(investigatedIds.includes(activeAsset.id) ? 4 : 0);
+    // Intentionally keyed only to the selected asset so a credit charge does not skip sequential reveal.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeAsset?.id]);
+
+  useEffect(() => {
+    if (!isInvestigating || !activeAsset) return;
+
+    const timers = [
+      window.setTimeout(() => setRevealStage(1), 80),
+      window.setTimeout(() => setRevealStage(2), 1250),
+      window.setTimeout(() => setRevealStage(3), 2500),
+      window.setTimeout(() => {
+        setRevealStage(4);
+        setIsInvestigating(false);
+      }, 3750),
+    ];
+
+    return () => timers.forEach((id) => window.clearTimeout(id));
+  }, [isInvestigating, activeAsset?.id]);
+
   const handlePerformInvestigation = () => {
     if (!activeAsset || investigatedIds.includes(activeAsset.id) || credits <= 0) return;
 
     setIsInvestigating(true);
-    setTimeout(() => {
-      if (externalOnInvestigate) {
-        externalOnInvestigate(activeAsset.id);
-      } else {
-        setLocalInvestigatedIds((prev) => [...prev, activeAsset.id]);
-        setLocalCredits((prev) => Math.max(0, prev - 1));
-      }
-      setIsInvestigating(false);
-    }, 600);
+    setRevealStage(0);
+
+    if (externalOnInvestigate) {
+      externalOnInvestigate(activeAsset.id);
+    } else {
+      setLocalInvestigatedIds((prev) => [...prev, activeAsset.id]);
+      setLocalCredits((prev) => Math.max(0, prev - 1));
+    }
   };
 
   // Stage asset sale
@@ -418,381 +522,216 @@ export function AssetCatalogWorkspace({
     });
   };
 
-  // ══════════════════════════════════════════════════════════════════════════════
-  // VIEW 2: ASSET DETAIL / INVESTIGATION PAGE (PREMIUM E-COMMERCE PRODUCT LAYOUT)
-  // ══════════════════════════════════════════════════════════════════════════════
+  // VIEW 2: ASSET INVESTIGATION RECORD (single Gringotts banking document)
   if (selectedAssetId && activeAsset) {
     const isInvestigated = investigatedIds.includes(activeAsset.id);
     const isSold = stagedAssetKeys.includes(activeAsset.id);
+    const findingsOpen = revealStage >= 4;
+    const investigationStatus = findingsOpen
+      ? "COMPLETE"
+      : isInvestigating || revealStage > 0
+        ? "IN PROGRESS"
+        : "SEALED";
+    const bookLoss = activeAsset.bookValue - activeAsset.saleValue;
+    const canProceedToSale = !isSold && !isLocked && soldCount < 3;
 
     return (
-      <section className="r3-asset-detail-screen" aria-label="Asset Product Detail & Investigation Dossier">
-        {/* Top Product Navigation & Credit Counter Bar */}
-        <header className="r3-detail-topbar">
-          <button className="r3-detail-back-btn" onClick={() => setSelectedAssetId(null)}>
-            <ArrowLeft /> BACK TO ASSET CATALOGUE
-          </button>
+      <section className="r3-air-screen" aria-label="Gringotts Asset Investigation Record">
+        <article className="r3-air-doc">
+          <span className="r3-air-stamp r3-air-stamp-confidential" aria-hidden="true">CONFIDENTIAL</span>
+          {isSold ? (
+            <span className="r3-air-stamp r3-air-stamp-order" aria-hidden="true">AUCTION ORDER</span>
+          ) : null}
 
-          <div className="r3-detail-nav-indicator">
-            <span>ASSET CATALOGUE</span>
-            <span className="sep">/</span>
-            <span>{activeAsset.category}</span>
-            <span className="sep">/</span>
-            <span className="curr">{activeAsset.name}</span>
-          </div>
-
-          <div className="r3-cat-metric-box is-credit-metric">
-            <Eye />
-            <div>
-              <small>INVESTIGATION CREDITS</small>
-              <strong className="r3-credit-val">{credits} / 5 REMAINING</strong>
+          <header className="r3-air-masthead">
+            <div className="r3-air-identity">
+              <p className="r3-air-corp">GRINGOTTS BANKING CORPORATION</p>
+              <h1 className="r3-air-title">ASSET INVESTIGATION RECORD</h1>
+              <p className="r3-air-meta">
+                <span>Ref. {documentReference(activeAsset)}</span>
+                <span className="r3-air-meta-dot" aria-hidden="true">·</span>
+                <span>Status: {investigationStatus}</span>
+                <span className="r3-air-meta-dot" aria-hidden="true">·</span>
+                <span>File copy — vault audit</span>
+              </p>
             </div>
+
+            <figure className="r3-air-photo">
+              <Image
+                src={activeAsset.image}
+                alt={activeAsset.name}
+                fill
+                priority
+                sizes="(max-width: 700px) 100vw, 148px"
+                className="r3-air-photo-img"
+              />
+            </figure>
+          </header>
+
+          <div className="r3-air-asset-block">
+            <h2 className="r3-air-asset-name">{activeAsset.name}</h2>
+            <dl className="r3-air-fields">
+              <div>
+                <dt>Asset</dt>
+                <dd>{activeAsset.name}</dd>
+              </div>
+              <div>
+                <dt>Category</dt>
+                <dd>{activeAsset.category}</dd>
+              </div>
+              <div>
+                <dt>Book Value</dt>
+                <dd className="r3-air-mono">{activeAsset.bookValue.toLocaleString("en-GB")} G</dd>
+              </div>
+              <div>
+                <dt>Net Proceeds</dt>
+                <dd className="r3-air-mono">+{activeAsset.saleValue.toLocaleString("en-GB")} G</dd>
+              </div>
+              <div>
+                <dt>Tag</dt>
+                <dd>{activeAsset.tag}</dd>
+              </div>
+              <div>
+                <dt>Origin</dt>
+                <dd>{activeAsset.origin}</dd>
+              </div>
+              <div>
+                <dt>Vault Location</dt>
+                <dd>{activeAsset.vaultTier}</dd>
+              </div>
+              <div>
+                <dt>Collateral Status</dt>
+                <dd>{activeAsset.collateralType}</dd>
+              </div>
+              <div>
+                <dt>Distressed Discount</dt>
+                <dd className="r3-air-mono">-{bookLoss} G ({activeAsset.discount})</dd>
+              </div>
+              <div>
+                <dt>Settlement</dt>
+                <dd>Instant (Turn 0 Gold)</dd>
+              </div>
+            </dl>
+            <p className="r3-air-description">{activeAsset.description}</p>
+            <dl className="r3-air-specs">
+              {activeAsset.specifications.map((spec) => (
+                <div key={spec.label}>
+                  <dt>{spec.label}</dt>
+                  <dd>{spec.value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-        </header>
 
-        {isLocked && (
-          <div className="r3-track-locked-banner" style={{ margin: "16px 0 24px" }}>
-            <CheckCircle2 />
-            <span>Asset Liquidation decisions are locked in. Viewing canonical auction dossiers in read-only audit mode.</span>
-          </div>
-        )}
+          <section className="r3-air-section" aria-labelledby="r3-air-clues-heading">
+            <div className="r3-air-section-head">
+              <h3 id="r3-air-clues-heading">CONFIDENTIAL INVESTIGATION RECORD</h3>
+              {revealStage === 0 && !isInvestigated ? (
+                <button
+                  className="r3-air-btn-gold"
+                  onClick={handlePerformInvestigation}
+                  disabled={isInvestigating || credits <= 0}
+                >
+                  {credits <= 0 ? "NO CREDITS REMAINING" : "UNSEAL RECORD (−1 CREDIT)"}
+                </button>
+              ) : null}
+            </div>
 
-        {/* Clean Two-Column Luxury Product Detail Layout */}
-        <div className="r3-product-detail-layout">
-          {/* ══════════════════════════════════════════════════════════════════════
-              LEFT SIDE — Asset Showcase (The Luxury Product Gallery)
-              ══════════════════════════════════════════════════════════════════════ */}
-          <div className="r3-product-showcase-col">
-            {/* 1. Large, Prominent Asset Image Frame */}
-            <div className="r3-product-hero-gallery">
-              <div className="r3-hero-image-wrapper">
-                <Image
-                  src={activeAsset.image}
-                  alt={activeAsset.name}
-                  fill
-                  priority
-                  sizes="(max-width: 900px) 100vw, 45vw"
-                  className="r3-hero-product-img"
-                />
-                <div className="r3-hero-image-vignette" />
+            {CLUE_ENTRIES.map((entry, index) => {
+              const revealed = revealStage > index;
+              const justRevealed = isInvestigating && revealStage === index + 1;
+              const clue = activeAsset.clues[entry.key];
 
-                {/* Floating Product Badges */}
-                <div className="r3-hero-badges-strip">
-                  <span className="r3-hero-category-tag">{activeAsset.category}</span>
-                  {isInvestigated ? (
-                    <span className="r3-hero-investigated-badge">
-                      <CheckCircle2 /> INVESTIGATED
-                    </span>
+              return (
+                <div
+                  key={entry.key}
+                  className={`r3-air-clue ${revealed ? "is-open" : "is-sealed"}`}
+                >
+                  <div className="r3-air-clue-head">
+                    <span className="r3-air-clue-ref">CLUE {entry.ref}</span>
+                    <h4>CLUE {entry.ref} — {entry.heading}</h4>
+                    {revealed ? (
+                      <span className="r3-air-mini-stamp">REVEALED</span>
+                    ) : (
+                      <span className="r3-air-clue-sealed-mark">SEALED</span>
+                    )}
+                  </div>
+                  {revealed ? (
+                    <InkText
+                      text={clue.text}
+                      animate={justRevealed}
+                      className="r3-air-clue-body"
+                    />
                   ) : (
-                    <span className="r3-hero-uninvestigated-badge">
-                      <Eye /> NOT INVESTIGATED
-                    </span>
+                    <p className="r3-air-clue-body is-redacted">{entry.sealed}</p>
                   )}
                 </div>
+              );
+            })}
+          </section>
 
-                {isSold && (
-                  <div className="r3-hero-sold-stamp">
-                    <span>AUCTION ORDER STAGED</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* 2. Asset Title, Category & Book Value Banner */}
-            <div className="r3-showcase-title-block">
-              <div className="r3-showcase-category-row">
-                <span className="r3-showcase-category-label">{activeAsset.category}</span>
-                <span className="r3-showcase-tag-pill">{activeAsset.tag}</span>
-              </div>
-              <h1 className="r3-showcase-asset-name">{activeAsset.name}</h1>
-
-              {/* Primary Book Value Display */}
-              <div className="r3-showcase-bookvalue-banner">
-                <div className="r3-bv-label-group">
-                  <span className="r3-bv-caption">OFFICIAL BOOK VALUE</span>
-                  <span className="r3-bv-amount">{activeAsset.bookValue.toLocaleString("en-GB")} G</span>
+          {findingsOpen ? (
+            <section className="r3-air-section" aria-labelledby="r3-air-findings-heading">
+              <h3 id="r3-air-findings-heading">INVESTIGATION FINDINGS</h3>
+              <dl className="r3-air-findings">
+                <div>
+                  <dt>Collective indication</dt>
+                  <dd>{activeAsset.findings.summary}</dd>
                 </div>
-                <div className="r3-bv-net-group">
-                  <span className="r3-bv-net-caption">ESTIMATED NET PROCEEDS</span>
-                  <span className="r3-bv-net-amount">+{activeAsset.saleValue.toLocaleString("en-GB")} G</span>
+                <div>
+                  <dt>Financial implications</dt>
+                  <dd>
+                    Immediate recovery of{" "}
+                    <em className="r3-air-figure">+{activeAsset.findings.netCash} G</em>
+                    {" "}against book value of{" "}
+                    <em className="r3-air-figure">{activeAsset.bookValue} G</em>
+                    , a permanent concession of{" "}
+                    <em className="r3-air-figure">-{bookLoss} G</em>
+                    {" "}({activeAsset.discount}).
+                  </dd>
                 </div>
-              </div>
-            </div>
-
-            {/* 3. Compact Commercial Metadata Details */}
-            <div className="r3-showcase-metadata-grid">
-              <div className="r3-showcase-meta-box">
-                <span className="meta-lbl">Vault Location</span>
-                <strong className="meta-val">{activeAsset.vaultTier}</strong>
-              </div>
-              <div className="r3-showcase-meta-box">
-                <span className="meta-lbl">Collateral Status</span>
-                <strong className="meta-val">{activeAsset.collateralType}</strong>
-              </div>
-              <div className="r3-showcase-meta-box">
-                <span className="meta-lbl">Distressed Discount</span>
-                <strong className="meta-val is-danger">-{activeAsset.bookValue - activeAsset.saleValue} G ({activeAsset.discount})</strong>
-              </div>
-              <div className="r3-showcase-meta-box">
-                <span className="meta-lbl">Settlement Speed</span>
-                <strong className="meta-val is-gold">Instant (Turn 0 Gold)</strong>
-              </div>
-            </div>
-
-            {/* 4. Liquidation / Sale Action Area */}
-            <div className="r3-showcase-sale-action-card">
-              <div className="r3-sale-quota-header">
-                <span className="quota-title">EMERGENCY LIQUIDATION ORDER</span>
-                <span className={`quota-pill ${soldCount >= 3 ? "is-max" : ""}`}>
-                  {soldCount}/3 SALES COMPLETED
-                </span>
-              </div>
-
-              {isSold ? (
-                <div className="r3-sale-staged-banner">
-                  <CheckCircle2 />
-                  <div>
-                    <strong>AUCTION ORDER STAGED IN ACTION PLAN</strong>
-                    <small>+{activeAsset.saleValue} G proceeds committed to Turn 0</small>
-                  </div>
+                <div>
+                  <dt>Risks / limitations</dt>
+                  <dd>{activeAsset.findings.risk}.</dd>
                 </div>
-              ) : isLocked ? (
-                <div className="r3-sale-locked-banner">
-                  <Lock />
-                  <span>Decisions Locked In (Read-Only Audit Mode)</span>
+                <div>
+                  <dt>Asset assessment</dt>
+                  <dd>{activeAsset.findings.recommendation}</dd>
                 </div>
-              ) : soldCount >= 3 ? (
-                <button className="r3-sale-cta-btn is-disabled-quota" disabled>
-                  <Lock /> MAXIMUM 3 ASSET SALES LIMIT REACHED
-                </button>
-              ) : (
-                <button className="r3-sale-cta-btn" onClick={() => setConfirmModal(true)}>
-                  <Zap /> LIQUIDATE ASSET (+{activeAsset.saleValue} G)
-                </button>
-              )}
-              <p className="r3-sale-disclaimer">
-                Liquidating an asset permanently unloads it from Gringotts' balance sheet in exchange for immediate cash.
-              </p>
-            </div>
-          </div>
-
-          {/* ══════════════════════════════════════════════════════════════════════
-              RIGHT SIDE — Asset Information & Investigation File
-              ══════════════════════════════════════════════════════════════════════ */}
-          <div className="r3-product-intel-col">
-            {/* Part 1: Basic Product Details (E-commerce Style) */}
-            <section className="r3-product-overview-section">
-              <div className="r3-section-title-wrap">
-                <span className="r3-section-eyebrow">OFFICIAL VAULT ARCHIVE</span>
-                <h2 className="r3-section-title">Asset Overview &amp; Specifications</h2>
-              </div>
-
-              <p className="r3-product-lead-description">
-                {activeAsset.description}
-              </p>
-
-              {/* Technical Specifications Sheet */}
-              <div className="r3-specs-sheet">
-                <h4 className="r3-specs-title">TECHNICAL ARCHIVE SPECIFICATIONS</h4>
-                <div className="r3-specs-grid">
-                  <div className="r3-spec-row">
-                    <span className="r3-spec-name">Origin &amp; Provenance</span>
-                    <span className="r3-spec-val">{activeAsset.origin}</span>
-                  </div>
-                  {activeAsset.specifications.map((spec, i) => (
-                    <div key={i} className="r3-spec-row">
-                      <span className="r3-spec-name">{spec.label}</span>
-                      <span className="r3-spec-val">{spec.value}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              </dl>
             </section>
+          ) : null}
 
-            {/* Part 2: "INVESTIGATION FILE" Section */}
-            <section className="r3-investigation-file-section">
-              <div className="r3-investigation-header-bar">
-                <div className="r3-inv-title-group">
-                  <div className="r3-inv-badge">RESTRICTED DOSSIER</div>
-                  <h3 className="r3-inv-heading">INVESTIGATION FILE</h3>
-                  <p className="r3-inv-sub">Classified Vault Intelligence &amp; Financial Forensics</p>
-                </div>
+          <p className="r3-air-credits">
+            INVESTIGATION CREDITS REMAINING: <strong>{credits}</strong>
+          </p>
 
-                <div className="r3-inv-credits-counter">
-                  <small>AVAILABLE CREDITS</small>
-                  <strong>{credits} / 5 REMAINING</strong>
-                </div>
-              </div>
+          {isLocked ? (
+            <p className="r3-air-lock-note">Liquidation decisions are locked. This record is read-only.</p>
+          ) : null}
 
-              {/* Investigation Trigger / Status Prompt */}
-              {!isInvestigated ? (
-                <div className="r3-investigation-trigger-banner">
-                  <div className="r3-trigger-icon-box">
-                    <Search />
-                  </div>
-                  <div className="r3-trigger-text">
-                    <h4>Confidential Intelligence Sealed</h4>
-                    <p>
-                      Deploy a senior vault investigator to inspect secret ownership deeds, merchant demand, and hidden balance-sheet encumbrances before committing to auction.
-                    </p>
-                  </div>
-                  <button
-                    className="r3-investigate-now-btn"
-                    onClick={handlePerformInvestigation}
-                    disabled={isInvestigating || credits <= 0}
-                  >
-                    {isInvestigating ? (
-                      <>
-                        <Sparkles className="animate-spin" /> Unsealing Vault Docket...
-                      </>
-                    ) : (
-                      <>
-                        <Eye /> INVESTIGATE ASSET (-1 CREDIT)
-                      </>
-                    )}
-                  </button>
-                </div>
-              ) : (
-                <div className="r3-investigation-complete-banner">
-                  <CheckCircle2 />
-                  <div>
-                    <strong>INVESTIGATION DOSSIER UNSEALED</strong>
-                    <span>All three confidential intelligence dockets have been audited and verified.</span>
-                  </div>
-                </div>
-              )}
+          <footer className="r3-air-actions">
+            <button className="r3-air-btn-mute" onClick={() => setSelectedAssetId(null)}>
+              BACK TO ASSET CATALOGUE
+            </button>
+            {isSold ? (
+              <span className="r3-air-staged-note">Auction order already staged (+{activeAsset.saleValue} G)</span>
+            ) : (
+              <button
+                className="r3-air-btn-gold"
+                onClick={() => setConfirmModal(true)}
+                disabled={!canProceedToSale}
+              >
+                {soldCount >= 3 ? "SALE QUOTA REACHED" : "PROCEED TO LIQUIDATION DECISION"}
+              </button>
+            )}
+          </footer>
+        </article>
 
-              {/* Three Separate Clues: CLUE 01, CLUE 02, CLUE 03 */}
-              <div className="r3-clues-dossier-stack">
-                {/* CLUE 01 — OWNERSHIP RECORD */}
-                <article className={`r3-dossier-clue-item ${isInvestigated ? "is-unfolded" : "is-sealed"}`}>
-                  <div className="r3-clue-docket-header">
-                    <div className="r3-clue-stamp-pill">CLUE 01</div>
-                    <h4 className="r3-clue-docket-title">
-                      {isInvestigated ? activeAsset.clues.ownership.title : "CLUE 01 — CONFIDENTIAL OWNERSHIP DEED"}
-                    </h4>
-                    {isInvestigated ? (
-                      <span className="r3-clue-status-tag is-revealed-tag"><CheckCircle2 /> UNSEALED</span>
-                    ) : (
-                      <span className="r3-clue-status-tag is-locked-tag"><Lock /> SEALED DOCKET</span>
-                    )}
-                  </div>
-                  <div className="r3-clue-docket-body">
-                    {isInvestigated ? (
-                      <p className="r3-clue-active-text">{activeAsset.clues.ownership.text}</p>
-                    ) : (
-                      <div className="r3-clue-redacted-box">
-                        <p className="r3-clue-placeholder-text">
-                          Classified under Gringotts Bank Security Protocol IV. Investigation required to inspect deeds and registry records.
-                        </p>
-                        <div className="r3-redacted-line-hint" />
-                      </div>
-                    )}
-                  </div>
-                </article>
-
-                {/* CLUE 02 — MARKET INTELLIGENCE */}
-                <article className={`r3-dossier-clue-item ${isInvestigated ? "is-unfolded" : "is-sealed"}`}>
-                  <div className="r3-clue-docket-header">
-                    <div className="r3-clue-stamp-pill">CLUE 02</div>
-                    <h4 className="r3-clue-docket-title">
-                      {isInvestigated ? activeAsset.clues.market.title : "CLUE 02 — MARKET INTELLIGENCE &amp; DEMAND"}
-                    </h4>
-                    {isInvestigated ? (
-                      <span className="r3-clue-status-tag is-revealed-tag"><CheckCircle2 /> UNSEALED</span>
-                    ) : (
-                      <span className="r3-clue-status-tag is-locked-tag"><Lock /> SEALED DOCKET</span>
-                    )}
-                  </div>
-                  <div className="r3-clue-docket-body">
-                    {isInvestigated ? (
-                      <p className="r3-clue-active-text">{activeAsset.clues.market.text}</p>
-                    ) : (
-                      <div className="r3-clue-redacted-box">
-                        <p className="r3-clue-placeholder-text">
-                          Diagon Alley and European merchant demand metrics sealed pending investigator audit.
-                        </p>
-                        <div className="r3-redacted-line-hint" />
-                      </div>
-                    )}
-                  </div>
-                </article>
-
-                {/* CLUE 03 — FINANCIAL HISTORY */}
-                <article className={`r3-dossier-clue-item ${isInvestigated ? "is-unfolded" : "is-sealed"}`}>
-                  <div className="r3-clue-docket-header">
-                    <div className="r3-clue-stamp-pill">CLUE 03</div>
-                    <h4 className="r3-clue-docket-title">
-                      {isInvestigated ? activeAsset.clues.financial.title : "CLUE 03 — FINANCIAL HISTORY &amp; CASH FLOW"}
-                    </h4>
-                    {isInvestigated ? (
-                      <span className="r3-clue-status-tag is-revealed-tag"><CheckCircle2 /> UNSEALED</span>
-                    ) : (
-                      <span className="r3-clue-status-tag is-locked-tag"><Lock /> SEALED DOCKET</span>
-                    )}
-                  </div>
-                  <div className="r3-clue-docket-body">
-                    {isInvestigated ? (
-                      <p className="r3-clue-active-text">{activeAsset.clues.financial.text}</p>
-                    ) : (
-                      <div className="r3-clue-redacted-box">
-                        <p className="r3-clue-placeholder-text">
-                          Recurring cash flow yields and maintenance overhead records restricted.
-                        </p>
-                        <div className="r3-redacted-line-hint" />
-                      </div>
-                    )}
-                  </div>
-                </article>
-              </div>
-
-              {/* Part 3: Compact Investigation Findings (Revealed after investigation) */}
-              {isInvestigated && (
-                <div className="r3-compact-findings-card">
-                  <div className="r3-findings-topline">
-                    <div className="r3-findings-crest-box">
-                      <Scale />
-                    </div>
-                    <div className="r3-findings-headline-group">
-                      <h4>INVESTIGATION FINDINGS</h4>
-                      <small>Official Liquidation Audit &amp; Risk Rating</small>
-                    </div>
-                    <span className={`r3-findings-risk-badge ${
-                      activeAsset.findings.risk === "Low Risk"
-                        ? "is-low"
-                        : activeAsset.findings.risk === "Moderate Risk"
-                        ? "is-mod"
-                        : "is-high"
-                    }`}>
-                      {activeAsset.findings.risk}
-                    </span>
-                  </div>
-
-                  <p className="r3-findings-summary-text">
-                    {activeAsset.findings.summary}
-                  </p>
-
-                  <div className="r3-findings-metrics-row">
-                    <div className="r3-find-item">
-                      <span className="f-lbl">Net Cash Recovery</span>
-                      <strong className="f-val is-gold">+{activeAsset.findings.netCash} G</strong>
-                    </div>
-                    <div className="r3-find-item r3-find-item-wide">
-                      <span className="f-lbl">Council Recommendation</span>
-                      <strong className="f-val">{activeAsset.findings.recommendation}</strong>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </section>
-          </div>
-        </div>
-
-        {/* Irreversible Confirmation Dialog */}
         {confirmModal && (
-          <div className="commit-dialog" role="dialog" aria-modal="true">
+          <div className="commit-dialog r3-air-sale-dialog" role="dialog" aria-modal="true">
             <div>
-              <div className="r3-parchment-notice">
+              <div className="r3-parchment-notice r3-air-sale-sheet">
                 <div className="r3-seal-stamp">AUCTION ORDER</div>
                 <h3>CONFIRM ASSET LIQUIDATION</h3>
                 <p>
@@ -801,15 +740,18 @@ export function AssetCatalogWorkspace({
                 <dl className="r3-confirm-table">
                   <div><span>Net Cash Proceeds:</span> <strong>+{activeAsset.saleValue} G</strong></div>
                   <div><span>Book Value Lost:</span> <span>-{activeAsset.bookValue} G</span></div>
-                  <div><span>Permanent Concession:</span> <span className="is-danger">-{activeAsset.bookValue - activeAsset.saleValue} G ({activeAsset.discount})</span></div>
+                  <div>
+                    <span>Permanent Concession:</span>
+                    <span className="is-danger">-{bookLoss} G ({activeAsset.discount})</span>
+                  </div>
                   <div><span>Settlement:</span> <strong>Instant (Turn 0 Unrestricted Gold)</strong></div>
                 </dl>
                 <p className="is-warning-text">
-                  ⚠ This sale cannot be rescinded. The asset will be permanently removed from Gringotts' balance sheet.
+                  ⚠ This sale cannot be rescinded. The asset will be permanently removed from Gringotts&apos; balance sheet.
                 </p>
                 <div className="r3-dialog-btns">
-                  <button className="lv-primary" onClick={handleConfirmSale}>CONFIRM &amp; STAGE SALE</button>
-                  <button className="lv-secondary" onClick={() => setConfirmModal(false)}>CANCEL</button>
+                  <button className="r3-air-btn-gold" onClick={handleConfirmSale}>CONFIRM &amp; STAGE SALE</button>
+                  <button className="r3-air-btn-mute" onClick={() => setConfirmModal(false)}>CANCEL</button>
                 </div>
               </div>
             </div>

@@ -1,10 +1,13 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AssetCatalogWorkspace } from "@/features/round-three/asset-catalog";
 import { SiegeIntro } from "@/features/round-three/siege-intro";
 import { StationPanel } from "@/features/round-three/stations";
 import { useLivingVault } from "@/features/round-three/use-living-vault";
 import type { CrisisState, RoundThreeScenario, StationContract } from "@/types/api";
+
+vi.mock("next/image", () => ({ default: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} /> }));
 
 const scenario: RoundThreeScenario = { id: "scenario", content_version: 3, ruleset_version: "rules-v3", current_chapter: { key: "bells", title: "The Bells", stations: ["gold-flow", "bank-run"] }, allowed_action_categories: ["route_gold", "pay_obligation"], released_events: [] };
 const state: CrisisState = { session_id: "session", scenario_id: "scenario", state_revision: 2, current_chapter_key: "bells", current_turn: 1, turn_status: "open", source_contract_id: "contract", source_round2_content_version_id: "version", source_round2_ruleset_version: "r2", round3_ruleset_version: "rules-v3", state: { unrestricted_cash: "300.0000", vault_balances: { "cash-vault": "300.0000", junction: "0" } }, available_liquidity: "225.0000", public_scenario: scenario };
@@ -74,5 +77,106 @@ describe("Round 3 authoritative session hook", () => {
     await act(async () => result.current.commitPlan());
     expect(mocks.commit.mock.calls[1][0].idempotency_key).toBe(firstKey);
     expect(result.current.notice).toMatch(/receipt recovered safely/i);
+  });
+});
+
+describe("Round 3 asset investigation record", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("opens INVESTIGATE as one banking document without selling", () => {
+    const onActionStaged = vi.fn();
+    render(
+      <AssetCatalogWorkspace
+        onReturnToDashboard={() => {}}
+        onActionStaged={onActionStaged}
+        stagedAssetKeys={[]}
+      />,
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "INVESTIGATE" })[0]);
+
+    expect(screen.getByRole("heading", { name: "ASSET INVESTIGATION RECORD" })).toBeVisible();
+    expect(screen.getByText("GRINGOTTS BANKING CORPORATION")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "The Golden Astrolabe" })).toBeVisible();
+    expect(screen.getByText("CLUE 01 — OWNERSHIP & LEGAL RECORD")).toBeVisible();
+    expect(screen.getByText("CLUE 02 — MARKET INTELLIGENCE")).toBeVisible();
+    expect(screen.getByText("CLUE 03 — FINANCIAL HISTORY")).toBeVisible();
+    expect(screen.getByText(/INVESTIGATION CREDITS REMAINING/)).toBeVisible();
+    expect(screen.queryByText("CONFIRM ASSET LIQUIDATION")).not.toBeInTheDocument();
+    expect(onActionStaged).not.toHaveBeenCalled();
+  });
+
+  it("charges once, reveals clues sequentially, and keeps them on return", () => {
+    vi.useFakeTimers();
+    const onInvestigate = vi.fn();
+    const onActionStaged = vi.fn();
+    const { rerender } = render(
+      <AssetCatalogWorkspace
+        onReturnToDashboard={() => {}}
+        onActionStaged={onActionStaged}
+        stagedAssetKeys={[]}
+        investigatedIds={[]}
+        investigationCredits={5}
+        onInvestigate={onInvestigate}
+      />,
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "INVESTIGATE" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /UNSEAL RECORD/ }));
+    expect(onInvestigate).toHaveBeenCalledTimes(1);
+    expect(onInvestigate).toHaveBeenCalledWith("golden-astrolabe");
+    expect(onActionStaged).not.toHaveBeenCalled();
+
+    rerender(
+      <AssetCatalogWorkspace
+        onReturnToDashboard={() => {}}
+        onActionStaged={onActionStaged}
+        stagedAssetKeys={[]}
+        investigatedIds={["golden-astrolabe"]}
+        investigationCredits={4}
+        onInvestigate={onInvestigate}
+      />,
+    );
+
+    expect(screen.queryByText("INVESTIGATION FINDINGS")).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByText("INVESTIGATION FINDINGS")).toBeVisible();
+    expect(screen.getByText(/INVESTIGATION CREDITS REMAINING/)).toHaveTextContent("4");
+
+    fireEvent.click(screen.getByRole("button", { name: /BACK TO ASSET CATALOGUE/ }));
+    fireEvent.click(screen.getByRole("button", { name: "VIEW DOSSIER" }));
+    expect(onInvestigate).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /UNSEAL RECORD/ })).not.toBeInTheDocument();
+    expect(screen.getByText("INVESTIGATION FINDINGS")).toBeVisible();
+    expect(screen.getByText(/High immediate market liquidity/i)).toBeVisible();
+
+    vi.useRealTimers();
+  });
+
+  it("opens liquidation as a separate confirmation step", () => {
+    const onActionStaged = vi.fn();
+    render(
+      <AssetCatalogWorkspace
+        onReturnToDashboard={() => {}}
+        onActionStaged={onActionStaged}
+        stagedAssetKeys={[]}
+      />,
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "INVESTIGATE" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /PROCEED TO LIQUIDATION DECISION/ }));
+    expect(screen.getByRole("heading", { name: "CONFIRM ASSET LIQUIDATION" })).toBeVisible();
+    expect(onActionStaged).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /CONFIRM & STAGE SALE/ }));
+    expect(onActionStaged).toHaveBeenCalledWith({
+      kind: "sell_asset",
+      asset_key: "golden-astrolabe",
+      amount: "320",
+    });
   });
 });
