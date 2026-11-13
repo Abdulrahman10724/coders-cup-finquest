@@ -7,6 +7,8 @@ import { ChevronRight, CircleUserRound, Database, FileCheck2, LayoutDashboard, L
 import { BankSeal, Wordmark } from "@/components/brand";
 import { createClient } from "@/lib/supabase/client";
 import { useCompetition } from "@/features/competition/competition-provider";
+import { formatPoints } from "@/features/round-three/score-session";
+import { useRound3Score } from "@/features/round-three/use-round3-score";
 
 const sectionNames: Record<string, string> = {
   dashboard: "Vault overview", datasets: "Dataset explorer", submissions: "Submissions",
@@ -26,6 +28,8 @@ function Countdown({ end, serverTime }: { end: string | null | undefined; server
 export function CompetitionShell({ children }: { children: ReactNode }) {
   const path = usePathname(); const router = useRouter();
   const { me, activeRound } = useCompetition();
+  const showOverallPoints = path === "/dashboard" || path.startsWith("/team") || path.startsWith("/submissions");
+  const { summary: scoreSummary, loading: scoreLoading } = useRound3Score(showOverallPoints);
   // Round 1 is an IDE with its own scroll regions. Round 2 is a document-like
   // investigation desk and needs normal page scrolling.
   const immersiveWorkspace = path === "/round-1" || path === "/round-3";
@@ -40,7 +44,7 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
   const segments = path.split("/").filter(Boolean);
   const section = sectionNames[segments[0] ?? "dashboard"] ?? "Competition record";
   async function signOut() { await createClient().auth.signOut({ scope: "local" }); router.replace("/login"); router.refresh(); }
-  if (path === "/welcome" || path === "/story" || path.endsWith("/cinematic")) return <>{children}</>;
+  if (path === "/welcome" || path === "/story" || path.endsWith("/cinematic") || path.startsWith("/round-3")) return <>{children}</>;
   return <div className="competition-shell">
     <aside className="competition-sidebar">
       <Link className="shell-brand" href="/dashboard"><BankSeal /><Wordmark /></Link>
@@ -56,6 +60,13 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
       {!unframedWorkspace && !dashboard ? <header className="competition-topbar">
         <div className="topbar-context"><nav className="shell-breadcrumb" aria-label="Breadcrumb"><Link href="/dashboard">Vault</Link><ChevronRight aria-hidden="true"/><span aria-current={segments.length === 1 ? "page" : undefined}>{section}</span>{segments.length > 1 ? <><ChevronRight aria-hidden="true"/><span aria-current="page">Dossier</span></> : null}</nav><strong>{activeRound?.title ?? "Awaiting release"}</strong></div>
         <div className="competition-countdown"><span>Official time remaining</span><strong><Countdown end={activeRound?.ends_at} serverTime={me.server_time} /></strong></div>
+        <div className="competition-countdown" aria-label="Overall competition points">
+          <span>Overall Points</span>
+          <strong>
+            {scoreLoading ? "…" : formatPoints(scoreSummary?.overall_competition_points)}
+            {scoreSummary && !scoreSummary.overall_complete ? "*" : ""}
+          </strong>
+        </div>
         <div className="topbar-actions"><button className="account-button" onClick={signOut}><CircleUserRound aria-hidden="true" /><span>{me.profile.display_name}<small>Sign out</small></span><LogOut aria-hidden="true" /></button></div>
       </header> : null}
       <main id="main-content" className={immersiveWorkspace ? "competition-main competition-main-immersive" : unframedWorkspace ? "competition-main competition-main-treasury" : "competition-main"}>{children}</main>

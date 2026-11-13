@@ -10,7 +10,10 @@ declare expected_tables text[] := array['teams','team_members','rounds','dataset
   'investigation_notes','treasury_strategies','treasury_hearing_transcripts',
   'treasury_audit_progress','treasury_clue_receipts','round3_crisis_scenarios',
   'round3_game_sessions','round3_financial_states','round3_action_receipts',
-  'round3_financial_ledger_entries','round3_chapter_results'];
+  'round3_financial_ledger_entries','round3_chapter_results',
+  'round3_liquidation_catalogs','round3_liquidation_assets','round3_team_asset_states',
+  'round3_asset_sales','round3_asset_liquidation_evaluations',
+  'round3_scoring_config','round3_team_scores','competition_round_scores'];
   t text;
 begin
   foreach t in array expected_tables loop
@@ -41,8 +44,12 @@ begin
   if has_table_privilege('authenticated','public.round3_crisis_scenarios','SELECT') then
     raise exception 'Participant role can bypass Round 3 scenario redaction';
   end if;
+  if has_table_privilege('authenticated','public.round3_liquidation_assets','SELECT') then
+    raise exception 'Participant role can read hidden asset liquidation reports';
+  end if;
   if (select count(*) from pg_trigger where not tgisinternal and tgname in
-    ('round3_scenario_immutable','round3_receipt_immutable','round3_ledger_immutable','round3_chapter_result_immutable')) <> 4 then
+    ('round3_scenario_immutable','round3_receipt_immutable','round3_ledger_immutable','round3_chapter_result_immutable',
+     'round3_asset_sale_immutable','round3_asset_state_no_restore')) <> 6 then
     raise exception 'Missing immutable Round 3 history triggers';
   end if;
 end;
