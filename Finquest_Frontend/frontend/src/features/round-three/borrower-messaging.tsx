@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, ChevronRight, MessageSquare, Send } from "lucide-react";
-import type { CrisisAction } from "@/types/api";
 import { borrowerNegotiationApi } from "@/lib/api/client";
 import {
   galleons,
@@ -15,12 +14,9 @@ import {
 
 export function BorrowerMessagingApp({
   onReturnToDashboard,
-  onActionStaged,
   isLocked = false,
 }: {
   onReturnToDashboard: () => void;
-  onActionStaged: (action: CrisisAction) => void;
-  stagedBorrowerIds: string[];
   isLocked?: boolean;
 }) {
   const [cards, setCards] = useState<BorrowerCard[]>([]);
@@ -32,7 +28,6 @@ export function BorrowerMessagingApp({
   const [loading, setLoading] = useState(true);
   const [confirming, setConfirming] = useState(false);
   const [offer, setOffer] = useState({ total: "", immediate: "", installment: "", count: "0", date: "" });
-  const staged = useRef(new Set<string>());
   const threadRef = useRef<HTMLDivElement>(null);
 
   async function loadInbox() {
@@ -60,16 +55,6 @@ export function BorrowerMessagingApp({
       node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
     }
   }, [session?.messages.length, pending]);
-
-  useEffect(() => {
-    if (!session?.agreement || isLocked || staged.current.has(session.borrower_id)) return;
-    staged.current.add(session.borrower_id);
-    onActionStaged({
-      kind: "recover_debt",
-      borrower_id: session.borrower_id,
-      amount: session.agreement.immediate_payment,
-    });
-  }, [session, isLocked, onActionStaged]);
 
   async function run(action: () => Promise<BorrowerSession>) {
     if (isLocked) return;
@@ -238,6 +223,9 @@ export function BorrowerMessagingApp({
               </div>
             </div>
           )}
+          {session.shared_liquidity ? (
+            <p className="r3-neg-note">Shared liquidity {galleons(session.shared_liquidity.available_liquidity)}. Only an accepted immediate payment is credited. Scheduled instalments stay commitments.</p>
+          ) : null}
           {session.score && <ScorePanel score={session.score} payments={session.scheduled_payments} />}
           {!scoreForCard && session.score === null && session.status === "accepted" && <p className="r3-neg-note">The agreement is recorded. The score will appear with the outcome.</p>}
         </div>
@@ -325,7 +313,7 @@ function ScorePanel({
         <span className="eyebrow">{score.narrative_ending ?? "closed"} ending</span>
         <h3>Final score {Number(score.final_score).toFixed(2)}</h3>
       </header>
-      <p>Collected now {galleons(score.collected_cash)}. Committed in total {galleons(score.committed_recovery)}. Future promises are not counted as cash received.</p>
+      <p>Collected now {galleons(score.collected_cash)}. Committed in total {galleons(score.committed_recovery)}. Future instalments below are promises, not cash already in the vault.</p>
       <ul>
         {rows.map(([label, points, weight]) => (
           <li key={label}><span>{label} · {Number(weight) * 100}% </span><strong>{Number(points).toFixed(2)}</strong></li>

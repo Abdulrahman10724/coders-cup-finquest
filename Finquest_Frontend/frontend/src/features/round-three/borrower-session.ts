@@ -98,6 +98,7 @@ export interface BorrowerSession {
   can_offer: boolean;
   can_negotiate: boolean;
   negotiation_choices: DialogueChoice[];
+  shared_liquidity?: { available_liquidity: string; unrestricted_cash: string } | null;
 }
 
 export interface OfferDraft {

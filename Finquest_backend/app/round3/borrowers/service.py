@@ -467,7 +467,7 @@ class BorrowerService:
                 {"choice_id": choice.choice_id, "text": choice.text}
                 for choice in borrower.negotiation.get(turn, ())
             ]
-        return {
+        view = {
             "borrower_id": borrower.borrower_id,
             "name": borrower.name,
             "business_name": borrower.business_name,
@@ -508,6 +508,12 @@ class BorrowerService:
             "can_negotiate": bool(negotiation_choices),
             "negotiation_choices": negotiation_choices,
         }
+        quoted = None
+        if hasattr(self.store, "shared_liquidity"):
+            quoted = self.store.shared_liquidity()
+        if quoted is not None:
+            view["shared_liquidity"] = quoted
+        return view
 
 
 def _message_view(message: Message) -> dict:

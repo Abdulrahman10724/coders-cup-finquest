@@ -14,10 +14,20 @@ const state: CrisisState = { session_id: "session", scenario_id: "scenario", sta
 const goldStation: StationContract = { scenario_id: "scenario", content_version: 3, chapter_id: "bells", turn_id: 1, state_revision: 2, station_id: "gold-flow", objects: { nodes: [{ key: "cash-vault", label: "Operating Vault", restricted: false }, { key: "junction", label: "Junction", restricted: false }], channels: [{ key: "cash-junction", label: "Fast channel", source: "cash-vault", target: "junction", capacity: "100", fixed_fee: "2", settlement_turns: 0 }], balances: { "cash-vault": "300.0000", junction: "0" }, usage: {} }, available_actions: ["route_gold"], constraints: ["Principal is conserved"], objectives: [], known_events: [], warnings: [], financial_summary: {} };
 
 const mocks = vi.hoisted(() => ({ scenario: vi.fn(), state: vi.fn(), initialize: vi.fn(), history: vi.fn(), station: vi.fn(), preview: vi.fn(), commit: vi.fn(), advanceTurn: vi.fn(), closeChapter: vi.fn() }));
+const assetMocks = vi.hoisted(() => ({
+  marketplace: vi.fn(),
+  detail: vi.fn(),
+  investigate: vi.fn(),
+  preview: vi.fn(),
+  sell: vi.fn(),
+  liquidity: vi.fn(),
+  evaluation: vi.fn(),
+  complete: vi.fn(),
+}));
 vi.mock("motion/react", () => ({ useReducedMotion: () => false }));
 vi.mock("@/lib/api/client", () => {
   class ApiError extends Error { constructor(message: string, public status: number, public code = "request_failed") { super(message); } }
-  return { ApiError, livingVaultApi: mocks };
+  return { ApiError, livingVaultApi: mocks, assetLiquidationApi: assetMocks };
 });
 
 describe("Round 3 opening and station interactions", () => {
@@ -80,103 +90,114 @@ describe("Round 3 authoritative session hook", () => {
   });
 });
 
+const tenAssets = ["golden-astrolabe", "silver-bullion", "diagon-real-estate", "dragon-egg", "flamel-crucibles", "ministry-bonds", "phoenix-feathers", "mine-cart-fleet", "ledger-presses", "knockturn-warehouse"].map((asset_id, index) => ({
+  asset_id,
+  name: asset_id === "knockturn-warehouse" ? "Knockturn Warehouse Leasehold" : asset_id === "golden-astrolabe" ? "The Golden Astrolabe" : asset_id,
+  category: "Banking Equipment",
+  description: "Public description only.",
+  book_value: "100.0000",
+  net_selling_price: "80.0000",
+  immediate_loss: "20.0000",
+  indicators: index === 0 ? [] : ["Income-generating"],
+  investigation_status: "locked" as const,
+  sale_status: "available" as const,
+}));
+
 describe("Round 3 asset investigation record", () => {
-  afterEach(() => {
-    vi.useRealTimers();
+  beforeEach(() => {
+    assetMocks.marketplace.mockResolvedValue({
+      assets: tenAssets,
+      investigation_credits_remaining: 5,
+      investigation_limit: 5,
+      assets_sold: 0,
+      sale_allowance_remaining: 3,
+      max_sales: 3,
+      minimum_sales_for_completion: 1,
+      subround_status: "open",
+    });
+    assetMocks.evaluation.mockResolvedValue({
+      total_net_cash_raised: "0.0000",
+      total_immediate_book_value_loss: "0.0000",
+      annual_income_sacrificed: "0.0000",
+      annual_maintenance_cost_saved: "0.0000",
+      annual_net_contribution_sacrificed: "0.0000",
+      horizon_years: 2,
+      horizon_net_contribution_sacrificed: "0.0000",
+      operational_impact: "0.0000",
+      assets_sold: 0,
+      remaining_liquidity_gap: null,
+      completed: false,
+    });
+    assetMocks.detail.mockResolvedValue({
+      ...tenAssets[0],
+    });
+    assetMocks.investigate.mockResolvedValue({
+      asset_id: "golden-astrolabe",
+      credit_consumed: true,
+      investigation_credits_remaining: 4,
+      report: {
+        financial_performance: { annual_income: "0.0000", annual_maintenance: "12.0000", annual_net_contribution: "-12.0000" },
+        operational_dependency: { operational_importance: "Low.", consequences_of_selling: "Storage stops.", existing_obligations: null },
+        future_outlook: { expected_financial_direction: "Flat.", market_conditions: "Collector demand is active.", future_growth_rate: "0.0000", market_uncertainty: false },
+      },
+    });
+    assetMocks.preview.mockResolvedValue({
+      asset_id: "golden-astrolabe",
+      book_value: "380.0000",
+      net_proceeds: "320.0000",
+      immediate_loss: "60.0000",
+      state_changed: false,
+    });
+    assetMocks.sell.mockResolvedValue({
+      sale_id: "sale",
+      asset_id: "golden-astrolabe",
+      book_value: "380.0000",
+      net_proceeds: "320.0000",
+      immediate_loss: "60.0000",
+      liquidity_before: "1000.0000",
+      liquidity_after: "1320.0000",
+      liquidity_credited: true,
+      idempotent_replay: false,
+      sale_status: "sold",
+      assets_sold: 1,
+      sale_allowance_remaining: 2,
+    });
   });
 
-  it("opens INVESTIGATE as one banking document without selling", () => {
-    const onActionStaged = vi.fn();
-    render(
-      <AssetCatalogWorkspace
-        onReturnToDashboard={() => {}}
-        onActionStaged={onActionStaged}
-        stagedAssetKeys={[]}
-      />,
-    );
-
-    fireEvent.click(screen.getAllByRole("button", { name: "INVESTIGATE" })[0]);
-
-    expect(screen.getByRole("heading", { name: "ASSET INVESTIGATION RECORD" })).toBeVisible();
-    expect(screen.getByText("GRINGOTTS BANKING CORPORATION")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "The Golden Astrolabe" })).toBeVisible();
-    expect(screen.getByText("CLUE 01 — OWNERSHIP & LEGAL RECORD")).toBeVisible();
-    expect(screen.getByText("CLUE 02 — MARKET INTELLIGENCE")).toBeVisible();
-    expect(screen.getByText("CLUE 03 — FINANCIAL HISTORY")).toBeVisible();
-    expect(screen.getByText(/INVESTIGATION CREDITS REMAINING/)).toBeVisible();
+  it("lists all ten backend assets and hides the investigation report", async () => {
+    render(<AssetCatalogWorkspace onReturnToDashboard={() => {}} />);
+    expect(await screen.findByRole("heading", { name: "The Golden Astrolabe" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Knockturn Warehouse Leasehold" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "INVESTIGATE" })).toHaveLength(10);
+    expect(screen.queryByText(/annual income/i)).not.toBeInTheDocument();
     expect(screen.queryByText("CONFIRM ASSET LIQUIDATION")).not.toBeInTheDocument();
-    expect(onActionStaged).not.toHaveBeenCalled();
   });
 
-  it("charges once, reveals clues sequentially, and keeps them on return", () => {
-    vi.useFakeTimers();
-    const onInvestigate = vi.fn();
-    const onActionStaged = vi.fn();
-    const { rerender } = render(
-      <AssetCatalogWorkspace
-        onReturnToDashboard={() => {}}
-        onActionStaged={onActionStaged}
-        stagedAssetKeys={[]}
-        investigatedIds={[]}
-        investigationCredits={5}
-        onInvestigate={onInvestigate}
-      />,
-    );
-
-    fireEvent.click(screen.getAllByRole("button", { name: "INVESTIGATE" })[0]);
-    fireEvent.click(screen.getByRole("button", { name: /UNSEAL RECORD/ }));
-    expect(onInvestigate).toHaveBeenCalledTimes(1);
-    expect(onInvestigate).toHaveBeenCalledWith("golden-astrolabe");
-    expect(onActionStaged).not.toHaveBeenCalled();
-
-    rerender(
-      <AssetCatalogWorkspace
-        onReturnToDashboard={() => {}}
-        onActionStaged={onActionStaged}
-        stagedAssetKeys={[]}
-        investigatedIds={["golden-astrolabe"]}
-        investigationCredits={4}
-        onInvestigate={onInvestigate}
-      />,
-    );
-
+  it("investigates through the API and keeps the sale preview read-only", async () => {
+    const user = userEvent.setup();
+    render(<AssetCatalogWorkspace onReturnToDashboard={() => {}} />);
+    await user.click((await screen.findAllByRole("button", { name: "INVESTIGATE" }))[0]);
+    expect(await screen.findByRole("heading", { name: "Asset Investigation Record" })).toBeVisible();
     expect(screen.queryByText("INVESTIGATION FINDINGS")).not.toBeInTheDocument();
-    act(() => {
-      vi.advanceTimersByTime(4000);
-    });
-    expect(screen.getByText("INVESTIGATION FINDINGS")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /UNSEAL RECORD/ }));
+    expect(await screen.findByText("INVESTIGATION FINDINGS")).toBeVisible();
+    expect(assetMocks.investigate).toHaveBeenCalledWith("golden-astrolabe");
     expect(screen.getByText(/INVESTIGATION CREDITS REMAINING/)).toHaveTextContent("4");
-
-    fireEvent.click(screen.getByRole("button", { name: /BACK TO ASSET CATALOGUE/ }));
-    fireEvent.click(screen.getByRole("button", { name: "VIEW DOSSIER" }));
-    expect(onInvestigate).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: /UNSEAL RECORD/ })).not.toBeInTheDocument();
-    expect(screen.getByText("INVESTIGATION FINDINGS")).toBeVisible();
-    expect(screen.getByText(/High immediate market liquidity/i)).toBeVisible();
-
-    vi.useRealTimers();
+    await user.click(screen.getByRole("button", { name: /PROCEED TO LIQUIDATION DECISION/ }));
+    expect(await screen.findByRole("heading", { name: "CONFIRM ASSET LIQUIDATION" })).toBeVisible();
+    expect(screen.getByText("320 G")).toBeVisible();
+    expect(assetMocks.sell).not.toHaveBeenCalled();
+    expect(assetMocks.preview).toHaveBeenCalledWith("golden-astrolabe");
   });
 
-  it("opens liquidation as a separate confirmation step", () => {
-    const onActionStaged = vi.fn();
-    render(
-      <AssetCatalogWorkspace
-        onReturnToDashboard={() => {}}
-        onActionStaged={onActionStaged}
-        stagedAssetKeys={[]}
-      />,
-    );
-
-    fireEvent.click(screen.getAllByRole("button", { name: "INVESTIGATE" })[0]);
-    fireEvent.click(screen.getByRole("button", { name: /PROCEED TO LIQUIDATION DECISION/ }));
-    expect(screen.getByRole("heading", { name: "CONFIRM ASSET LIQUIDATION" })).toBeVisible();
-    expect(onActionStaged).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: /CONFIRM & STAGE SALE/ }));
-    expect(onActionStaged).toHaveBeenCalledWith({
-      kind: "sell_asset",
-      asset_key: "golden-astrolabe",
-      amount: "320",
-    });
+  it("confirms the quoted sale and shows the backend liquidity balance", async () => {
+    const user = userEvent.setup();
+    render(<AssetCatalogWorkspace onReturnToDashboard={() => {}} />);
+    await user.click((await screen.findAllByRole("button", { name: "INVESTIGATE" }))[0]);
+    await user.click(await screen.findByRole("button", { name: /PROCEED TO LIQUIDATION DECISION/ }));
+    await user.click(await screen.findByRole("button", { name: "CONFIRM SALE" }));
+    expect(assetMocks.sell).toHaveBeenCalledWith("golden-astrolabe", expect.any(String));
+    expect(JSON.stringify(assetMocks.sell.mock.calls[0])).not.toMatch(/offered_price|book_value/);
+    expect(await screen.findByText(/Shared liquidity is now 1,320 G/)).toBeVisible();
   });
 });

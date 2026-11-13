@@ -17,6 +17,8 @@ import { StationPanel } from "./stations";
 import { useLivingVault } from "./use-living-vault";
 import { BorrowerMessagingApp } from "./borrower-messaging";
 import { AssetCatalogWorkspace } from "./asset-catalog";
+import { galleons } from "./borrower-session";
+import { trackStatus, useRound3Desk } from "./use-round3-desk";
 
 export type ScreenState =
   | { view: "alert" }
@@ -112,11 +114,11 @@ function PipeLiquidityGauge({
   required,
 }: {
   available: number;
-  required: number;
+  required: number | null;
 }) {
-  const gap = available - required;
-  const pct = required > 0 ? Math.min(1.2, Math.max(0, available / required)) : 0;
-  const isRestored = gap >= 0;
+  const gap = required == null ? 0 : available - required;
+  const pct = required != null && required > 0 ? Math.min(1.2, Math.max(0, available / required)) : 0;
+  const isRestored = required != null && gap >= 0;
   const fillPct = Math.min(100, Math.round(pct * 100));
 
   return (
@@ -134,15 +136,15 @@ function PipeLiquidityGauge({
         <div className="r3-pipe-metric">
           <span className="r3-pm-label">REQUIRED LIQUIDITY</span>
           <strong className="r3-pm-value">
-            {required.toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} G
+            {required == null ? "Not set" : `${required.toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} G`}
           </strong>
           <small className="r3-pm-sub">Statutory Minimum</small>
         </div>
         <div className="r3-pm-sep" />
         <div className="r3-pipe-metric">
-          <span className="r3-pm-label">{isRestored ? "SURPLUS" : "SHORTFALL"}</span>
-          <strong className={`r3-pm-value ${isRestored ? "is-safe" : "is-danger"}`}>
-            {isRestored ? `+${gap.toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} G` : `${Math.abs(gap).toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} G`}
+          <span className="r3-pm-label">{required == null ? "TARGET" : isRestored ? "SURPLUS" : "SHORTFALL"}</span>
+          <strong className={`r3-pm-value ${required == null ? "" : isRestored ? "is-safe" : "is-danger"}`}>
+            {required == null ? "Unapproved" : isRestored ? `+${gap.toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} G` : `${Math.abs(gap).toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} G`}
           </strong>
           <small className="r3-pm-sub">{isRestored ? "Liquidity Restored" : "Needed to Restore"}</small>
         </div>
@@ -285,40 +287,31 @@ function ScreenCrisisAlert({
 // ─── SCREEN 02: Combined Emergency Briefing + Command Centre Dashboard ────────
 function ScreenMainDashboard({
   game,
-  borrowerLocked,
-  setBorrowerLocked,
-  assetLocked,
-  setAssetLocked,
   onOpenStation,
   onOpenReview,
   onOpenHistory,
 }: {
   game: GameState;
-  borrowerLocked: boolean;
-  setBorrowerLocked: (val: boolean) => void;
-  assetLocked: boolean;
-  setAssetLocked: (val: boolean) => void;
   onOpenStation: (station: "borrowers" | "assets") => void;
   onOpenReview: () => void;
   onOpenHistory: () => void;
 }) {
   const state = game.state!;
-  const baseAvailable = parseFloat(state.available_liquidity ?? "420");
-  const required = parseFloat(String(state.state?.minimum_liquidity_requirement ?? 1000));
-
-  // Staged / committed actions counters & real-time amounts
-  const borrowerRecovered = game.plan
-    .filter((p) => p.kind === "recover_debt")
-    .reduce((acc, p) => acc + (parseFloat(p.amount ?? "0") || 180), 0);
-  const assetRaised = game.plan
-    .filter((p) => p.kind === "sell_asset")
-    .reduce((acc, p) => acc + (parseFloat(p.amount ?? "0") || 220), 0);
-
-  const effectiveAvailable = Math.max(0, baseAvailable + borrowerRecovered + assetRaised);
-  const borrowerActions = game.plan.filter((p) => p.kind === "recover_debt").length;
-  const assetActions = game.plan.filter((p) => p.kind === "sell_asset").length;
-
-  const isSubmissionUnlocked = borrowerLocked && assetLocked;
+  const { desk, error: deskError } = useRound3Desk(true);
+  const sharedLiquidity = desk ? Number(desk.liquidity.current_liquidity) : Number(state.available_liquidity ?? "0");
+  const required = desk?.liquidity.liquidity_target != null ? Number(desk.liquidity.liquidity_target) : null;
+  const borrowerCards = desk?.inbox.borrowers ?? [];
+  const borrowerStarted = borrowerCards.some((card) => card.status !== "unopened");
+  const borrowerDone = borrowerCards.length > 0 && borrowerCards.every((card) => card.closed);
+  const assetStarted = (desk?.liquidity.assets_sold ?? 0) > 0 || (desk?.liquidity.assets_investigated ?? 0) > 0;
+  const assetDone = Boolean(desk?.liquidity.completed);
+  const borrowerStatus = trackStatus(borrowerStarted, borrowerDone);
+  const assetStatus = trackStatus(assetStarted, assetDone);
+  const collected = (desk?.scores?.borrowers ?? []).reduce((sum, row) => sum + Number(row.score?.collected_cash ?? 0), 0);
+  const committed = (desk?.scores?.borrowers ?? []).reduce((sum, row) => sum + Number(row.score?.committed_recovery ?? 0), 0);
+  const futureInstalments = Math.max(0, committed - collected);
+  const assetRaised = Number(desk?.evaluation?.total_net_cash_raised ?? 0);
+  const isSubmissionUnlocked = borrowerDone && assetDone;
 
   return (
     <div className="r3-combined-dashboard">
@@ -338,7 +331,10 @@ function ScreenMainDashboard({
 
       {/* LARGE HORIZONTAL PIPE LIQUIDITY GAUGE */}
       <section className="r3-gauge-section" aria-label="Treasury Reserves Pipeline">
-        <PipeLiquidityGauge available={effectiveAvailable} required={required} />
+        <PipeLiquidityGauge available={sharedLiquidity} required={required} />
+        <p className="r3-neg-note">Shared liquidity {galleons(sharedLiquidity)}. Borrower cash collected {galleons(collected)}. Future instalments still outstanding {galleons(futureInstalments)}. Asset sale proceeds {galleons(assetRaised)}.</p>
+        {deskError ? <p className="r3-neg-note" role="alert">{deskError}</p> : null}
+        {required == null ? <p className="r3-neg-note">No approved Round 3 liquidity target is configured, so this screen does not issue a combined pass or fail.</p> : null}
       </section>
 
       {/* THREE INTERVENTION TRACK CARDS */}
@@ -362,12 +358,12 @@ function ScreenMainDashboard({
                 className="r3-card-img"
               />
               <div className="r3-station-overlay" />
-              <div className="r3-station-badge is-playable">
+              <div className={`r3-station-badge ${borrowerDone ? "is-playable" : "is-playable"}`}>
                 <CheckCircle2 />
-                <span>AVAILABLE</span>
+                <span>{borrowerStatus.toUpperCase()}</span>
               </div>
               <div className="r3-quota-badge">
-                <span>MAXIMUM 3 AGREEMENTS</span>
+                <span>{borrowerCards.filter((card) => card.status === "accepted").length} AGREEMENTS</span>
               </div>
             </div>
 
@@ -378,32 +374,19 @@ function ScreenMainDashboard({
 
               <dl className="r3-card-stats-grid">
                 <div>
-                  <dt>Agreements Completed</dt>
-                  <dd>{Math.min(borrowerActions, 3)}/3</dd>
+                  <dt>Files closed</dt>
+                  <dd>{borrowerCards.filter((card) => card.closed).length}/{borrowerCards.length}</dd>
                 </div>
                 <div>
-                  <dt>Liquidity Recovered</dt>
-                  <dd className="is-gold">+{borrowerRecovered.toFixed(0)} G</dd>
+                  <dt>Collected now</dt>
+                  <dd className="is-gold">{galleons(collected)}</dd>
                 </div>
               </dl>
 
               <div className="r3-card-actions-row">
                 <button className="lv-primary r3-station-enter-btn" onClick={() => onOpenStation("borrowers")}>
-                  {borrowerLocked ? "VIEW COVENANTS" : "ENTER STATION"} <ChevronRight />
+                  {borrowerDone ? "VIEW COVENANTS" : "ENTER STATION"} <ChevronRight />
                 </button>
-                {borrowerActions > 0 && !borrowerLocked && (
-                  <button
-                    className="r3-lock-track-btn"
-                    onClick={() => setBorrowerLocked(true)}
-                  >
-                    <Lock /> LOCK DECISIONS
-                  </button>
-                )}
-                {borrowerLocked && (
-                  <div className="r3-track-locked-badge">
-                    <CheckCircle2 /> LOCKED IN
-                  </div>
-                )}
               </div>
             </div>
           </article>
@@ -421,10 +404,10 @@ function ScreenMainDashboard({
               <div className="r3-station-overlay" />
               <div className="r3-station-badge is-playable">
                 <CheckCircle2 />
-                <span>AVAILABLE</span>
+                <span>{assetStatus.toUpperCase()}</span>
               </div>
               <div className="r3-quota-badge">
-                <span>MAXIMUM 3 ASSET SALES</span>
+                <span>{desk?.liquidity.assets_sold ?? 0} / {desk?.liquidity.max_sales ?? 3} SALES</span>
               </div>
             </div>
 
@@ -436,31 +419,18 @@ function ScreenMainDashboard({
               <dl className="r3-card-stats-grid">
                 <div>
                   <dt>Assets Sold</dt>
-                  <dd>{Math.min(assetActions, 3)}/3</dd>
+                  <dd>{desk?.liquidity.assets_sold ?? 0}/{desk?.liquidity.max_sales ?? 3}</dd>
                 </div>
                 <div>
-                  <dt>Liquidity Raised</dt>
-                  <dd className="is-gold">+{assetRaised.toFixed(0)} G</dd>
+                  <dt>Proceeds credited</dt>
+                  <dd className="is-gold">{galleons(assetRaised)}</dd>
                 </div>
               </dl>
 
               <div className="r3-card-actions-row">
                 <button className="lv-primary r3-station-enter-btn" onClick={() => onOpenStation("assets")}>
-                  {assetLocked ? "VIEW AUCTIONS" : "ENTER STATION"} <ChevronRight />
+                  {assetDone ? "VIEW AUCTIONS" : "ENTER STATION"} <ChevronRight />
                 </button>
-                {assetActions > 0 && !assetLocked && (
-                  <button
-                    className="r3-lock-track-btn"
-                    onClick={() => setAssetLocked(true)}
-                  >
-                    <Lock /> LOCK DECISIONS
-                  </button>
-                )}
-                {assetLocked && (
-                  <div className="r3-track-locked-badge">
-                    <CheckCircle2 /> LOCKED IN
-                  </div>
-                )}
               </div>
             </div>
           </article>
@@ -497,7 +467,7 @@ function ScreenMainDashboard({
                   </span>
                 ) : (
                   <span className="r3-locked-hint">
-                    <Lock /> {!borrowerLocked && !assetLocked ? "Lock both Borrower and Asset decisions to unlock." : !borrowerLocked ? "Borrower Recovery decisions must be locked in." : "Asset Liquidation decisions must be locked in."}
+                    <Lock /> {borrowerStatus !== "completed" && assetStatus !== "completed" ? "Finish both Borrower Recovery and Asset Liquidation before a final statement." : borrowerStatus !== "completed" ? "Borrower Recovery is still open." : "Asset Liquidation is still open."}
                   </span>
                 )}
               </div>
@@ -766,9 +736,11 @@ function ScreenTreasuryReview({
   const [submitting, setSubmitting] = useState(false);
   const [orderFiled, setOrderFiled] = useState(false);
 
-  const available = parseFloat(game.state?.available_liquidity ?? "420");
-  const required = 1000;
-  const isTargetMet = available >= required;
+  const { desk } = useRound3Desk(true);
+  const available = desk ? Number(desk.liquidity.current_liquidity) : parseFloat(game.state?.available_liquidity ?? "0");
+  const required = desk?.liquidity.liquidity_target != null ? Number(desk.liquidity.liquidity_target) : null;
+  const tracksComplete = Boolean(desk && desk.inbox.borrowers.length > 0 && desk.inbox.borrowers.every((card) => card.closed) && desk.liquidity.completed);
+  const isTargetMet = required != null && available >= required;
 
   const handleConfirmFinal = () => {
     setSubmitting(false);
@@ -800,11 +772,11 @@ function ScreenTreasuryReview({
 
           <div className="r3-review-metrics-summary">
             <div><span>Current Liquidity</span><strong>{available.toFixed(1)} G</strong></div>
-            <div><span>Statutory Requirement</span><strong>{required.toFixed(1)} G</strong></div>
+            <div><span>Configured target</span><strong>{required == null ? "Not approved" : `${required.toFixed(1)} G`}</strong></div>
             <div>
               <span>Status</span>
-              <strong className={isTargetMet ? "is-safe" : "is-danger"}>
-                {isTargetMet ? "✓ MINIMUM MET" : "⚠ SHORTFALL ACTIVE"}
+              <strong className={tracksComplete ? "is-safe" : "is-danger"}>
+                {tracksComplete ? "Both tracks closed" : "Evaluation incomplete"}
               </strong>
             </div>
           </div>
@@ -813,13 +785,13 @@ function ScreenTreasuryReview({
             <div className="r3-dec-box">
               <h4>1. Borrower Recovery Settlements</h4>
               <p>Negotiated early buyouts reducing loan exposure while capturing immediate cash.</p>
-              <small>Action count: {game.plan.filter((p) => p.kind === "recover_debt").length} staged</small>
+              <small>Collected now {galleons((desk?.scores?.borrowers ?? []).reduce((sum, row) => sum + Number(row.score?.collected_cash ?? 0), 0))}. Future instalments are not collected cash. {isTargetMet ? "" : ""}</small>
             </div>
 
             <div className="r3-dec-box">
               <h4>2. Asset Liquidation Proceeds</h4>
               <p>Distressed auction orders raising immediate gold at sacrificed book value.</p>
-              <small>Action count: {game.plan.filter((p) => p.kind === "sell_asset").length} staged</small>
+              <small>Sale proceeds {galleons(desk?.evaluation?.total_net_cash_raised ?? 0)}. Assets sold {desk?.liquidity.assets_sold ?? 0}.</small>
             </div>
 
             <div className="r3-dec-box">
@@ -871,28 +843,31 @@ function ScreenVerdict({
   game: GameState;
   onRestart: () => void;
 }) {
-  const available = parseFloat(game.state?.available_liquidity ?? "420");
-  const required = 1000;
-  const isRestored = available >= required;
+  const { desk } = useRound3Desk(true);
+  const available = desk ? Number(desk.liquidity.current_liquidity) : parseFloat(game.state?.available_liquidity ?? "0");
+  const tracksComplete = Boolean(desk && desk.inbox.borrowers.length > 0 && desk.inbox.borrowers.every((card) => card.closed) && desk.liquidity.completed);
+  const target = desk?.liquidity.liquidity_target != null ? Number(desk.liquidity.liquidity_target) : null;
+  const isRestored = tracksComplete && target != null && available >= target;
 
   return (
     <section className="r3-screen-wrap r3-verdict-view">
       <div className="r3-verdict-card">
         <div className="r3-wax-seal" aria-hidden="true">G</div>
 
-        <h1 className={`r3-verdict-banner ${isRestored ? "is-safe" : "is-danger"}`}>
-          {isRestored ? "LIQUIDITY RESTORED" : "LIQUIDITY SHORTFALL"}
+        <h1 className={`r3-verdict-banner ${tracksComplete ? "is-safe" : "is-danger"}`}>
+          {tracksComplete ? "TRACKS CLOSED" : "EVALUATION INCOMPLETE"}
         </h1>
 
         <p className="r3-verdict-narrative">
-          {isRestored
-            ? "Through decisive treasury intervention, Gringotts has met all depositor demands without suspending convertibility. The bank run has been repelled."
-            : "Available reserves remained below the legal threshold when the vault gates closed. Gringotts was forced to suspend convertibility, causing unprecedented reputational damage."}
+          {tracksComplete
+            ? "Both desks are closed. Borrower scores stay on their own 50 / 30 / 20 weights. Asset consequences stay on the sale snapshots. No combined Round 3 score is published, because that formula is not approved in this repository."
+            : "A final Round 3 grade is withheld until every assigned borrower file is closed and asset liquidation is completed. Shared liquidity below is the vault balance, not a score."}
+          {isRestored ? " The configured liquidity target is met." : ""}
         </p>
 
         <div className="r3-verdict-breakdown">
           <div><dt>Final Liquidity</dt><dd>{available.toFixed(1)} G</dd></div>
-          <div><dt>Requirement</dt><dd>{required.toFixed(1)} G</dd></div>
+          <div><dt>Configured target</dt><dd>{target == null ? "Not approved" : `${target.toFixed(1)} G`}</dd></div>
           <div><dt>Final Revision</dt><dd>REV {game.state?.state_revision ?? 1}</dd></div>
           <div><dt>Total Actions</dt><dd>{game.history.length + game.plan.length}</dd></div>
         </div>
@@ -921,10 +896,6 @@ export function LivingVaultGame() {
     if (pathname !== path) router.push(path, { scroll: false });
   };
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [borrowerLocked, setBorrowerLocked] = useState(false);
-  const [assetLocked, setAssetLocked] = useState(false);
-  const [investigatedAssetIds, setInvestigatedAssetIds] = useState<string[]>([]);
-  const [investigationCredits, setInvestigationCredits] = useState<number>(5);
 
   // If chapter is finalized, direct to verdict
   useEffect(() => {
@@ -949,10 +920,6 @@ export function LivingVaultGame() {
   })();
 
   const timerText = game.state ? `Turn ${game.state.current_turn} of 3` : undefined;
-
-  const stagedBorrowerIds = game.plan
-    .filter((p) => p.kind === "recover_debt" && p.borrower_id)
-    .map((p) => p.borrower_id as string);
 
   if (game.loading) {
     return (
@@ -981,10 +948,6 @@ export function LivingVaultGame() {
       {screen.view === "dashboard" && (
         <ScreenMainDashboard
           game={game}
-          borrowerLocked={borrowerLocked}
-          setBorrowerLocked={setBorrowerLocked}
-          assetLocked={assetLocked}
-          setAssetLocked={setAssetLocked}
           onOpenStation={(station) => {
             if (station === "borrowers") navigateScreen({ view: "borrowers" });
             else if (station === "assets") navigateScreen({ view: "assets_workspace" });
@@ -998,9 +961,6 @@ export function LivingVaultGame() {
       {screen.view === "borrowers" && (
         <BorrowerMessagingApp
           onReturnToDashboard={() => navigateScreen({ view: "dashboard" })}
-          onActionStaged={(action) => game.addAction(action)}
-          stagedBorrowerIds={stagedBorrowerIds}
-          isLocked={borrowerLocked}
         />
       )}
 
@@ -1014,19 +974,6 @@ export function LivingVaultGame() {
       {screen.view === "assets_workspace" && (
         <AssetCatalogWorkspace
           onReturnToDashboard={() => navigateScreen({ view: "dashboard" })}
-          onActionStaged={(action) => game.addAction(action)}
-          stagedAssetKeys={game.plan
-            .filter((p) => p.kind === "sell_asset" && p.asset_key)
-            .map((p) => p.asset_key as string)}
-          isLocked={assetLocked}
-          investigatedIds={investigatedAssetIds}
-          onInvestigate={(assetId) => {
-            if (!investigatedAssetIds.includes(assetId) && investigationCredits > 0) {
-              setInvestigatedAssetIds((prev) => [...prev, assetId]);
-              setInvestigationCredits((prev) => Math.max(0, prev - 1));
-            }
-          }}
-          investigationCredits={investigationCredits}
         />
       )}
 

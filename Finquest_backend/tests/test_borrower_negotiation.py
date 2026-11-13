@@ -1,7 +1,7 @@
 """Deterministic borrower negotiation tests. They use the in-memory store and do not need Supabase."""
 
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from uuid import UUID
 
@@ -379,6 +379,69 @@ def test_full_rowan_scenario_matches_the_score_formula():
     assert recomputed.final_score == money("89.55")
     assert recomputed.collected_cash == money("7000")
     assert recomputed.committed_recovery == money("30000")
+
+
+def test_each_borrower_can_settle_and_future_instalments_stay_out_of_collected_cash():
+    cases = (
+        ("elara-vance", (), ("36000", "14000", "11000", 2, 28)),
+        (ROWAN, (), ("31000", "7000", "12000", 2, 24)),
+        ("mira-selwyn", (), ("36000", "20000", "8000", 2, 32)),
+        ("cassian-vane", (), ("50000", "28000", "11000", 2, 18)),
+        ("lyra-pendelton", ("lyra-pendelton:opening:evidence", "lyra-pendelton:evidence:book"), ("40000", "36000", "4000", 1, 12)),
+        ("dorian-blackwood", (), ("31000", "15000", "16000", 1, 30)),
+    )
+    for borrower_id, choices, offer in cases:
+        _database, service = world()
+        service.greet(borrower_id)
+        for choice_id in choices:
+            service.choose(borrower_id, choice_id)
+        service.proceed(borrower_id)
+        assert service.scene(borrower_id)["questions_asked"] == 0
+        total, immediate, installment, count, offset = offer
+        agreed = service.submit_offer(borrower_id, total, immediate, installment, count, day(offset))
+        assert agreed["status"] == "accepted"
+        assert agreed["agreement"]["immediate_payment"] == f"{Decimal(immediate):.4f}"
+        assert agreed["agreement"]["total_repayment"] == f"{Decimal(total):.4f}"
+        scheduled = [Decimal(payment["amount"]) for payment in agreed["scheduled_payments"]]
+        assert sum(scheduled) == Decimal(total) - Decimal(immediate)
+        assert Decimal(agreed["score"]["collected_cash"]) == Decimal(immediate)
+        assert Decimal(agreed["score"]["committed_recovery"]) == Decimal(total)
+        assert Decimal(agreed["score"]["collected_cash"]) < Decimal(agreed["score"]["committed_recovery"])
+        borrower = get_borrower(borrower_id)
+        expected = min(
+            Decimal("100"),
+            Decimal(immediate) / borrower.recovery_benchmark * Decimal("100"),
+        ).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        assert agreed["score"]["financial_recovery"] == f"{expected:.4f}"
+        notes = " ".join(agreed["score"]["breakdown"]["negotiation_effectiveness"]["notes"])
+        assert "skipping investigation is not an automatic penalty" in notes
+        assert Decimal(agreed["score"]["breakdown"]["negotiation_effectiveness"]["information_points"]) >= Decimal("18")
+
+
+def test_instalment_dates_limits_and_a_repeated_proceed_are_rejected():
+    borrower = get_borrower(ROWAN)
+    with pytest.raises(NegotiationError, match="outstanding balance"):
+        validate_offer(borrower, "90000", "1000", "0", 0, None)
+    with pytest.raises(NegotiationError, match="larger than the settlement total"):
+        validate_offer(borrower, "5000", "6000", "0", 0, None)
+    with pytest.raises(NegotiationError, match="after 12 November 2026"):
+        validate_offer(borrower, "26000", "7000", "9500", 2, GAME_DATE)
+    with pytest.raises(NegotiationError, match="within 90 days"):
+        validate_offer(borrower, "26000", "7000", "9500", 2, day(80))
+    with pytest.raises(NegotiationError, match="twelve"):
+        validate_offer(borrower, "9000", "9000", "0", 13, None)
+    _database, service = world()
+    service.greet(ROWAN)
+    service.proceed(ROWAN)
+    with pytest.raises(HTTPException, match="not ready for a formal offer") as repeated:
+        service.proceed(ROWAN)
+    assert repeated.value.status_code == 422
+    assert service.scene(ROWAN)["status"] == "offer_stage"
+    assert service.scene(ROWAN)["investigation_open"] is False
+    service.greet("elara-vance")
+    with pytest.raises(HTTPException, match="not available") as unknown:
+        service.ask("elara-vance", "secret-ledger")
+    assert unknown.value.status_code == 422
 
 
 def test_migrations_match_the_catalog_and_lock_the_rules():

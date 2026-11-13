@@ -6,10 +6,12 @@ the team resolved from team_members. It never trusts a client-supplied team id.
 
 from contextlib import contextmanager
 from datetime import datetime
-from uuid import UUID
+from decimal import Decimal
+from uuid import UUID, uuid4, uuid5
 
 import psycopg
 from fastapi import HTTPException
+from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
 from app.core.security import AuthenticatedUser
@@ -27,7 +29,9 @@ from app.round3.borrowers.models import (
     ScoringWeights,
     Session,
 )
-from app.round3.borrowers.money import money
+from app.round3.borrowers.money import money, text_money
+
+RECOVERY_NAMESPACE = UUID("6f0c2e1a-7b44-4c1e-9a1d-0c5e8a1b2d33")
 
 
 class PostgresBorrowerStore:
@@ -327,6 +331,7 @@ class PostgresBorrowerStore:
             turn.persisted = True
         if session.agreement is not None and not session.agreement.persisted:
             agreement = session.agreement
+            self._credit_recovery(session)
             self.connection.execute(
                 """insert into public.round3_borrower_agreements (
                      session_id, team_id, borrower_id, source, total_repayment, immediate_payment, narrative_ending
@@ -361,6 +366,124 @@ class PostgresBorrowerStore:
                 ),
             )
             score.persisted = True
+
+    def shared_liquidity(self) -> dict | None:
+        row = self._open_financial_state(lock=False)
+        if row is None:
+            return None
+        available = money(row["unrestricted_cash"]) + money(row["unallocated_round2_reserve"]) - money(row["committed_liquidity"])
+        return {
+            "available_liquidity": text_money(available),
+            "unrestricted_cash": text_money(money(row["unrestricted_cash"])),
+        }
+
+    def _open_financial_state(self, *, lock: bool):
+        locking = " for update of sess, st" if lock else ""
+        return self.connection.execute(
+            f"""select sess.id as session_id, sess.state_revision,
+                      st.unrestricted_cash, st.unallocated_round2_reserve, st.committed_liquidity
+               from public.round3_game_sessions sess
+               join public.round3_financial_states st on st.session_id = sess.id
+               join public.round3_crisis_scenarios sc on sc.id = sess.scenario_id
+               join public.competition_content_versions cv on cv.id = sc.id
+               join public.rounds r on r.id = sc.round_id
+               left join public.round_runtime_controls rc on rc.round_id = r.id
+               where sess.team_id = %s and sess.turn_status = 'open'
+                 and cv.state = 'published' and cv.published_at <= now()
+                 and r.status = 'open' and coalesce(rc.state, 'open') = 'open'
+                 and (r.starts_at is null or r.starts_at <= now())
+                 and (r.ends_at is null or r.ends_at > now())
+               order by cv.published_at desc
+               limit 1{locking}""",
+            (self.team_id(),),
+        ).fetchone()
+
+    def _credit_recovery(self, session: Session) -> None:
+        """Credit only the immediate payment. Future instalments stay a memo."""
+        agreement = session.agreement
+        if agreement is None:
+            return
+        immediate = money(agreement.immediate)
+        future = money(sum((payment.amount for payment in session.payments), Decimal("0")))
+        self.connection.execute(
+            "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (f"round3-liquidity:{session.team_id}",),
+        )
+        row = self._open_financial_state(lock=True)
+        if row is None:
+            raise HTTPException(404, "Round 3 session has not been initialized.")
+        if session.team_id != self.team_id():
+            raise HTTPException(403, "This conversation belongs to another team.")
+        before = money(row["unrestricted_cash"])
+        after = money(before + immediate)
+        available_before = before + money(row["unallocated_round2_reserve"]) - money(row["committed_liquidity"])
+        receipt_id = uuid4()
+        idempotency_key = uuid5(RECOVERY_NAMESPACE, f"borrower-recovery:{session.session_id}")
+        metadata = {
+            "team_id": str(session.team_id),
+            "transaction_type": "borrower_recovery",
+            "borrower_id": session.borrower_id,
+            "agreement_session_id": str(session.session_id),
+            "immediate_payment": format(immediate, "f"),
+            "future_commitment": format(future, "f"),
+            "collected_cash": format(immediate, "f"),
+        }
+        before_state = {
+            "unrestricted_cash": format(before, "f"),
+            "available_liquidity": format(available_before, "f"),
+        }
+        after_state = {
+            "unrestricted_cash": format(after, "f"),
+            "available_liquidity": format(available_before + immediate, "f"),
+            "future_commitment": format(future, "f"),
+        }
+        try:
+            self.connection.execute(
+                """insert into public.round3_action_receipts(
+                     id, session_id, team_id, idempotency_key, expected_revision, resulting_revision,
+                     action_plan, before_state, after_state, actor_user_id)
+                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (
+                    receipt_id, row["session_id"], session.team_id, idempotency_key,
+                    row["state_revision"], row["state_revision"] + 1,
+                    Jsonb([{"kind": "borrower_recovery", "borrower_id": session.borrower_id}]),
+                    Jsonb(before_state), Jsonb(after_state), self.user.id,
+                ),
+            )
+            revised = self.connection.execute(
+                """update public.round3_game_sessions
+                   set state_revision = state_revision + 1, updated_at = now()
+                   where id = %s and team_id = %s and state_revision = %s""",
+                (row["session_id"], session.team_id, row["state_revision"]),
+            )
+            if revised.rowcount != 1:
+                raise HTTPException(409, "State has changed; refresh before confirming this agreement.")
+            credited = self.connection.execute(
+                """update public.round3_financial_states
+                   set unrestricted_cash = unrestricted_cash + %s, updated_at = now()
+                   where session_id = %s""",
+                (immediate, row["session_id"]),
+            )
+            if credited.rowcount != 1:
+                raise HTTPException(404, "Round 3 session has not been initialized.")
+            self.connection.execute(
+                """insert into public.round3_financial_ledger_entries(
+                     session_id, receipt_id, action_index, entry_type, resource_key, amount, direction, metadata)
+                   values (%s,%s,0,'borrower_recovery',%s,%s,'credit',%s)""",
+                (row["session_id"], receipt_id, session.borrower_id, immediate, Jsonb(metadata)),
+            )
+            if future > 0:
+                self.connection.execute(
+                    """insert into public.round3_financial_ledger_entries(
+                         session_id, receipt_id, action_index, entry_type, resource_key, amount, direction, metadata)
+                       values (%s,%s,1,'borrower_recovery_commitment',%s,%s,'memo',%s)""",
+                    (
+                        row["session_id"], receipt_id, session.borrower_id, future,
+                        Jsonb({**metadata, "counts_as_collected_cash": False}),
+                    ),
+                )
+        except UniqueViolation as exc:
+            raise HTTPException(409, "This recovery was already credited.") from exc
 
 
 class ConnectionOverrides:

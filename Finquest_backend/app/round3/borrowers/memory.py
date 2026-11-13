@@ -7,7 +7,8 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.round3.borrowers.models import LoanOverride, ScoringWeights, Session
-from app.round3.borrowers.money import money
+from app.round3.borrowers.money import money, text_money
+from app.round3.shared_liquidity import SessionCashBook
 
 
 class MemoryDatabase:
@@ -16,6 +17,7 @@ class MemoryDatabase:
         self.assignments: set[tuple[UUID, str]] = set()
         self.overrides: dict[tuple[UUID, str], LoanOverride] = {}
         self.weights: ScoringWeights | None = None
+        self.cash_book: SessionCashBook | None = None
         self._lock = threading.Lock()
 
     def assign(self, team_id: UUID, borrower_id: str) -> None:
@@ -56,6 +58,13 @@ class MemoryStore:
     def save(self, session: Session) -> None:
         if session.team_id != self._team_id:
             raise PermissionError("A store cannot save another team's session.")
+        previous = self.database.sessions.get((session.team_id, session.borrower_id))
+        agreement_is_new = (
+            session.agreement is not None
+            and not (previous and previous.agreement and previous.agreement.persisted)
+        )
+        if agreement_is_new and session.agreement is not None:
+            self._credit_agreement(session)
         session.persisted = True
         for message in session.messages:
             message.persisted = True
@@ -74,6 +83,32 @@ class MemoryStore:
         if session.score is not None:
             session.score.persisted = True
         self.database.sessions[(session.team_id, session.borrower_id)] = copy.deepcopy(session)
+
+    def _credit_agreement(self, session: Session) -> None:
+        book = self.database.cash_book
+        if book is None or session.agreement is None:
+            return
+        future = sum((payment.amount for payment in session.payments), Decimal("0"))
+        book.credit(
+            team_id=session.team_id,
+            key=f"borrower-recovery:{session.session_id}",
+            amount=session.agreement.immediate,
+            future=future,
+            entry_type="borrower_recovery",
+            resource_key=session.borrower_id,
+        )
+
+    def shared_liquidity(self) -> dict | None:
+        book = self.database.cash_book
+        if book is None:
+            return None
+        session = book.sessions.get(self._team_id)
+        if session is None:
+            return None
+        return {
+            "available_liquidity": text_money(session.available()),
+            "unrestricted_cash": text_money(session.unrestricted_cash),
+        }
 
     def weights(self) -> ScoringWeights | None:
         return self.database.weights

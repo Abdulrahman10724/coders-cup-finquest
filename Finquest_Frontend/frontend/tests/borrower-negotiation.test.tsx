@@ -96,7 +96,7 @@ describe("Borrower negotiation desk", () => {
       ],
       choices: [],
     });
-    render(<BorrowerMessagingApp onReturnToDashboard={vi.fn()} onActionStaged={vi.fn()} stagedBorrowerIds={[]} />);
+    render(<BorrowerMessagingApp onReturnToDashboard={vi.fn()} />);
     expect(await screen.findByRole("heading", { name: "Rowan Thorne" })).toBeVisible();
     expect(screen.queryByText("Lucius Malfoy")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Rowan Thorne/ }));
@@ -128,13 +128,12 @@ describe("Borrower negotiation desk", () => {
       },
       messages: [{ seq: 1, sender: "borrower", kind: "ending", body: "We have a settlement the crews can live with.", created_at: null }],
     });
-    const staged = vi.fn();
-    render(<BorrowerMessagingApp onReturnToDashboard={vi.fn()} onActionStaged={staged} stagedBorrowerIds={[]} />);
+    render(<BorrowerMessagingApp onReturnToDashboard={vi.fn()} />);
     await userClickRowan();
     expect(await screen.findByRole("heading", { name: /Final score 89.55/ })).toBeVisible();
-    expect(screen.getByText(/Future promises are not counted as cash received/)).toBeVisible();
+    expect(screen.getByText(/Scheduled instalments stay commitments|Future instalments below are promises/)).toBeVisible();
     expect(screen.getByText("2026-12-06: 11,500 G scheduled")).toBeVisible();
-    await waitFor(() => expect(staged).toHaveBeenCalledWith({ kind: "recover_debt", borrower_id: "rowan-thorne", amount: "7000.0000" }));
+    expect(screen.getByText(/Collected now 7,000 G/)).toBeVisible();
   });
 });
 

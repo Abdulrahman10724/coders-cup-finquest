@@ -138,6 +138,17 @@ export const livingVaultApi = {
   history: (scenarioId: string, signal?: AbortSignal) => apiRequest<import("@/types/api").CrisisHistoryEntry[]>(`/round-3/sessions/${encodeURIComponent(scenarioId)}/history`, { signal }),
 };
 
+export const assetLiquidationApi = {
+  marketplace: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/asset-session").AssetMarketplace>("/round-3/assets", { signal }),
+  detail: (assetId: string, signal?: AbortSignal) => apiRequest<import("@/features/round-three/asset-session").AssetDetail>(`/round-3/assets/${encodeURIComponent(assetId)}`, { signal }),
+  investigate: (assetId: string) => apiRequest<{ asset_id: string; credit_consumed: boolean; investigation_credits_remaining: number; report: import("@/features/round-three/asset-session").InvestigationReport }>(`/round-3/assets/${encodeURIComponent(assetId)}/investigate`, { method: "POST" }),
+  preview: (assetId: string) => apiRequest<import("@/features/round-three/asset-session").SalePreview>(`/round-3/assets/${encodeURIComponent(assetId)}/sale-preview`, { method: "POST", body: JSON.stringify({}) }),
+  sell: (assetId: string, idempotencyKey: string) => apiRequest<import("@/features/round-three/asset-session").SaleReceipt>(`/round-3/assets/${encodeURIComponent(assetId)}/sell`, { method: "POST", body: JSON.stringify({ idempotency_key: idempotencyKey }) }),
+  liquidity: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/asset-session").LiquidationLiquidity>("/round-3/liquidity", { signal }),
+  evaluation: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/asset-session").LiquidationEvaluation>("/round-3/assets/evaluation", { signal }),
+  complete: () => apiRequest<import("@/features/round-three/asset-session").LiquidationEvaluation>("/round-3/assets/complete", { method: "POST" }),
+};
+
 export const borrowerNegotiationApi = {
   inbox: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/borrower-session").BorrowerInbox>("/round-3/borrowers", { signal }),
   scores: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/borrower-session").TeamScoreReport>("/round-3/borrowers/scores", { signal }),

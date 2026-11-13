@@ -53,7 +53,8 @@ class PostgresLiquidationStore:
     def lock_team(self, team_id: UUID) -> None:
         self.connection.execute(
             "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
-            (f"asset-liquidation:{team_id}",),
+            # Same key as borrower recovery so the two desks cannot credit one balance at once.
+            (f"round3-liquidity:{team_id}",),
         )
 
     def released_scenario(self) -> ScenarioContext:

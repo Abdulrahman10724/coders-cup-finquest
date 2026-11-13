@@ -237,6 +237,28 @@ def test_preview_is_read_only_and_sale_credits_existing_liquidity_once():
     assert mismatch.value.status_code == 409
 
 
+def test_unknown_asset_and_repeat_preview_of_a_sold_asset_do_not_move_cash():
+    database, service = bank()
+    for call in (
+        lambda: service.investigate("missing-vault"),
+        lambda: service.preview("missing-vault"),
+        lambda: service.sell("missing-vault", uuid4()),
+    ):
+        with pytest.raises(HTTPException, match="not available") as missing:
+            call()
+        assert missing.value.status_code == 404
+    assert database.ledger == []
+    assert database.sessions[TEAM].unrestricted_cash == money("100")
+    service.sell("silver-bullion", uuid4())
+    cash = database.sessions[TEAM].unrestricted_cash
+    with pytest.raises(HTTPException, match="already been sold") as blocked:
+        service.preview("silver-bullion")
+    assert blocked.value.status_code == 422
+    assert database.sessions[TEAM].unrestricted_cash == cash
+    assert len(database.ledger) == 1
+    assert database.ledger[0]["amount"] == money("185")
+
+
 def test_uninvestigated_asset_can_be_sold_and_the_fourth_sale_is_rejected():
     database, service = bank()
     sold = []
