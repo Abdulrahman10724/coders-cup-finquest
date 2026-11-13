@@ -160,3 +160,10 @@ export const borrowerNegotiationApi = {
   offer: (borrowerId: string, payload: import("@/features/round-three/borrower-session").OfferDraft) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/offers`, { method: "POST", body: JSON.stringify(payload) }),
   negotiate: (borrowerId: string, choiceId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/negotiation`, { method: "POST", body: JSON.stringify({ choice_id: choiceId }) }),
 };
+
+export const round3ScoringApi = {
+  summary: (signal?: AbortSignal) =>
+    apiRequest<import("@/features/round-three/score-session").ScoreSummary>("/round-3/score-summary", { signal }),
+  breakdown: (signal?: AbortSignal) =>
+    apiRequest<Record<string, unknown>>("/round-3/score-breakdown", { signal }),
+};

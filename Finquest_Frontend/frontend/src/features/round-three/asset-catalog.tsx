@@ -61,7 +61,12 @@ export function AssetCatalogWorkspace({
       setMarket(listed);
       setEvaluation(scored);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The asset catalogue could not be opened.");
+      const message = caught instanceof Error ? caught.message : "The asset catalogue could not be opened.";
+      setError(
+        message.includes("not been released") || message.includes("not assigned") || message.includes("not been initialized")
+          ? `${message} Asset Liquidation needs a released Round 3 scenario and an initialized team session — the Emergency Sandbox alone is not enough.`
+          : message,
+      );
     } finally {
       setLoading(false);
     }

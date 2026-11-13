@@ -41,7 +41,12 @@ export function BorrowerMessagingApp({
       setCards(inbox.borrowers);
       setReport(scores);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The borrower desk could not be opened.");
+      const message = caught instanceof Error ? caught.message : "The borrower desk could not be opened.";
+      setError(
+        message.includes("not been released") || message.includes("not assigned")
+          ? `${message} The crisis screen can still open in sandbox mode, but Borrower Recovery needs a released Round 3 scenario, an active team, and an initialized session.`
+          : message,
+      );
     } finally {
       setLoading(false);
     }

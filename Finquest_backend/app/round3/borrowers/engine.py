@@ -25,6 +25,8 @@ from app.round3.borrowers.models import (
 )
 from app.round3.borrowers.money import GAME_DATE, INSTALLMENT_GAP_DAYS, MAX_HORIZON_DAYS, money, text_money
 from app.round3.borrowers.scoring import DEFAULT_WEIGHTS, require_weights
+from app.round3.scoring.scoring_config import BorrowerAdequacyThresholds
+from app.round3.scoring.settlement_adequacy import settlement_adequacy_points
 
 POINT = Decimal("0.0001")
 HUNDRED = Decimal("100")
@@ -443,7 +445,11 @@ def _response(session: Session) -> tuple[Decimal, list[str]]:
     return scored, [f"Negotiation responses averaged {average.quantize(POINT)} effectiveness, worth {scored} of 30."]
 
 
-def _deal_quality(borrower: Borrower, session: Session) -> tuple[Decimal, list[dict]]:
+def _deal_quality(
+    borrower: Borrower,
+    session: Session,
+    adequacy: BorrowerAdequacyThresholds | None = None,
+) -> tuple[Decimal, list[dict]]:
     if session.agreement is None:
         return Decimal(0), [{
             "check": "agreement", "points": "0.0000", "maximum": "100.0000",
@@ -456,8 +462,13 @@ def _deal_quality(borrower: Borrower, session: Session) -> tuple[Decimal, list[d
     last = session.payments[-1].due_date if session.payments else None
     checks = []
 
-    def add(name: str, earned: int, maximum: int, note: str) -> None:
-        checks.append({"check": name, "points": text_money(Decimal(earned)), "maximum": text_money(Decimal(maximum)), "note": note})
+    def add(name: str, earned: Decimal | int, maximum: int, note: str) -> None:
+        checks.append({
+            "check": name,
+            "points": text_money(Decimal(earned)),
+            "maximum": text_money(Decimal(maximum)),
+            "note": note,
+        })
 
     if borrower.minimum_viable <= total <= borrower.capacity:
         add("realistic_total", 25, 25, "The agreed total sits between the minimum viable settlement and repayment capacity.")
@@ -484,17 +495,27 @@ def _deal_quality(borrower: Borrower, session: Session) -> tuple[Decimal, list[d
         add("realistic_dates", 15, 15, "Payment dates fall inside the 90-day horizon, or there is no future date to judge.")
     else:
         add("realistic_dates", 0, 15, "A payment date falls outside the 90-day horizon.")
-    if borrower.sensible_total <= total <= borrower.capacity:
-        add("sensible_compromise", 15, 15, "The total is in the configured compromise band for this borrower.")
-    elif borrower.minimum_viable <= total <= borrower.capacity:
-        add("sensible_compromise", 10, 15, "The total is viable, but it sits below this borrower's stronger compromise band.")
-    else:
-        add("sensible_compromise", 4, 15, "The total is a weak compromise against this borrower's benchmark band.")
+    # Settlement adequacy replaces the fixed sensible_compromise band with configurable
+    # capacity/benchmark ratios. Realistic low settlements are not unfairly penalized.
+    adequacy_points, adequacy_note = settlement_adequacy_points(
+        signed_total=total,
+        immediate=immediate,
+        capacity=borrower.capacity,
+        recovery_benchmark=borrower.recovery_benchmark,
+        minimum_viable=borrower.minimum_viable,
+        thresholds=adequacy,
+    )
+    add("settlement_adequacy", adequacy_points, 15, adequacy_note)
     earned = sum(Decimal(item["points"]) for item in checks)
     return points(earned), checks
 
 
-def score_session(borrower: Borrower, session: Session, weights: ScoringWeights | None = None) -> ScoreRecord:
+def score_session(
+    borrower: Borrower,
+    session: Session,
+    weights: ScoringWeights | None = None,
+    adequacy: BorrowerAdequacyThresholds | None = None,
+) -> ScoreRecord:
     weights = require_weights(weights or DEFAULT_WEIGHTS)
     collected = session.agreement.immediate if session.agreement else Decimal("0")
     committed = session.agreement.total if session.agreement else Decimal("0")
@@ -507,7 +528,7 @@ def score_session(borrower: Borrower, session: Session, weights: ScoringWeights 
             f"Collected immediate cash {_g(collected)} G is scored against the {_g(borrower.recovery_benchmark)} G benchmark.",
             f"Committed recovery is {_g(committed)} G and is not added to collected cash.",
         ]
-    quality, quality_checks = _deal_quality(borrower, session)
+    quality, quality_checks = _deal_quality(borrower, session, adequacy=adequacy)
     dialogue, dialogue_notes = _dialogue(session)
     information, information_notes = _information(borrower, session)
     response, response_notes = _response(session)

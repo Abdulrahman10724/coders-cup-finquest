@@ -19,6 +19,9 @@ import { BorrowerMessagingApp } from "./borrower-messaging";
 import { AssetCatalogWorkspace } from "./asset-catalog";
 import { galleons } from "./borrower-session";
 import { trackStatus, useRound3Desk } from "./use-round3-desk";
+import { Round3ScoreOverview } from "./score-overview";
+import { formatPoints } from "./score-session";
+import { useRound3Score } from "./use-round3-score";
 
 export type ScreenState =
   | { view: "alert" }
@@ -71,10 +74,21 @@ const actionName = (action: CrisisAction) =>
 function Round3TopNav({
   breadcrumbSub,
   timerText,
+  overallPoints,
+  pointsLoading,
+  pointsIncomplete,
 }: {
   breadcrumbSub?: string;
   timerText?: string;
+  overallPoints?: string | null;
+  pointsLoading?: boolean;
+  pointsIncomplete?: boolean;
 }) {
+  const pointsLabel = pointsLoading
+    ? "…"
+    : overallPoints == null
+      ? "—"
+      : formatPoints(overallPoints);
   return (
     <header className="r3-topbar">
       {/* LEFT: Round title */}
@@ -91,8 +105,15 @@ function Round3TopNav({
         </div>
       )}
 
-      {/* RIGHT: Timer + Dashboard */}
+      {/* RIGHT: Overall points + Timer + Dashboard */}
       <div className="r3-topbar-right">
+        <div
+          className="r3-topbar-timer r3-topbar-points"
+          title={pointsIncomplete ? "Round 3 final score incomplete; placeholders included" : "Overall competition points"}
+        >
+          <Award />
+          <span>Overall Points: {pointsLabel}{pointsIncomplete ? "*" : ""}</span>
+        </div>
         {timerText && (
           <div className="r3-topbar-timer">
             <Clock3 />
@@ -298,6 +319,7 @@ function ScreenMainDashboard({
 }) {
   const state = game.state!;
   const { desk, error: deskError } = useRound3Desk(true);
+  const { summary, loading: scoreLoading, error: scoreError, reload: reloadScore } = useRound3Score(true);
   const sharedLiquidity = desk ? Number(desk.liquidity.current_liquidity) : Number(state.available_liquidity ?? "0");
   const required = desk?.liquidity.liquidity_target != null ? Number(desk.liquidity.liquidity_target) : null;
   const borrowerCards = desk?.inbox.borrowers ?? [];
@@ -336,6 +358,13 @@ function ScreenMainDashboard({
         {deskError ? <p className="r3-neg-note" role="alert">{deskError}</p> : null}
         {required == null ? <p className="r3-neg-note">No approved Round 3 liquidity target is configured, so this screen does not issue a combined pass or fail.</p> : null}
       </section>
+
+      <Round3ScoreOverview summary={summary} loading={scoreLoading} error={scoreError} />
+      <div className="r3-score-overview-actions">
+        <button type="button" className="r3-mini-link" onClick={() => void reloadScore()}>
+          Refresh scores
+        </button>
+      </div>
 
       {/* THREE INTERVENTION TRACK CARDS */}
       <section className="r3-stations-section" aria-label="Treasury Intervention Tracks">
@@ -844,10 +873,12 @@ function ScreenVerdict({
   onRestart: () => void;
 }) {
   const { desk } = useRound3Desk(true);
+  const { summary, loading: scoreLoading, error: scoreError } = useRound3Score(true);
   const available = desk ? Number(desk.liquidity.current_liquidity) : parseFloat(game.state?.available_liquidity ?? "0");
   const tracksComplete = Boolean(desk && desk.inbox.borrowers.length > 0 && desk.inbox.borrowers.every((card) => card.closed) && desk.liquidity.completed);
   const target = desk?.liquidity.liquidity_target != null ? Number(desk.liquidity.liquidity_target) : null;
   const isRestored = tracksComplete && target != null && available >= target;
+  const round3Complete = Boolean(summary?.round_3.complete);
 
   return (
     <section className="r3-screen-wrap r3-verdict-view">
@@ -859,18 +890,20 @@ function ScreenVerdict({
         </h1>
 
         <p className="r3-verdict-narrative">
-          {tracksComplete
-            ? "Both desks are closed. Borrower scores stay on their own 50 / 30 / 20 weights. Asset consequences stay on the sale snapshots. No combined Round 3 score is published, because that formula is not approved in this repository."
-            : "A final Round 3 grade is withheld until every assigned borrower file is closed and asset liquidation is completed. Shared liquidity below is the vault balance, not a score."}
+          {round3Complete
+            ? `Both desks are complete. Round 3 score ${formatPoints(summary?.round_3.round3_score)} / 100. Overall competition points ${formatPoints(summary?.overall_competition_points)} (includes Round 1/2 placeholders when marked).`
+            : "A final Round 3 grade is withheld until every assigned borrower file is scored and asset liquidation is completed. Provisional component scores may still appear below."}
           {isRestored ? " The configured liquidity target is met." : ""}
         </p>
 
         <div className="r3-verdict-breakdown">
           <div><dt>Final Liquidity</dt><dd>{available.toFixed(1)} G</dd></div>
-          <div><dt>Configured target</dt><dd>{target == null ? "Not approved" : `${target.toFixed(1)} G`}</dd></div>
-          <div><dt>Final Revision</dt><dd>REV {game.state?.state_revision ?? 1}</dd></div>
-          <div><dt>Total Actions</dt><dd>{game.history.length + game.plan.length}</dd></div>
+          <div><dt>Configured target</dt><dd>{target == null ? "Not set" : `${target.toFixed(1)} G`}</dd></div>
+          <div><dt>Overall Points</dt><dd>{scoreLoading ? "…" : formatPoints(summary?.overall_competition_points)}</dd></div>
+          <div><dt>Round 3</dt><dd>{round3Complete ? `${formatPoints(summary?.round_3.round3_score)} / 100` : "Incomplete"}</dd></div>
         </div>
+
+        <Round3ScoreOverview summary={summary} loading={scoreLoading} error={scoreError} />
 
         <div className="r3-verdict-ctas">
           <button className="lv-secondary" onClick={onRestart}>
@@ -891,6 +924,7 @@ export function LivingVaultGame() {
   const pathname = usePathname();
   const router = useRouter();
   const screen = screenForPath(pathname);
+  const { summary, loading: scoreLoading } = useRound3Score(true);
   const navigateScreen = (next: ScreenState) => {
     const path = screenPaths[next.view];
     if (pathname !== path) router.push(path, { scroll: false });
@@ -934,7 +968,13 @@ export function LivingVaultGame() {
   return (
     <div className="r3-master-container">
       {/* 1. Substantial, Premium Top Navigation Bar (76–90px) */}
-      <Round3TopNav breadcrumbSub={breadcrumbSub} timerText={timerText} />
+      <Round3TopNav
+        breadcrumbSub={breadcrumbSub}
+        timerText={timerText}
+        overallPoints={summary?.overall_competition_points}
+        pointsLoading={scoreLoading}
+        pointsIncomplete={summary != null && !summary.overall_complete}
+      />
 
       {/* SCREEN 1: Crisis Alert */}
       {screen.view === "alert" && (

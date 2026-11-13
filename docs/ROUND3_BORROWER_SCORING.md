@@ -53,7 +53,7 @@ This component looks at the shape of the signed agreement. It does not award the
 | Affordable immediate payment | 20 | The immediate payment leaves at least the configured operating cushion. |
 | Supported schedule | 25 | Future instalments fit incoming cash after obligations and start on or after the inflow date. See the reductions below. |
 | Realistic dates | 15 | There is no future date, or every future date is after 12 November 2026 and within 90 days. |
-| Sensible compromise | 15 | The total is inside that borrower's stronger compromise band. A viable total below that band scores 10. A total outside capacity scores 4. |
+| Settlement adequacy | 15 | Configurable capacity/benchmark ratio bands (see `settlement_adequacy.py`). Replaces the older fixed sensible-compromise band. A realistic low settlement against low capacity is not unfairly penalized; an unnecessarily low settlement against high capacity scores poorly. |
 
 Supported schedule is reduced when the structure is weaker:
 

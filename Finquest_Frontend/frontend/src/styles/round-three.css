@@ -1757,6 +1757,68 @@
   color: #c9a24a;
 }
 
+.r3-topbar-points {
+  color: #f0d9a0;
+  border-color: rgba(235, 207, 134, 0.35);
+}
+
+.r3-score-overview {
+  margin: 18px 0 8px;
+  padding: 16px 18px;
+  border: 1px solid rgba(201, 162, 74, 0.28);
+  background: rgba(10, 14, 20, 0.72);
+  color: #d7c49a;
+}
+.r3-score-overview-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 12px;
+}
+.r3-score-overview-head h2 {
+  margin: 0;
+  font: 700 14px var(--font-label, serif);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ebcf86;
+}
+.r3-score-overview-head p {
+  margin: 0;
+  font: 600 13px var(--font-mono, monospace);
+}
+.r3-score-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+}
+.r3-score-overview-grid article h3 {
+  margin: 0 0 8px;
+  font: 700 12px var(--font-label, serif);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c9a24a;
+}
+.r3-score-overview-grid ul {
+  margin: 0;
+  padding-left: 16px;
+  font: 500 12px/1.45 var(--font-body, serif);
+}
+.r3-score-borrower-list {
+  margin-top: 8px;
+}
+.r3-score-overview-status {
+  margin: 12px 0;
+  font: 500 13px var(--font-body, serif);
+  color: #b9a57a;
+}
+.r3-score-overview-status.is-error {
+  color: #d98989;
+}
+.r3-score-overview-actions {
+  margin-bottom: 12px;
+}
+
 .r3-topbar-dash-btn {
   display: inline-flex;
   align-items: center;

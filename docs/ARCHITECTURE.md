@@ -48,6 +48,13 @@ the draft in one transaction. A client-generated idempotency key returns the sam
 submission on retry. Files remain private and are validated by extension, MIME,
 size, signature/structure, and encoding.
 
+## Round 3 scoring boundary
+
+Asset Liquidation and Borrower Recovery remain independent desks sharing
+`round3_financial_states`. Unified competition points are assembled in
+`app/round3/scoring/` from authoritative evaluation/score rows plus placeholder
+Round 1/2 points. See `docs/ROUND3_INTEGRATION_ARCHITECTURE.md`.
+
 ## Future boundary
 
 Phase 4 should add Monaco as an editor only, a durable execution queue, isolated

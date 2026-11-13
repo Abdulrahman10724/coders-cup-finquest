@@ -12,7 +12,8 @@ declare expected_tables text[] := array['teams','team_members','rounds','dataset
   'round3_game_sessions','round3_financial_states','round3_action_receipts',
   'round3_financial_ledger_entries','round3_chapter_results',
   'round3_liquidation_catalogs','round3_liquidation_assets','round3_team_asset_states',
-  'round3_asset_sales','round3_asset_liquidation_evaluations'];
+  'round3_asset_sales','round3_asset_liquidation_evaluations',
+  'round3_scoring_config','round3_team_scores','competition_round_scores'];
   t text;
 begin
   foreach t in array expected_tables loop

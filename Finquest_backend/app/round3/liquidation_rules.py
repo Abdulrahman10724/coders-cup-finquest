@@ -207,5 +207,7 @@ def metrics_payload(metrics: EvaluationMetrics, *, completed: bool) -> dict:
         "assets_sold": metrics.assets_sold,
         "remaining_liquidity_gap": None if gap is None else text_money(gap),
         "completed": completed,
-        "scoring_status": "pending_approval",
+        # Asset scoring is implemented as provisional unapproved defaults in
+        # app.round3.scoring.asset_scoring. Use GET /round-3/score-summary for points.
+        "scoring_status": "provisional_unapproved" if completed else "pending_completion",
     }

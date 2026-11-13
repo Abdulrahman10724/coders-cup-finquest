@@ -48,10 +48,30 @@ history:
 Then copy the project URL and publishable key to the frontend `.env.local` using
 the names in its `.env.example`.
 
+## Round 3 unified scoring
+
+Participant score APIs:
+
+- `GET /api/v1/round-3/score-summary`
+- `GET /api/v1/round-3/score-breakdown`
+
+Organizer APIs under `/api/v1/admin/round-3/` manage placeholder Round 1/2 points,
+scoring thresholds, and recalculation. See `../docs/ROUND3_UNIFIED_SCORING.md` and
+`../docs/ROUND3_SCORING_CONFIGURATION.md`.
+
+Apply the unified scoring migration with the guarded runner (never apply blindly to
+production):
+
+```powershell
+.venv/Scripts/python.exe -m scripts.migrate --check
+.venv/Scripts/python.exe -m scripts.migrate --apply
+```
+
 ## Verify
 
 ```powershell
 .venv/Scripts/python.exe -m pytest -q
+.venv/Scripts/python.exe -m pytest -q tests/test_round3_unified_scoring.py tests/test_round3_unified_scoring_migration.py tests/test_shared_liquidity.py
 ```
 
 The API uses psycopg request transactions for authoritative data, Supabase Auth
