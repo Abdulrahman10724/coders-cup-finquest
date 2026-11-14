@@ -11,16 +11,30 @@ export default function ResolveAccountPage() {
 
   useEffect(() => {
     let active = true;
-    authorityApi.resolve().then((authority) => {
-      if (active) router.replace(authority.destination);
-    }).catch(async (reason: unknown) => {
-      if (!active) return;
-      if (reason instanceof ApiError && reason.status === 401) {
-        await createClient().auth.signOut({ scope: "local" });
-        router.replace("/login"); return;
+    let retries = 0;
+    const maxRetries = 3;
+
+    async function tryResolve() {
+      try {
+        const authority = await authorityApi.resolve();
+        if (active) router.replace(authority.destination);
+      } catch (reason: unknown) {
+        if (!active) return;
+        if (reason instanceof ApiError && reason.status === 401 && retries < maxRetries) {
+          retries++;
+          setTimeout(tryResolve, 500);
+          return;
+        }
+        if (reason instanceof ApiError && reason.status === 401) {
+          await createClient().auth.signOut({ scope: "local" });
+          router.replace("/login");
+          return;
+        }
+        setError(reason instanceof Error ? reason.message : "Your account role could not be resolved.");
       }
-      setError(reason instanceof Error ? reason.message : "Your account role could not be resolved.");
-    });
+    }
+
+    void tryResolve();
     return () => { active = false; };
   }, [router]);
 

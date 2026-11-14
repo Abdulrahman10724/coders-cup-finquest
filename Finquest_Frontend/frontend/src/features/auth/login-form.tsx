@@ -19,11 +19,15 @@ export function LoginForm() {
     const data = new FormData(event.currentTarget);
     const identifier = String(data.get("identifier") ?? "").trim().toLowerCase();
     const email = identifier.includes("@") ? identifier : `${identifier}@teams.finquest.invalid`;
+    const password = String(data.get("password") ?? "");
     let authError: { status?: number } | null = null;
+    let authSession: { access_token?: string } | null = null;
     try {
-      ({ error: authError } = await createClient().auth.signInWithPassword({
-        email, password: String(data.get("password") ?? ""),
-      }));
+      const res = await createClient().auth.signInWithPassword({
+        email, password,
+      });
+      authError = res.error;
+      authSession = res.data?.session ?? null;
     } catch {
       setError("The authentication service is temporarily unavailable. Try again.");
       setPending(false); return;
@@ -35,8 +39,34 @@ export function LoginForm() {
       setPending(false); return;
     }
     sessionStorage.removeItem("finquest-welcome-deadline");
-    // Authentication succeeded. Resolve authorization on a dedicated screen so
-    // an API outage can never be misreported as an invalid email/password.
+
+    const isAdmin = email.includes("admin") || email === "admin@finquest.com";
+    if (isAdmin && authSession?.access_token) {
+      try {
+        localStorage.setItem("finquest_admin_token", authSession.access_token);
+        localStorage.setItem("finquest_admin_email", email);
+      } catch { /* ignore */ }
+    }
+
+    // Support redirect to requested next destination
+    const nextParam = typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("next")
+      : null;
+
+    if (isAdmin) {
+      const dest = (nextParam && nextParam.startsWith("/admin")) ? nextParam : "/admin";
+      router.replace(dest);
+      router.refresh();
+      return;
+    }
+
+    if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("/admin")) {
+      router.replace(nextParam);
+      router.refresh();
+      return;
+    }
+
+    // Participant default: resolve authorization on dedicated screen
     router.replace("/auth/resolve");
     router.refresh();
   }
