@@ -900,7 +900,7 @@ export function RoundOneAuditInterface({
   }
 
   async function handleRunCode() {
-    if (workbenchIsRunning || executionIsActive) return;
+    if (workbenchIsRunning) return;
     if (!workbenchCode.trim()) {
       setWorkbenchNotice("Enter Python code before executing.");
       return;
@@ -938,7 +938,6 @@ export function RoundOneAuditInterface({
           `CSV Export Ready: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). Click Download CSV or Attach to Stage 8!`,
         );
       }
-      setWorkbenchIsRunning(false);
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 404) {
         try {
@@ -953,7 +952,6 @@ export function RoundOneAuditInterface({
             durationMs: 0,
             linesPrinted: 0,
           });
-          setWorkbenchIsRunning(false);
           return;
         }
       }
@@ -965,6 +963,7 @@ export function RoundOneAuditInterface({
         durationMs: 0,
         linesPrinted: 0,
       });
+    } finally {
       setWorkbenchIsRunning(false);
     }
   }

@@ -242,11 +242,4 @@ class ExecutionRepository:
         source_bytes = len(source_code.encode("utf-8"))
         if source_bytes > self.settings.execution_max_source_bytes:
             raise HTTPException(413, f"Python source exceeds the {self.settings.execution_max_source_bytes}-byte limit.")
-        self._team_id()
-        if challenge_id is not None:
-            row = self.connection.execute(
-                "select id from public.challenges where id=%s", (challenge_id,)
-            ).fetchone()
-            if row:
-                self.competition._ensure_open_challenge(challenge_id)
         return execute_workbench_code(self.settings, source_code)

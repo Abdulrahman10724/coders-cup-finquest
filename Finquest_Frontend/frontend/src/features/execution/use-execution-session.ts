@@ -93,7 +93,14 @@ export function useExecutionSession(challengeId: string) {
         if (controller.signal.aborted || generation.current !== token) return;
         setHistory(page.items);
         setHistoryTotal(page.total);
-        const latestActive = page.items.find((item) => !TERMINAL.has(item.status));
+        const latestActive = page.items.find((item) => {
+          if (TERMINAL.has(item.status)) return false;
+          if (item.created_at) {
+            const ageMs = Date.now() - new Date(item.created_at).getTime();
+            if (ageMs > 5 * 60 * 1000) return false;
+          }
+          return true;
+        });
         if (latestActive) {
           activeExecution.current = latestActive.execution_id;
           setRecord(latestActive);
