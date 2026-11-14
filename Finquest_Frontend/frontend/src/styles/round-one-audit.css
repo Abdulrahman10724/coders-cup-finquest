@@ -1921,3 +1921,390 @@
     grid-template-rows: 1fr 1fr;
   }
 }
+
+/* =========================================================================
+   GRINGOTTS FORENSIC CHEAT SHEET (Pure Victorian Parchment Overlay)
+   ========================================================================= */
+
+.r1-cheatsheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(8, 6, 4, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  animation: r1FadeIn 0.2s ease-out;
+}
+
+.r1-cheatsheet-modal {
+  position: relative;
+  width: min(1040px, 96vw);
+  max-height: 90vh;
+  border-radius: 10px;
+  border: 2px solid #5a3d1c;
+  box-shadow:
+    0 25px 60px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(212, 175, 55, 0.35),
+    inset 0 0 50px rgba(92, 59, 23, 0.25);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #1a1209;
+}
+
+.r1-cheatsheet-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 1.35rem 1.75rem 0.9rem;
+  border-bottom: 1px solid rgba(90, 61, 28, 0.35);
+  background: rgba(240, 222, 185, 0.45);
+}
+
+.r1-cheatsheet-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--r1-font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #5c3b17;
+  margin-bottom: 0.35rem;
+}
+
+.r1-cheatsheet-title {
+  font-family: var(--r1-font-display);
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: #17110a;
+  letter-spacing: 0.02em;
+  margin: 0;
+}
+
+.r1-cheatsheet-subtitle {
+  font-family: var(--r1-font-serif);
+  font-size: 0.94rem;
+  color: #3b2812;
+  margin: 0.25rem 0 0;
+  line-height: 1.35;
+}
+
+.r1-cheatsheet-close-btn {
+  background: rgba(60, 40, 18, 0.15);
+  border: 1px solid rgba(90, 61, 28, 0.4);
+  color: #3a2510;
+  border-radius: 6px;
+  padding: 0.4rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.r1-cheatsheet-close-btn:hover {
+  background: #3a2510;
+  color: #f7e7c8;
+}
+
+.r1-cheatsheet-toolbar {
+  padding: 0.85rem 1.75rem;
+  background: rgba(225, 204, 163, 0.38);
+  border-bottom: 1px solid rgba(90, 61, 28, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.r1-cheatsheet-search-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.r1-cheatsheet-search-icon {
+  position: absolute;
+  left: 0.85rem;
+  color: #63431d;
+  pointer-events: none;
+}
+
+.r1-cheatsheet-search-input {
+  width: 100%;
+  padding: 0.55rem 2.2rem 0.55rem 2.4rem;
+  background: rgba(255, 252, 243, 0.9);
+  border: 1px solid #7a5828;
+  border-radius: 6px;
+  font-family: var(--r1-font-mono);
+  font-size: 0.86rem;
+  color: #1c140c;
+  outline: none;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.r1-cheatsheet-search-input:focus {
+  border-color: #3a2209;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(184, 134, 42, 0.35);
+}
+
+.r1-cheatsheet-clear-btn {
+  position: absolute;
+  right: 0.75rem;
+  background: transparent;
+  border: none;
+  color: #7a5828;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.r1-cheatsheet-tabs-bar {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  padding-bottom: 0.2rem;
+  scrollbar-width: thin;
+}
+
+.r1-cheatsheet-tab-btn {
+  font-family: var(--r1-font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.35rem 0.75rem;
+  border-radius: 20px;
+  white-space: nowrap;
+  background: rgba(60, 40, 18, 0.08);
+  border: 1px solid rgba(90, 61, 28, 0.3);
+  color: #4a3217;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.r1-cheatsheet-tab-btn:hover {
+  background: rgba(60, 40, 18, 0.18);
+  color: #1a1005;
+}
+
+.r1-cheatsheet-tab-btn.active {
+  background: #3e260c;
+  border-color: #261605;
+  color: #faeccd;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.r1-cheatsheet-body {
+  padding: 1.25rem 1.75rem;
+  overflow-y: auto;
+  flex: 1;
+  max-height: calc(90vh - 220px);
+}
+
+.r1-cheatsheet-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.15rem;
+}
+
+.r1-snippet-card {
+  background: rgba(255, 252, 245, 0.72);
+  border: 1px solid rgba(120, 85, 42, 0.45);
+  border-radius: 7px;
+  padding: 1.15rem 1.35rem;
+  box-shadow: 0 3px 10px rgba(70, 45, 18, 0.09);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.r1-snippet-card:hover {
+  background: rgba(255, 252, 245, 0.95);
+  border-color: rgba(90, 61, 28, 0.75);
+  box-shadow: 0 6px 18px rgba(70, 45, 18, 0.15);
+}
+
+.r1-snippet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.45rem;
+}
+
+.r1-snippet-badges {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.r1-snippet-category-tag {
+  font-family: var(--r1-font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 4px;
+  background: #3f2a14;
+  color: #f7e6ca;
+  letter-spacing: 0.06em;
+}
+
+.r1-snippet-q-tag {
+  font-family: var(--r1-font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 4px;
+  background: #936018;
+  color: #fff8ea;
+}
+
+.r1-snippet-actions {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.r1-snippet-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--r1-font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.3rem 0.65rem;
+  border-radius: 5px;
+  border: 1px solid #7a5528;
+  background: rgba(255, 255, 255, 0.85);
+  color: #3b250e;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.r1-snippet-action-btn:hover {
+  background: #442a10;
+  color: #faeecd;
+  border-color: #271607;
+}
+
+.r1-snippet-action-btn.copied,
+.r1-snippet-action-btn.inserted {
+  background: #1d4d45;
+  color: #a7f3d0;
+  border-color: #13352f;
+}
+
+.r1-snippet-title {
+  font-family: var(--r1-font-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #1c1309;
+  margin: 0.2rem 0 0.3rem;
+}
+
+.r1-snippet-desc {
+  font-family: var(--r1-font-serif);
+  font-size: 0.88rem;
+  color: #3f2e1b;
+  margin: 0 0 0.75rem;
+  line-height: 1.4;
+}
+
+.r1-snippet-code-box {
+  background: #111a18;
+  border: 1px solid #2f4540;
+  border-radius: 6px;
+  padding: 0.85rem 1.1rem;
+  overflow-x: auto;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.r1-snippet-code-box pre {
+  margin: 0;
+  font-family: "JetBrains Mono", "Courier New", monospace;
+  font-size: 0.82rem;
+  line-height: 1.48;
+  color: #d1fae5;
+}
+
+.r1-snippet-hint {
+  margin-top: 0.65rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: rgba(184, 134, 42, 0.14);
+  border-left: 3px solid #996c21;
+  padding: 0.45rem 0.75rem;
+  font-family: var(--r1-font-serif);
+  font-size: 0.82rem;
+  color: #4f3310;
+  font-style: italic;
+}
+
+.r1-cheatsheet-footer {
+  padding: 0.85rem 1.75rem;
+  background: rgba(225, 204, 163, 0.45);
+  border-top: 1px solid rgba(90, 61, 28, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--r1-font-serif);
+  font-size: 0.85rem;
+  color: #4a331a;
+}
+
+.r1-cheatsheet-dismiss-btn {
+  font-family: var(--r1-font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.4rem 0.95rem;
+  border-radius: 5px;
+  background: #3e260c;
+  color: #faeccd;
+  border: 1px solid #231405;
+  cursor: pointer;
+}
+
+.r1-cheatsheet-empty {
+  text-align: center;
+  padding: 3rem 1rem;
+  font-family: var(--r1-font-serif);
+  font-size: 1.05rem;
+  color: #5a3c1c;
+}
+
+/* =========================================================================
+   AUTHENTIC VERIFICATION FEEDBACK BANNER (Question Progression Gating)
+   ========================================================================= */
+
+.r1-verification-feedback-banner {
+  margin: 0.85rem auto 0;
+  max-width: 620px;
+  width: 100%;
+  border-radius: 6px;
+  padding: 0.65rem 1rem;
+  font-family: var(--r1-font-serif);
+  font-size: 0.92rem;
+  line-height: 1.38;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  animation: r1Shake 0.35s ease-in-out;
+}
+
+.r1-verification-feedback-banner.error {
+  background: rgba(136, 19, 19, 0.12);
+  border: 1.5px solid #8f2323;
+  color: #630e0e;
+}
+
+.r1-verification-feedback-banner.success {
+  background: rgba(22, 101, 52, 0.12);
+  border: 1.5px solid #1e6e3c;
+  color: #0e4c25;
+}
+
+@keyframes r1Shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-5px); }
+  40%, 80% { transform: translateX(5px); }
+}

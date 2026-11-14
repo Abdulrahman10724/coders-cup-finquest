@@ -376,7 +376,22 @@ class CompetitionRepository:
         self, submission_id: UUID, structured: dict, code: str | None, files: list[dict]
     ) -> None:
         from app.services.evaluator import compute_round1_evaluation
-        total_score, details = compute_round1_evaluation(structured, code, files)
+
+        remaining_seconds = None
+        try:
+            clock = self.competition_clock()
+            remaining_seconds = clock.get("remaining_seconds")
+        except Exception:
+            pass
+        if remaining_seconds is None and structured and "remaining_seconds" in structured:
+            try:
+                remaining_seconds = float(structured["remaining_seconds"])
+            except (ValueError, TypeError):
+                remaining_seconds = None
+
+        total_score, details = compute_round1_evaluation(
+            structured, code, files, remaining_seconds=remaining_seconds
+        )
 
         # Persist to evaluation_results and evaluation_jobs
         self.connection.execute(

@@ -5,6 +5,8 @@ def compute_round1_evaluation(
     structured: dict[str, Any] | None,
     code: str | None,
     files: list[Any] | None,
+    remaining_seconds: int | float | None = None,
+    allocated_seconds: int | float = 7200,
 ) -> tuple[float, dict[str, Any]]:
     structured = structured or {}
     details: dict[str, Any] = {}
@@ -157,7 +159,41 @@ def compute_round1_evaluation(
     }
     total_score += file_points
 
-    return total_score, details
+    # Time-based judging points (Speed bonus up to 20.00 pts for 120-minute competition)
+    if remaining_seconds is None and structured and "remaining_seconds" in structured:
+        try:
+            remaining_seconds = float(structured["remaining_seconds"])
+        except (ValueError, TypeError):
+            remaining_seconds = None
+
+    speed_bonus = 0.0
+    if remaining_seconds is not None:
+        try:
+            rem = float(remaining_seconds)
+            alloc = float(allocated_seconds) if float(allocated_seconds) > 0 else 7200.0
+            if rem > 0 and alloc > 0:
+                speed_bonus = round(min(20.0, max(0.0, (rem / alloc) * 20.0)), 2)
+        except (ValueError, TypeError):
+            speed_bonus = 0.0
+
+    base_score = round(total_score, 2)
+    final_score = round(base_score + speed_bonus, 2)
+
+    details["base_score"] = base_score
+    details["time_bonus"] = {
+        "speed_bonus": speed_bonus,
+        "max_bonus": 20.0,
+        "remaining_seconds": remaining_seconds,
+        "allocated_seconds": allocated_seconds,
+        "summary": (
+            f"+{speed_bonus:.2f} pts Speed Bonus ({int(float(remaining_seconds) // 60)}m remaining)"
+            if speed_bonus > 0 and remaining_seconds is not None
+            else "0.00 pts (time expired or untimed)"
+        ),
+    }
+    details["total_with_time_bonus"] = final_score
+
+    return final_score, details
 
 
 def compute_round2_evaluation(
@@ -166,8 +202,10 @@ def compute_round2_evaluation(
     treasury_amount: float | str | None = None,
     total_allocated: float | str | None = None,
     remaining_treasury: float | str | None = None,
+    remaining_seconds: int | float | None = None,
+    allocated_seconds: int | float = 7200,
 ) -> tuple[float, dict[str, Any]]:
-    """Compute authoritative Round 2 competition points (0.00 - 100.00, unitless points)."""
+    """Compute authoritative Round 2 competition points (0.00 - 100.00 base + speed bonus, unitless points)."""
     portfolio = portfolio_evaluation or {}
     compliance = compliance_evaluation or {}
 
@@ -217,11 +255,27 @@ def compute_round2_evaluation(
     else:
         discipline_points = 8.0
 
-    total = round(min(100.0, max(0.0, compliance_points + return_points + discipline_points)), 2)
-    return total, {
+    base_total = round(min(100.0, max(0.0, compliance_points + return_points + discipline_points)), 2)
+
+    speed_bonus = 0.0
+    if remaining_seconds is not None:
+        try:
+            rem = float(remaining_seconds)
+            alloc = float(allocated_seconds) if float(allocated_seconds) > 0 else 7200.0
+            if rem > 0 and alloc > 0:
+                speed_bonus = round(min(20.0, max(0.0, (rem / alloc) * 20.0)), 2)
+        except (ValueError, TypeError):
+            speed_bonus = 0.0
+
+    final_total = round(base_total + speed_bonus, 2)
+
+    return final_total, {
         "compliance_points": round(compliance_points, 2),
         "return_points": round(return_points, 2),
         "discipline_points": round(discipline_points, 2),
+        "base_score": base_total,
+        "speed_bonus": speed_bonus,
+        "total_with_time_bonus": final_total,
         "expected_net_profit": round(net_profit, 2),
         "total_ecl": round(total_ecl, 2),
         "treasury_utilization": round(utilization * 100.0, 2),
