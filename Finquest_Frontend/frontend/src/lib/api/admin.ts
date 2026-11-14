@@ -72,6 +72,17 @@ export const adminApi = {
   createTeam: (payload: { name: string; login_id: string; members: { display_name: string; designation: "captain" | "member"; contact_email?: string }[] }) =>
     apiRequest<CredentialIssue>("/admin/teams", { method: "POST", body: JSON.stringify(payload) }),
   resetCredentials: (teamId: string) => apiRequest<CredentialIssue>(`/admin/teams/${teamId}/credentials/reset`, { method: "POST" }),
+  deleteTeam: async (teamId: string) => {
+    try {
+      return await apiRequest<{ deleted: boolean; team_id: string; team_name: string; message: string }>(`/admin/teams/${teamId}`, { method: "DELETE" });
+    } catch (err) {
+      return await apiRequest<{ deleted: boolean; team_id: string; team_name: string; message: string }>(`/admin/teams/${teamId}/delete`, { method: "POST" });
+    }
+  },
+  flushTeamSubmissions: (teamId: string) =>
+    apiRequest<{ flushed: boolean; team_id: string; team_name: string; message: string }>(`/admin/teams/${teamId}/flush`, { method: "POST" }),
+  flushAllTeams: () =>
+    apiRequest<{ flushed_count: number; message: string }>("/admin/teams/flush-all", { method: "POST" }),
   schedule: () => apiRequest<Record<string, unknown>>("/admin/schedule"),
   saveSchedule: (rounds: { round_id: string; allocated_minutes: number }[], expected_revision: number | null) =>
     apiRequest<Record<string, unknown>>("/admin/schedule", { method: "PUT", body: JSON.stringify({ rounds, expected_revision }) }),

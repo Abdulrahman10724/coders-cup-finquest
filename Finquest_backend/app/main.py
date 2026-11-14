@@ -21,9 +21,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if production else "/openapi.json",
     )
     application.add_middleware(
-        CORSMiddleware, allow_origins=config.allowed_origins,
-        allow_credentials=False, allow_methods=["GET", "POST", "PUT", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
+        CORSMiddleware,
+        allow_origins=config.allowed_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
         expose_headers=["X-Request-ID"],
     )
     application.add_middleware(GZipMiddleware, minimum_size=1000)

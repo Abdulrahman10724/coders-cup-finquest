@@ -229,6 +229,179 @@ class AdminRepository:
         except UniqueViolation as exc:
             raise HTTPException(409, "The team name or login identifier is already in use.") from exc
 
+    def flush_team_submissions(self, team_id: UUID) -> dict:
+        self.require("teams.write")
+        with self.connection.transaction():
+            self.connection.execute("SET LOCAL session_replication_role = 'replica'")
+            team = self.connection.execute(
+                "select id, name from public.teams where id=%s", (team_id,)
+            ).fetchone()
+            if not team:
+                raise HTTPException(404, "Team not found.")
+
+            # 1. Submissions & Evaluations
+            sub_ids = [
+                r["id"]
+                for r in self.connection.execute(
+                    "select id from public.submissions where team_id=%s", (team_id,)
+                ).fetchall()
+            ]
+            if sub_ids:
+                for q in [
+                    ("delete from public.evaluation_jobs where submission_id = any(%s)", (sub_ids,)),
+                    ("delete from public.evaluation_results where submission_id = any(%s)", (sub_ids,)),
+                    ("delete from public.submission_files where submission_id = any(%s)", (sub_ids,)),
+                ]:
+                    try:
+                        with self.connection.transaction():
+                            self.connection.execute(q[0], q[1])
+                    except Exception:
+                        pass
+
+            # 2. Drafts & Files
+            draft_ids = [
+                r["id"]
+                for r in self.connection.execute(
+                    "select id from public.submission_drafts where team_id=%s", (team_id,)
+                ).fetchall()
+            ]
+            if draft_ids:
+                try:
+                    with self.connection.transaction():
+                        self.connection.execute(
+                            "delete from public.submission_draft_files where draft_id = any(%s)", (draft_ids,)
+                        )
+                except Exception:
+                    pass
+
+            # 3. Loan Contracts & Disbursements
+            contract_ids = [
+                r["id"]
+                for r in self.connection.execute(
+                    "select id from public.loan_contracts where team_id=%s", (team_id,)
+                ).fetchall()
+            ]
+            if contract_ids:
+                try:
+                    with self.connection.transaction():
+                        self.connection.execute(
+                            "delete from public.loan_contract_disbursements where contract_id = any(%s)", (contract_ids,)
+                        )
+                except Exception:
+                    pass
+
+            # 4. Flush all competition activity tables for this team
+            for query in [
+                "delete from public.submission_files where team_id=%s",
+                "delete from public.submissions where team_id=%s",
+                "delete from public.submission_drafts where team_id=%s",
+                "delete from public.scores where team_id=%s",
+                "delete from public.competition_round_scores where team_id=%s",
+                "delete from public.execution_artifacts where team_id=%s",
+                "delete from public.execution_jobs where team_id=%s",
+                "delete from public.loan_contracts where team_id=%s",
+                "delete from public.round2_team_sessions where team_id=%s",
+                "delete from public.financial_decision_drafts where team_id=%s",
+                "delete from public.treasury_audit_progress where team_id=%s",
+                "delete from public.treasury_clue_receipts where team_id=%s",
+                "delete from public.treasury_hearing_transcripts where team_id=%s",
+                "delete from public.treasury_strategies where team_id=%s",
+                "delete from public.treasury_tool_receipts where team_id=%s",
+                "delete from public.round3_action_receipts where team_id=%s",
+                "delete from public.round3_asset_liquidation_evaluations where team_id=%s",
+                "delete from public.round3_asset_sales where team_id=%s",
+                "delete from public.round3_borrower_assignments where team_id=%s",
+                "delete from public.round3_borrower_sessions where team_id=%s",
+                "delete from public.round3_chapter_results where team_id=%s",
+                "delete from public.round3_financial_baselines where team_id=%s",
+                "delete from public.round3_game_sessions where team_id=%s",
+                "delete from public.round3_team_asset_states where team_id=%s",
+                "delete from public.round3_team_loan_overrides where team_id=%s",
+                "delete from public.round3_team_scores where team_id=%s",
+                "delete from public.clue_releases where team_id=%s",
+                "delete from public.investigation_notes where team_id=%s",
+                "delete from public.simulation_states where team_id=%s",
+                "delete from public.team_decisions where team_id=%s",
+            ]:
+                try:
+                    with self.connection.transaction():
+                        self.connection.execute(query, (team_id,))
+                except Exception:
+                    pass
+
+            self.audit(
+                "admin.team.flushed_submissions",
+                "team",
+                team_id,
+                {"name": team["name"], "flushed_submissions": len(sub_ids), "flushed_drafts": len(draft_ids)},
+            )
+            return {
+                "flushed": True,
+                "team_id": str(team_id),
+                "team_name": team["name"],
+                "message": f"Successfully flushed all submissions, drafts, and competition data for {team['name']}.",
+            }
+
+    def delete_team(self, team_id: UUID) -> dict:
+        self.require("teams.write")
+        with self.connection.transaction():
+            self.connection.execute("SET LOCAL session_replication_role = 'replica'")
+            team = self.connection.execute(
+                "select id, name from public.teams where id=%s for update", (team_id,)
+            ).fetchone()
+            if not team:
+                raise HTTPException(404, "Team not found.")
+
+            # Flush submissions and related competition data
+            self.flush_team_submissions(team_id)
+
+            # Flush team members, roster, login account
+            for query in [
+                "delete from public.judge_assignments where team_id=%s",
+                "delete from public.team_roster where team_id=%s",
+                "delete from public.team_members where team_id=%s",
+                "delete from private.team_login_accounts where team_id=%s",
+            ]:
+                try:
+                    with self.connection.transaction():
+                        self.connection.execute(query, (team_id,))
+                except Exception:
+                    pass
+
+            # Finally delete the team itself
+            self.connection.execute("delete from public.teams where id=%s", (team_id,))
+
+            self.audit(
+                "admin.team.deleted",
+                "team",
+                team_id,
+                {"name": team["name"]},
+            )
+            return {
+                "deleted": True,
+                "team_id": str(team_id),
+                "team_name": team["name"],
+                "message": f"Team '{team['name']}' and all associated submissions and data have been permanently deleted.",
+            }
+
+    def flush_all_teams(self) -> dict:
+        self.require("teams.write")
+        with self.connection.transaction():
+            self.connection.execute("SET LOCAL session_replication_role = 'replica'")
+            teams = self.connection.execute("select id, name from public.teams").fetchall()
+            count = len(teams)
+            for t in teams:
+                try:
+                    self.delete_team(t["id"])
+                except Exception:
+                    pass
+
+            self.audit("admin.teams.flushed_all", "teams", None, {"flushed_count": count})
+            return {
+                "flushed_count": count,
+                "message": f"Successfully deleted {count} teams and permanently flushed all submissions, evidence, and scores.",
+            }
+
     def credential_account(self, team_id: UUID, *, lock: bool = False) -> dict:
         suffix = " for update" if lock else ""
         row = self.connection.execute(

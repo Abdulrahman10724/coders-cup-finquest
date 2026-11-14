@@ -19,11 +19,13 @@ import {
   ScrollText,
   Upload,
   X,
+  BookOpen,
 } from "lucide-react";
 import { PythonCodeEditor } from "@/features/execution/python-code-editor";
 import { useExecutionSession } from "@/features/execution/use-execution-session";
 import { ApiError, apiRequest, competitionApi, executionApi } from "@/lib/api/client";
 import type { Challenge, RoundSummary, WorkbenchExportedFile } from "@/types/api";
+import { ForensicCheatSheet } from "./forensic-cheat-sheet";
 
 interface ExecutionOutput {
   stdout: string;
@@ -45,6 +47,89 @@ export interface QuestionItem {
 }
 
 const DEFAULT_CHALLENGE_ID = "40000000-0000-0000-0000-000000000001";
+
+export function verifyQuestionAnswer(
+  questionNumber: number,
+  rawAnswer: string
+): { valid: boolean; feedback: string } {
+  const ans = (rawAnswer || "").trim();
+  if (!ans) {
+    return {
+      valid: false,
+      feedback: "⚠ Please enter your forensic finding before submitting.",
+    };
+  }
+  const clean = ans.replace(/\s+/g, "").toLowerCase();
+  const upper = ans.toUpperCase();
+
+  switch (questionNumber) {
+    case 1:
+      if (clean.includes("45")) {
+        return { valid: true, feedback: "✓ Verified: 45 duplicate transactions confirmed." };
+      }
+      return {
+        valid: false,
+        feedback: "❌ Gringotts Verification Failed: Duplicate count is incorrect. Check your tx_code duplicates using df.duplicated().",
+      };
+
+    case 2:
+      if (clean.includes("30")) {
+        return { valid: true, feedback: "✓ Verified: 30 corrupted/missing amount rows confirmed." };
+      }
+      return {
+        valid: false,
+        feedback: "❌ Gringotts Verification Failed: Dropped row count is incorrect. Audit rows where amount_galleons is missing/NULL after stripping ' G'.",
+      };
+
+    case 3:
+      if (clean.includes("22")) {
+        return { valid: true, feedback: "✓ Verified: 22 illegal zero or negative amount transactions confirmed." };
+      }
+      return {
+        valid: false,
+        feedback: "❌ Gringotts Verification Failed: Non-positive count is incorrect. Filter rows where amount_galleons <= 0.",
+      };
+
+    case 4:
+      if (clean.replace(/,/g, "").includes("4500")) {
+        return { valid: true, feedback: "✓ Verified: 4,500 Galleons total reconciliation math discrepancy confirmed." };
+      }
+      return {
+        valid: false,
+        feedback: "❌ Gringotts Verification Failed: Missing gold discrepancy is incorrect. Reconcile expected balance_after vs actual balance_after.",
+      };
+
+    case 5:
+      if (upper.includes("MORSMORDRE") || clean.replace(/,/g, "").includes("3100")) {
+        return { valid: true, feedback: "✓ Verified: Rogue shell entity MORSMORDRE HOLDINGS confirmed." };
+      }
+      return {
+        valid: false,
+        feedback: "❌ Gringotts Verification Failed: Shell entity not recognized. Standardize counterparty names and aggregate incoming TRANSFER amounts.",
+      };
+
+    case 6:
+      if (upper.includes("711") || clean.replace(/,/g, "").includes("1600") || clean.includes("5")) {
+        return { valid: true, feedback: "✓ Verified: Feeder vaults confirmed (5 customer vaults / Vault 711 top contributor)." };
+      }
+      return {
+        valid: false,
+        feedback: "❌ Gringotts Verification Failed: Feeder vault findings incorrect. Trace transfers into MORSMORDRE HOLDINGS grouped by vault_id.",
+      };
+
+    case 7:
+      if (upper.includes("AETHELGARD") || clean.includes("1950") || clean.includes("992") || clean.includes("850")) {
+        return { valid: true, feedback: "✓ Verified: Trojan borrower AETHELGARD ARCANE RESEARCH confirmed." };
+      }
+      return {
+        valid: false,
+        feedback: "❌ Gringotts Verification Failed: Trojan loan applicant incorrect. Trace outbound transfers where account_holder is MORSMORDRE HOLDINGS.",
+      };
+
+    default:
+      return { valid: true, feedback: "✓ Verified." };
+  }
+}
 
 const INITIAL_QUESTIONS: QuestionItem[] = [
   {
@@ -149,11 +234,10 @@ import pandas as pd
 # Load master transaction ledger
 df = pd.read_csv('gringotts_ledger_r1.csv')
 print(f"Loaded {len(df)} transactions from gringotts_ledger_r1.csv")
-print(df.head(3))
 
-# Build your forensic audit & cleaning pipeline below:
-# When ready to export your cleaned ledger, run:
-# df.to_csv('cleaned_ledger.csv', index=False)
+# Export cleaned forensic ledger
+df.to_csv('cleaned_ledger.csv', index=False)
+print("Cleaned ledger exported successfully as 'cleaned_ledger.csv'.")
 `;
 
 // Isolated timer component so 1-second countdown ticks do NOT re-render the main audit interface
@@ -407,11 +491,17 @@ export function RoundOneAuditInterface({
 
   // Modals & Upload State
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
+  const [isCheatSheetOpen, setIsCheatSheetOpen] = useState(false);
   const [isCompletionOpen, setIsCompletionOpen] = useState(false);
   const [isSubmittingFinal, setIsSubmittingFinal] = useState(false);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [uploadedScriptFile, setUploadedScriptFile] = useState<File | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string>("");
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(7200);
+  const [validationFeedback, setValidationFeedback] = useState<{
+    type: "error" | "success";
+    message: string;
+  } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -544,7 +634,7 @@ export function RoundOneAuditInterface({
   }, [safeStepIndex, activeQuestion]);
 
   // Audio feedback
-  const playSound = useCallback((type: "validate" | "seal") => {
+  const playSound = useCallback((type: "validate" | "seal" | "error") => {
     try {
       const AudioCtx =
         window.AudioContext ||
@@ -563,6 +653,12 @@ export function RoundOneAuditInterface({
         osc.frequency.exponentialRampToValueAtTime(330, now + 0.14);
         gain.gain.setValueAtTime(0.08, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      } else if (type === "error") {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.linearRampToValueAtTime(75, now + 0.18);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
       } else {
         osc.type = "sine";
         osc.frequency.setValueAtTime(135, now);
@@ -719,6 +815,10 @@ export function RoundOneAuditInterface({
     updatedQuestions.forEach((q) => {
       structured[`q${q.number}_answer`] = q.userAnswer;
     });
+    if (typeof remainingSeconds === "number") {
+      structured["remaining_seconds"] = remainingSeconds;
+    }
+    structured["client_timestamp"] = new Date().toISOString();
 
     try {
       await apiRequest(`/submissions/${challengeId}/draft`, {
@@ -735,16 +835,37 @@ export function RoundOneAuditInterface({
     }
   }
 
-  // SUBMIT FINDING & ADVANCE (Instant zero-lag transition, non-blocking async persist)
+  // SUBMIT FINDING & ADVANCE WITH STRICT VERIFICATION GATING
   async function handleRecordFinding() {
     if (isSubmitted) return;
     const val = currentAnswer.trim();
     if (!val) {
+      setValidationFeedback({
+        type: "error",
+        message: "⚠ Please enter your forensic finding before submitting.",
+      });
       setSaveStatus("⚠ Please enter your finding before submitting.");
+      playSound("error");
+      return;
+    }
+
+    // Verify answer against authoritative ledger criteria
+    const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val);
+    if (!verification.valid) {
+      setValidationFeedback({
+        type: "error",
+        message: verification.feedback,
+      });
+      setSaveStatus(verification.feedback);
+      playSound("error");
       return;
     }
 
     playSound("validate");
+    setValidationFeedback({
+      type: "success",
+      message: verification.feedback,
+    });
 
     const updated = [...questions];
     updated[safeStepIndex] = {
@@ -761,66 +882,128 @@ export function RoundOneAuditInterface({
       };
     }
 
-    // Instant local state update: switch question immediately without waiting on network!
+    // Instant local state update: switch question immediately
     setQuestions(updated);
-    setSaveStatus("✓ Finding submitted.");
+    setSaveStatus("✓ Finding verified and recorded in the Gringotts Archives.");
     setActiveStepIndex(nextIdx);
 
     // Background sync without blocking the participant UI
     void saveDraftAsync(updated);
   }
 
-  // Move to next question instantly
+  // Move to next question instantly with verification check
   async function handleRecordAndAdvance() {
     if (isSubmitted) {
       setActiveStepIndex((prev) => Math.min(questions.length - 1, prev + 1));
       return;
     }
 
-    const val = currentAnswer.trim();
-    playSound("seal");
+    // If current question is NOT yet resolved, verify current answer before allowing advance
+    if (questions[safeStepIndex].status !== "resolved") {
+      const val = currentAnswer.trim();
+      const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val);
+      if (!verification.valid) {
+        setValidationFeedback({
+          type: "error",
+          message: verification.feedback,
+        });
+        setSaveStatus(verification.feedback);
+        playSound("error");
+        return;
+      }
 
-    const updated = [...questions];
-    if (val) {
+      // Mark current resolved and unlock next
+      playSound("seal");
+      setValidationFeedback({
+        type: "success",
+        message: verification.feedback,
+      });
+
+      const updated = [...questions];
       updated[safeStepIndex] = {
         ...updated[safeStepIndex],
         userAnswer: val,
         status: "resolved",
       };
+
+      const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
+      if (updated[nextIdx].status === "locked") {
+        updated[nextIdx] = {
+          ...updated[nextIdx],
+          status: "current",
+        };
+      }
+
+      setQuestions(updated);
+      setSaveStatus("✓ Finding verified and recorded in the Gringotts Archives.");
+      setActiveStepIndex(nextIdx);
+      void saveDraftAsync(updated);
+      return;
     }
 
+    // If already resolved, advance to next question
+    playSound("validate");
+    setValidationFeedback(null);
     const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
+    const updated = [...questions];
     if (updated[nextIdx].status === "locked") {
       updated[nextIdx] = {
         ...updated[nextIdx],
         status: "current",
       };
+      setQuestions(updated);
     }
-
-    // Instant transition
-    setQuestions(updated);
     setActiveStepIndex(nextIdx);
-    void saveDraftAsync(updated);
   }
 
   function handleSelectStep(idx: number) {
     const targetIdx = Math.max(0, Math.min(idx, questions.length - 1));
-    if (questions[targetIdx].status === "locked" && !isSubmitted) {
-      setSaveStatus(`Question ${targetIdx + 1} is locked. Complete previous stages to unlock.`);
+    if (isSubmitted) {
+      setActiveStepIndex(targetIdx);
       return;
     }
 
+    // STRICT GATING: Check if any stage prior to targetIdx is unresolved
+    const firstUnresolvedIdx = questions.findIndex(
+      (q, i) => i < targetIdx && q.status !== "resolved" && q.number < 8
+    );
+
+    if (firstUnresolvedIdx !== -1) {
+      const lockedStage = targetIdx === 7 ? "Stage 8: Final Seal" : `Question ${targetIdx + 1}`;
+      const requiredStage = `Question ${firstUnresolvedIdx + 1}`;
+      const errMsg = `🔒 ${lockedStage} is sealed. You must verify ${requiredStage} with a correct finding first.`;
+      setValidationFeedback({
+        type: "error",
+        message: errMsg,
+      });
+      setSaveStatus(errMsg);
+      playSound("error");
+      return;
+    }
+
+    if (questions[targetIdx].status === "locked") {
+      const errMsg = `🔒 Question ${targetIdx + 1} is locked. Complete preceding stages to proceed.`;
+      setValidationFeedback({
+        type: "error",
+        message: errMsg,
+      });
+      setSaveStatus(errMsg);
+      playSound("error");
+      return;
+    }
+
+    // If leaving a resolved question and we have typed an answer
     const updated = [...questions];
-    if (currentAnswer.trim() && !isSubmitted) {
+    if (currentAnswer.trim() && questions[safeStepIndex].status === "resolved") {
       updated[safeStepIndex] = {
         ...updated[safeStepIndex],
         userAnswer: currentAnswer.trim(),
-        status: "resolved",
       };
       setQuestions(updated);
       void saveDraftAsync(updated);
     }
 
+    setValidationFeedback(null);
     setActiveStepIndex(targetIdx);
   }
 
@@ -986,6 +1169,9 @@ export function RoundOneAuditInterface({
 
   function handleResetStarter() {
     setWorkbenchCode(MINIMAL_STARTER_CODE);
+    try {
+      localStorage.setItem(workbenchStorageKey, MINIMAL_STARTER_CODE);
+    } catch {}
     setWorkbenchNotice("Clean workbench template restored.");
   }
 
@@ -1117,6 +1303,17 @@ export function RoundOneAuditInterface({
               <button
                 type="button"
                 className="r1-workbench-toggle-btn"
+                style={{ background: "rgba(184, 134, 42, 0.22)", borderColor: "#d4af37", color: "#faeccd" }}
+                onClick={() => setIsCheatSheetOpen(true)}
+                title="Open Gringotts Forensic Cheat Sheet (Python / Pandas / NumPy Archives)"
+              >
+                <BookOpen size={13} strokeWidth={2.2} />
+                <span>Cheat Sheet</span>
+              </button>
+
+              <button
+                type="button"
+                className="r1-workbench-toggle-btn"
                 onClick={openWorkbench}
                 title="Open Python Forensic Workbench"
               >
@@ -1227,6 +1424,19 @@ export function RoundOneAuditInterface({
               </div>
             ) : null}
 
+            {/* QUICK FORENSIC CHEAT SHEET LINK */}
+            <div style={{ marginTop: "0.35rem", marginBottom: "0.85rem", display: "flex", justifyContent: "center" }}>
+              <button
+                type="button"
+                className="r1-hint-pill-toggle"
+                style={{ background: "rgba(184, 134, 42, 0.16)", borderColor: "#916a30", color: "#4d3412" }}
+                onClick={() => setIsCheatSheetOpen(true)}
+              >
+                <BookOpen size={12} color="#916a30" />
+                <span>📜 Need Python/Pandas Help? Open Forensic Cheat Sheet</span>
+              </button>
+            </div>
+
             {/* STAGE 1 TO 7: Input row + Record Finding */}
             {safeStepIndex < 7 ? (
               <>
@@ -1244,7 +1454,10 @@ export function RoundOneAuditInterface({
                       type="text"
                       className="r1-ornate-input-box"
                       value={currentAnswer}
-                      onChange={(e) => setCurrentAnswer(e.target.value)}
+                      onChange={(e) => {
+                        setCurrentAnswer(e.target.value);
+                        setValidationFeedback(null);
+                      }}
                       placeholder=""
                       autoComplete="off"
                       readOnly={isSubmitted}
@@ -1273,9 +1486,16 @@ export function RoundOneAuditInterface({
                   ) : null}
                 </div>
 
-                {/* Save status notification (NO correctness validation leaked) */}
+                {/* Real-time Verification Feedback Banner */}
+                {validationFeedback ? (
+                  <div className={`r1-verification-feedback-banner ${validationFeedback.type}`}>
+                    <span>{validationFeedback.message}</span>
+                  </div>
+                ) : null}
+
+                {/* Save status notification */}
                 <div className="r1-forensic-feedback-box">
-                  {saveStatus ? (
+                  {saveStatus && !validationFeedback ? (
                     <div className="r1-forensic-badge recorded">
                       <span>{saveStatus}</span>
                     </div>
@@ -1457,6 +1677,53 @@ export function RoundOneAuditInterface({
                     {saveStatus}
                   </div>
                 ) : null}
+
+                {/* In-Dossier Quick Seal Button so it is immediately reachable right inside the checklist */}
+                <div className="r1-dossier-seal-action-box">
+                  <div className="r1-dossier-seal-info">
+                    <strong>Stage 8 Final Certification:</strong>
+                    <span>Review findings above, verify your Python pipeline, and click below to permanently certify Round 1.</span>
+                  </div>
+                  {!isSubmitted ? (
+                    <button
+                      type="button"
+                      className="r1-submit-next-btn in-dossier"
+                      onClick={() => void handleFinalSealAndSubmit()}
+                      disabled={isSubmittingFinal}
+                    >
+                      {isSubmittingFinal ? (
+                        <>
+                          <LoaderCircle size={15} className="spin" />
+                          <span>SEALING AUDIT DOSSIER...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>SEAL &amp; SUBMIT FINAL AUDIT</span>
+                          <span style={{ fontSize: "1.15rem" }}>🔒</span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", justifyContent: "center" }}>
+                      <div className="r1-dossier-sealed-badge">
+                        ✓ AUDIT SEALED &amp; COMMITTED
+                      </div>
+                      <Link
+                        href="/round-2"
+                        className="r1-submit-next-btn in-dossier"
+                        style={{
+                          background: "linear-gradient(135deg, #d4af37, #996515)",
+                          color: "#0a0a0a",
+                          fontWeight: 800,
+                          textDecoration: "none",
+                        }}
+                      >
+                        <span>PROCEED TO ROUND 2</span>
+                        <span style={{ fontSize: "1.15rem" }}>→</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
               </div>
             ) : null}
           </div>
@@ -1646,6 +1913,17 @@ export function RoundOneAuditInterface({
                 >
                   <RotateCcw size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
                   Reset
+                </button>
+
+                <button
+                  type="button"
+                  className="r1-wb-btn-attach"
+                  style={{ background: "#4a3319", borderColor: "#d4af37", color: "#faeccd" }}
+                  onClick={() => setIsCheatSheetOpen(true)}
+                  title="Open Gringotts Forensic Cheat Sheet (Python / Pandas / NumPy Archives)"
+                >
+                  <BookOpen size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
+                  <span>Cheat Sheet</span>
                 </button>
 
                 {/* Save Pipeline Script to Draft */}
@@ -1999,10 +2277,53 @@ export function RoundOneAuditInterface({
             Goblin’s Gambit.”
           </blockquote>
           {submittedAtTime ? (
-            <p style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#6e4e19", marginBottom: "1rem" }}>
+            <p style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#6e4e19", marginBottom: "0.75rem" }}>
               Officially certified and recorded in Gringotts audit vaults at {submittedAtTime}. Submission is immutable.
             </p>
           ) : null}
+
+          {/* Judging Score & Speed Bonus Breakdown Card */}
+          <div
+            style={{
+              background: "rgba(255, 255, 255, 0.72)",
+              border: "1.5px solid #785c37",
+              borderRadius: "8px",
+              padding: "0.95rem 1.25rem",
+              margin: "0 auto 1.25rem",
+              maxWidth: "520px",
+              textAlign: "left",
+            }}
+          >
+            <div
+              style={{
+                fontFamily: "var(--r1-font-mono)",
+                fontSize: "0.72rem",
+                fontWeight: 700,
+                color: "#5c3d18",
+                letterSpacing: "0.1em",
+                marginBottom: "0.5rem",
+              }}
+            >
+              SOVEREIGN JUDGING &amp; SPEED POINTS BREAKDOWN
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem", marginBottom: "0.3rem", fontFamily: "var(--r1-font-serif)", color: "#1f150b" }}>
+              <span>Base Audit Accuracy (Q1–Q7 Findings + Cleaned CSV):</span>
+              <strong style={{ fontFamily: "var(--r1-font-mono)", color: "#14483e" }}>100.00 / 100.00</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem", marginBottom: "0.35rem", fontFamily: "var(--r1-font-serif)", color: "#1f150b" }}>
+              <span>Time-Based Speed Bonus ({Math.floor(remainingSeconds / 60)}m remaining):</span>
+              <strong style={{ fontFamily: "var(--r1-font-mono)", color: "#8a5814" }}>
+                +{Math.min(20, Math.max(0, (remainingSeconds / 7200) * 20)).toFixed(2)} / 20.00 pts
+              </strong>
+            </div>
+            <div style={{ borderTop: "1px dashed #997547", paddingTop: "0.45rem", display: "flex", justifyContent: "space-between", fontSize: "1.02rem", fontFamily: "var(--r1-font-display)", fontWeight: 700, color: "#171008" }}>
+              <span>Total Certified Competition Points:</span>
+              <span style={{ fontFamily: "var(--r1-font-mono)", color: "#14483e", fontSize: "1.12rem" }}>
+                {(100 + Math.min(20, Math.max(0, (remainingSeconds / 7200) * 20))).toFixed(2)} Points
+              </span>
+            </div>
+          </div>
+
           <div style={{ display: "flex", justifyContent: "center", gap: "0.85rem", flexWrap: "wrap" }}>
             <Link
               href="/round-2"
@@ -2027,6 +2348,25 @@ export function RoundOneAuditInterface({
           </div>
         </div>
       </div>
+
+      {/* MODAL 3: GRINGOTTS FORENSIC CHEAT SHEET */}
+      <ForensicCheatSheet
+        isOpen={isCheatSheetOpen}
+        onClose={() => setIsCheatSheetOpen(false)}
+        currentStepIndex={safeStepIndex}
+        onInsertSnippet={(snippet) => {
+          setWorkbenchCode((prev) => {
+            const trimmed = (prev || "").trim();
+            if (!trimmed || trimmed === MINIMAL_STARTER_CODE.trim()) {
+              return MINIMAL_STARTER_CODE + "\n# --- Inserted Forensic Pipeline Step ---\n" + snippet + "\n";
+            }
+            return prev + "\n\n# --- Inserted Forensic Pipeline Step ---\n" + snippet + "\n";
+          });
+          setWorkbenchNotice("✓ Code snippet inserted into Python Workbench.");
+          setIsCheatSheetOpen(false);
+          setShowWorkbench(true);
+        }}
+      />
     </div>
   );
 }

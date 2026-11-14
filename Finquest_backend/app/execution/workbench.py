@@ -36,12 +36,49 @@ def _setup_resilient_environment():
         try:
             import pandas
         except ImportError:
-            import types, csv
+            import types, csv, math, re
+
+            class _StringAccessor:
+                def __init__(self, series):
+                    self._series = series
+
+                def strip(self, chars=None):
+                    return _Series([str(x).strip(chars) if x is not None else "" for x in self._series], name=self._series.name)
+
+                def upper(self):
+                    return _Series([str(x).upper() if x is not None else "" for x in self._series], name=self._series.name)
+
+                def lower(self):
+                    return _Series([str(x).lower() if x is not None else "" for x in self._series], name=self._series.name)
+
+                def replace(self, pat, repl, regex=False):
+                    if regex:
+                        compiled = re.compile(str(pat))
+                        return _Series([compiled.sub(str(repl), str(x)) if x is not None else "" for x in self._series], name=self._series.name)
+                    return _Series([str(x).replace(str(pat), str(repl)) if x is not None else "" for x in self._series], name=self._series.name)
+
+                def contains(self, pat, case=True, na=False):
+                    res = []
+                    p = str(pat) if case else str(pat).lower()
+                    for x in self._series:
+                        if x is None or str(x).strip() in ("", "NaN", "nan"):
+                            res.append(bool(na))
+                        else:
+                            val = str(x) if case else str(x).lower()
+                            res.append(p in val)
+                    return _Series(res, name=self._series.name)
+
+                def split(self, pat=None):
+                    return _Series([str(x).split(pat) if x is not None else [] for x in self._series], name=self._series.name)
 
             class _Series(list):
                 def __init__(self, data=None, name=None):
                     super().__init__(data or [])
                     self.name = name
+
+                @property
+                def str(self):
+                    return _StringAccessor(self)
 
                 def head(self, n=5):
                     return _Series(self[:n], name=self.name)
@@ -56,12 +93,35 @@ def _setup_resilient_environment():
                     return len(self.unique())
 
                 def sum(self):
-                    vals = [float(x) for x in self if x not in (None, "", "NaN", "nan")]
+                    vals = []
+                    for x in self:
+                        try:
+                            if x not in (None, "", "NaN", "nan", "NULL", "null"):
+                                vals.append(float(str(x).replace(",", "")))
+                        except (ValueError, TypeError):
+                            pass
                     return sum(vals) if vals else 0
 
                 def mean(self):
-                    vals = [float(x) for x in self if x not in (None, "", "NaN", "nan")]
+                    vals = []
+                    for x in self:
+                        try:
+                            if x not in (None, "", "NaN", "nan", "NULL", "null"):
+                                vals.append(float(str(x).replace(",", "")))
+                        except (ValueError, TypeError):
+                            pass
                     return (sum(vals) / len(vals)) if vals else 0.0
+
+                def min(self):
+                    vals = [float(x) for x in self if x not in (None, "", "NaN", "nan")]
+                    return min(vals) if vals else 0
+
+                def max(self):
+                    vals = [float(x) for x in self if x not in (None, "", "NaN", "nan")]
+                    return max(vals) if vals else 0
+
+                def count(self):
+                    return len([x for x in self if not (x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null"))])
 
                 def value_counts(self):
                     counts = {}
@@ -83,20 +143,84 @@ def _setup_resilient_environment():
                 def isna(self):
                     return _Series([x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null") for x in self])
 
+                def isnull(self):
+                    return self.isna()
+
                 def notna(self):
                     return _Series([not (x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null")) for x in self])
 
+                def notnull(self):
+                    return self.notna()
+
                 def tolist(self):
                     return list(self)
+
+                def to_list(self):
+                    return list(self)
+
+                def isin(self, values):
+                    val_set = set(values)
+                    return _Series([x in val_set for x in self], name=self.name)
+
+                def astype(self, dtype):
+                    if dtype in (float, "float", "float64"):
+                        res = []
+                        for x in self:
+                            try:
+                                res.append(float(str(x).replace(",", "")) if x not in (None, "", "NaN", "nan") else float("nan"))
+                            except (ValueError, TypeError):
+                                res.append(float("nan"))
+                        return _Series(res, name=self.name)
+                    if dtype in (int, "int", "int64"):
+                        res = []
+                        for x in self:
+                            try:
+                                res.append(int(float(str(x).replace(",", ""))))
+                            except (ValueError, TypeError):
+                                res.append(0)
+                        return _Series(res, name=self.name)
+                    return _Series([str(x) if x is not None else "" for x in self], name=self.name)
+
+                def fillna(self, value):
+                    return _Series([value if (x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null")) else x for x in self], name=self.name)
+
+                def dropna(self):
+                    return _Series([x for x in self if not (x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null"))], name=self.name)
 
                 def apply(self, func):
                     return _Series([func(x) for x in self], name=self.name)
 
                 def __eq__(self, other):
+                    if isinstance(other, (list, _Series)):
+                        return _Series([a == b for a, b in zip(self, other)])
                     return _Series([x == other for x in self])
 
                 def __ne__(self, other):
+                    if isinstance(other, (list, _Series)):
+                        return _Series([a != b for a, b in zip(self, other)])
                     return _Series([x != other for x in self])
+
+                def __gt__(self, other):
+                    return _Series([(float(x) > float(other)) if x not in (None, "", "NaN", "nan") else False for x in self])
+
+                def __lt__(self, other):
+                    return _Series([(float(x) < float(other)) if x not in (None, "", "NaN", "nan") else False for x in self])
+
+                def __ge__(self, other):
+                    return _Series([(float(x) >= float(other)) if x not in (None, "", "NaN", "nan") else False for x in self])
+
+                def __le__(self, other):
+                    return _Series([(float(x) <= float(other)) if x not in (None, "", "NaN", "nan") else False for x in self])
+
+                def __add__(self, other):
+                    if isinstance(other, (list, _Series)):
+                        return _Series([(float(a) + float(b)) for a, b in zip(self, other)])
+                    return _Series([(float(x) + float(other)) for x in self])
+
+                def __sub__(self, other):
+                    if isinstance(other, (list, _Series)):
+                        return _Series([(float(a) - float(b)) for a, b in zip(self, other)])
+                    return _Series([(float(x) - float(other)) for x in self])
 
             class _DataFrame:
                 def __init__(self, data=None, columns=None):
@@ -157,16 +281,16 @@ def _setup_resilient_environment():
                             idx = self._columns.index(key)
                             return _Series([r[idx] for r in self._rows], name=key)
                         raise KeyError(key)
-                    elif isinstance(key, list):
+                    if isinstance(key, (list, _Series, tuple)) and len(key) == len(self._rows) and (not key or (isinstance(key[0], (bool, int)) and not isinstance(key[0], str))):
+                        df = _DataFrame()
+                        df._columns = list(self._columns)
+                        df._rows = [list(self._rows[i]) for i, keep in enumerate(key) if keep]
+                        return df
+                    if isinstance(key, (list, tuple)):
                         indices = [self._columns.index(k) for k in key if k in self._columns]
                         df = _DataFrame()
                         df._columns = [self._columns[i] for i in indices]
                         df._rows = [[r[i] for i in indices] for r in self._rows]
-                        return df
-                    elif isinstance(key, (list, _Series)) and len(key) == len(self._rows):
-                        df = _DataFrame()
-                        df._columns = list(self._columns)
-                        df._rows = [list(self._rows[i]) for i, keep in enumerate(key) if keep]
                         return df
                     raise KeyError(key)
 
@@ -201,6 +325,37 @@ def _setup_resilient_environment():
                 def drop_duplicates(self, subset=None, keep="first"):
                     dups = self.duplicated(subset=subset, keep=keep)
                     return self[[not d for d in dups]]
+
+                def drop(self, columns=None, inplace=False):
+                    cols_to_drop = [columns] if isinstance(columns, str) else (columns or [])
+                    new_cols = [c for c in self._columns if c not in cols_to_drop]
+                    new_rows = [[r[self._columns.index(c)] for c in new_cols] for r in self._rows]
+                    if inplace:
+                        self._columns = new_cols
+                        self._rows = new_rows
+                        return None
+                    df = _DataFrame()
+                    df._columns = new_cols
+                    df._rows = new_rows
+                    return df
+
+                def dropna(self, subset=None):
+                    check_cols = [subset] if isinstance(subset, str) else (subset or self._columns)
+                    indices = [self._columns.index(c) for c in check_cols if c in self._columns]
+                    kept_rows = []
+                    for row in self._rows:
+                        if not any(row[i] is None or str(row[i]).strip() in ("", "NaN", "nan", "NULL", "null") for i in indices):
+                            kept_rows.append(list(row))
+                    df = _DataFrame()
+                    df._columns = list(self._columns)
+                    df._rows = kept_rows
+                    return df
+
+                def fillna(self, value):
+                    df = _DataFrame()
+                    df._columns = list(self._columns)
+                    df._rows = [[value if (x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null")) else x for x in r] for r in self._rows]
+                    return df
 
                 def to_csv(self, path_or_buf, index=False, **kwargs):
                     rows = [self._columns] + self._rows
@@ -250,14 +405,33 @@ def _setup_resilient_environment():
                 data = rows[1:]
                 return _DataFrame(data=data, columns=cols)
 
+            def _to_numeric(arg, errors="coerce"):
+                if isinstance(arg, _Series):
+                    res = []
+                    for x in arg:
+                        try:
+                            clean_str = str(x).replace(",", "").replace("$", "").replace("G", "").strip()
+                            res.append(float(clean_str))
+                        except (ValueError, TypeError):
+                            res.append(float("nan") if errors == "coerce" else x)
+                    return _Series(res, name=arg.name)
+                try:
+                    clean_str = str(arg).replace(",", "").replace("$", "").replace("G", "").strip()
+                    return float(clean_str)
+                except (ValueError, TypeError):
+                    return float("nan") if errors == "coerce" else arg
+
             shim = types.ModuleType("pandas")
             shim.DataFrame = _DataFrame
             shim.Series = _Series
             shim.read_csv = _read_csv
+            shim.to_numeric = _to_numeric
             shim.concat = lambda dfs, **k: dfs[0] if dfs else _DataFrame()
-            shim.isna = lambda x: x is None or str(x).strip() in ("", "NaN", "nan")
+            shim.isna = lambda x: x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null")
             shim.isnull = shim.isna
-            shim.__version__ = "2.2.0-finquest-resilient"
+            shim.notna = lambda x: not shim.isna(x)
+            shim.notnull = shim.notna
+            shim.__version__ = "2.2.3-finquest-resilient"
             sys.modules["pandas"] = shim
 
     if "numpy" not in sys.modules:
@@ -271,7 +445,10 @@ def _setup_resilient_environment():
             np_shim.sum = lambda x: sum(x) if hasattr(x, '__iter__') else x
             np_shim.mean = lambda x: (sum(x) / len(x)) if hasattr(x, '__iter__') and len(x) else 0.0
             np_shim.array = lambda x: list(x) if hasattr(x, '__iter__') else [x]
-            np_shim.__version__ = "1.26.0-finquest-resilient"
+            np_shim.where = lambda cond, x, y: [x if c else y for c in cond] if hasattr(cond, '__iter__') else (x if cond else y)
+            np_shim.float64 = float
+            np_shim.int64 = int
+            np_shim.__version__ = "1.26.4-finquest-resilient"
             sys.modules["numpy"] = np_shim
 
 def _finquest_bootstrap():
