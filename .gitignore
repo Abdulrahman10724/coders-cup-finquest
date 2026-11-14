@@ -6,3 +6,5 @@ node_modules/
 Gringotts Chronicles Landing Page/
 .agents/
 .aider-desk/
+__pycache__/
+*.py[cod]
