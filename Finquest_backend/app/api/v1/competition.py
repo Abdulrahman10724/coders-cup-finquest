@@ -16,6 +16,7 @@ from app.services.storage import (
     preview_csv, remove_submission_file, signed_download, upload_submission_file,
     validate_upload,
 )
+from app.services.round_access import RoundAccessService
 
 router = APIRouter(tags=["competition"])
 
@@ -33,9 +34,23 @@ def me(repo: CompetitionRepository = Depends(repository)):
 
 
 @router.get("/bootstrap")
-def bootstrap(repo: CompetitionRepository = Depends(repository)):
+def bootstrap(
+    repo: CompetitionRepository = Depends(repository),
+    settings: Settings = Depends(get_settings),
+):
     """Load the participant shell through one authenticated request/DB connection."""
-    return {"me": repo.me(), "rounds": repo.rounds(), "story_events": repo.story_events()}
+    access = RoundAccessService(repo.connection, repo.user, settings).decision(1)
+    return {"me": repo.me(), "rounds": repo.rounds(), "story_events": repo.story_events(),
+            "round_access": access.payload()}
+
+
+@router.get("/round-access")
+def round_access(
+    requested_round: int = Query(..., ge=1, le=3),
+    repo: CompetitionRepository = Depends(repository),
+    settings: Settings = Depends(get_settings),
+):
+    return RoundAccessService(repo.connection, repo.user, settings).decision(requested_round).payload()
 
 
 @router.post("/me/intro-complete", response_model=IntroStatus)

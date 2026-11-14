@@ -4,10 +4,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useRouter } from "next/navigation";
 import { ApiError, authorityApi, competitionApi } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
-import type { MeResponse, RoundSummary, StoryEvent } from "@/types/api";
+import type { MeResponse, RoundAccessState, RoundSummary, StoryEvent } from "@/types/api";
 
 interface CompetitionContextValue {
   me: MeResponse; rounds: RoundSummary[]; messages: StoryEvent[]; activeRound?: RoundSummary;
+  roundAccess: RoundAccessState;
   refreshMessages: () => Promise<void>; refreshRounds: () => Promise<void>;
 }
 const CompetitionContext = createContext<CompetitionContextValue | null>(null);
@@ -17,6 +18,7 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeResponse>();
   const [rounds, setRounds] = useState<RoundSummary[]>([]);
   const [messages, setMessages] = useState<StoryEvent[]>([]);
+  const [roundAccess, setRoundAccess] = useState<RoundAccessState>();
   const [error, setError] = useState("");
   const refreshMessages = useCallback(async () => setMessages(await competitionApi.story()), []);
   const refreshRounds = useCallback(async () => setRounds(await competitionApi.rounds()), []);
@@ -28,7 +30,7 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let current = true;
     competitionApi.bootstrap()
-      .then((payload) => { if (current) { setMe(payload.me); setRounds(payload.rounds); setMessages(payload.story_events); } })
+      .then((payload) => { if (current) { setMe(payload.me); setRounds(payload.rounds); setMessages(payload.story_events); setRoundAccess(payload.round_access); } })
       .catch(async (reason: unknown) => {
         if (!current) return;
         if (reason instanceof ApiError && reason.status === 401) { void signOut(); return; }
@@ -67,8 +69,18 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshMessages, refreshRounds]);
 
-  const value = useMemo(() => me ? ({ me, rounds, messages, activeRound: rounds.find(round => round.state === "active"), refreshMessages, refreshRounds }) : null,
-    [me, rounds, messages, refreshMessages, refreshRounds]);
+  const value = useMemo(() => me && roundAccess ? ({
+    me,
+    rounds,
+    messages,
+    roundAccess,
+    activeRound: roundAccess.progression_enforced
+      ? rounds.find((round) => round.sequence === roundAccess.current_allowed_round)
+      : rounds.find((round) => round.state === "active"),
+    refreshMessages,
+    refreshRounds,
+  }) : null,
+    [me, rounds, messages, roundAccess, refreshMessages, refreshRounds]);
   if (error) return <main className="state-screen"><div className="state-panel"><h1>Vault connection interrupted</h1><p>{error}</p><div className="state-actions"><button className="button button-outline" onClick={() => location.reload()}>Try again</button><button className="button button-ghost" onClick={() => void signOut()}>Sign out</button></div></div></main>;
   if (!value) return <main className="state-screen" aria-busy="true"><div className="vault-loader" aria-hidden="true" /><p>Opening your investigation vault…</p></main>;
   return <CompetitionContext.Provider value={value}>{children}</CompetitionContext.Provider>;

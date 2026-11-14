@@ -23,6 +23,10 @@ import {
   playDialDetent,
   playDocumentMove,
 } from '../lib/soundEffects';
+import {
+  getComplianceContradictionWarning,
+  getComplianceDecisionLabel,
+} from '../lib/complianceDecision';
 
 interface DecisionSlipScreenProps {
   borrower: BorrowerScenario;
@@ -238,6 +242,11 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
       parsedAllocation < 0 ||
       parsedAllocation > maxRequest);
 
+  const complianceContradictionWarning = getComplianceContradictionWarning(
+    borrowerState.complianceStamp,
+    isRejected || Number.isNaN(parsedAllocation) ? 0 : parsedAllocation,
+  );
+
   const handleStepAllocation = (delta: number) => {
     if (portfolioSealed || isRejected) return;
     const current = Number.isNaN(parsedAllocation) ? 0 : parsedAllocation;
@@ -375,6 +384,12 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
 
   const handleSealAndSaveClick = () => {
     if (!canSealAndSave) return;
+    if (
+      complianceContradictionWarning &&
+      !window.confirm(`${complianceContradictionWarning}\n\nSave this slip with these choices?`)
+    ) {
+      return;
+    }
     if (soundEnabled) playContractSeal();
 
     const isFirstInSession = !hasPlayedFullSlipSealInSession;
@@ -523,7 +538,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
                 </div>
 
                 <span className="text-[14px] leading-[1.12] font-medium text-[#F3EEE2] line-clamp-2">
-                  {stampText}
+                  {getComplianceDecisionLabel(stampText)}
                 </span>
               </button>
             );
@@ -546,7 +561,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
               }`}
             >
               <span className="block text-[14px] leading-tight font-bold tracking-tight truncate">
-                {borrowerState.complianceStamp}
+                {getComplianceDecisionLabel(borrowerState.complianceStamp)}
               </span>
             </div>
           ) : (
@@ -556,6 +571,15 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
           )}
         </div>
       </div>
+
+      {complianceContradictionWarning ? (
+        <div
+          role="alert"
+          className="mt-1 rounded border border-[#D9B45F]/80 bg-[#2A1D17] px-3 py-1 text-[13px] leading-snug text-[#F3EEE2] shadow-sm"
+        >
+          {complianceContradictionWarning}
+        </div>
+      ) : null}
 
       {/* ====================================================================
           3. THE OPEN LEDGER BOOK (Two Parchment Pages, Centre Spine, Brass Corners)

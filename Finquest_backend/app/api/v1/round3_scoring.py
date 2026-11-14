@@ -10,14 +10,20 @@ from pydantic import BaseModel, Field
 from app.core.database import get_database
 from app.core.security import AuthenticatedUser, get_current_user
 from app.repositories.round3_scoring import Round3ScoringRepository
+from app.services.round_access import round_access_dependency
 
-router = APIRouter(prefix="/round-3", tags=["round-3-scoring"])
+router = APIRouter(
+    prefix="/round-3",
+    tags=["round-3-scoring"],
+)
 admin_router = APIRouter(prefix="/admin/round-3", tags=["round-3-scoring-admin"])
+round_three_access = round_access_dependency(3)
 
 
 def get_scoring_repo(
     user: AuthenticatedUser = Depends(get_current_user),
     connection: psycopg.Connection = Depends(get_database),
+    _access=Depends(round_three_access),
 ) -> Round3ScoringRepository:
     return Round3ScoringRepository(connection, user)
 

@@ -15,14 +15,20 @@ from app.repositories.borrower_negotiation import (
 from app.round3.borrowers.round2_bridge import Round2LoanRecord, import_round2_loan
 from app.round3.borrowers.service import BorrowerService
 from app.schemas.borrower_negotiation import AssignmentSubmit, ChoiceSubmit, LoanImportSubmit, OfferSubmit, QuestionSubmit
+from app.services.round_access import round_access_dependency
 
-router = APIRouter(prefix="/round-3", tags=["round-3-borrower-negotiation"])
+router = APIRouter(
+    prefix="/round-3",
+    tags=["round-3-borrower-negotiation"],
+)
 admin_router = APIRouter(prefix="/admin/round-3", tags=["round-3-borrower-admin"])
+round_three_access = round_access_dependency(3)
 
 
 def get_borrower_service(
     user: AuthenticatedUser = Depends(get_current_user),
     connection: psycopg.Connection = Depends(get_database),
+    _access=Depends(round_three_access),
 ) -> BorrowerService:
     return BorrowerService(PostgresBorrowerStore(connection, user))
 

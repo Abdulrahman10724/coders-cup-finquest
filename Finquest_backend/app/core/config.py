@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, AnyHttpUrl, Field, SecretStr, field_validator
+from pydantic import AliasChoices, AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     sandbox_seccomp_profile: str | None = None
     sandbox_staging_root: Path = ROOT / "Finquest_backend" / ".execution-work"
     competition_total_minutes: int = Field(default=120, ge=15, le=720)
+    round_access_test_mode: bool = False
     auth_token_cache_ttl_seconds: int = Field(default=45, ge=0, le=300)
     db_pool_max_size: int = Field(default=20, ge=2, le=100)
 
@@ -66,6 +67,12 @@ class Settings(BaseSettings):
                     or parsed.username or parsed.password or "*" in origin):
                 raise ValueError("Use explicit HTTP(S) origins without paths or credentials")
         return origins
+
+    @model_validator(mode="after")
+    def prevent_production_round_bypass(self):
+        if self.app_env == "production" and self.round_access_test_mode:
+            raise ValueError("ROUND_ACCESS_TEST_MODE cannot be enabled when APP_ENV=production")
+        return self
 
 
 @lru_cache

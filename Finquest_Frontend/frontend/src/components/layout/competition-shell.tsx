@@ -44,23 +44,29 @@ function Countdown({ end, serverTime }: { end: string | null | undefined; server
 export function CompetitionShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
-  const { me, activeRound } = useCompetition();
+  const { me, activeRound, roundAccess } = useCompetition();
   const showOverallPoints = path === "/dashboard" || path.startsWith("/team") || path.startsWith("/submissions");
   const { summary: scoreSummary, loading: scoreLoading } = useRound3Score(showOverallPoints);
 
   const immersiveWorkspace = path === "/round-1" || path === "/round-3";
   const unframedWorkspace = path === "/round-1" || path === "/round-2" || path === "/round-3";
   const dashboard = path === "/dashboard";
-  const roundSequence =
-    activeRound?.sequence && [1, 2, 3].includes(activeRound.sequence)
+  const progressionEnforced = roundAccess?.progression_enforced ?? true;
+  const roundSequence = progressionEnforced
+    ? (roundAccess?.current_allowed_round ?? 1)
+    : activeRound?.sequence && [1, 2, 3].includes(activeRound.sequence)
       ? activeRound.sequence
       : 1;
 
+  const roundNav = progressionEnforced
+    ? [[`/round-${roundSequence}`, `Round ${roundSequence}`, Shield] as const]
+    : ([1, 2, 3].map((sequence) =>
+        [`/round-${sequence}`, `Round ${sequence}`, Shield] as const));
   const nav = [
-    [`/round-${roundSequence}`, `Round ${roundSequence}`, Shield],
-    ["/datasets", "Dataset Explorer", Database],
-    ["/submissions", "Submissions", FileCheck2],
-  ] as const;
+    ...roundNav,
+    ["/datasets", "Dataset Explorer", Database] as const,
+    ["/submissions", "Submissions", FileCheck2] as const,
+  ];
 
   const segments = path.split("/").filter(Boolean);
   const section = sectionNames[segments[0] ?? "dashboard"] ?? "Competition record";

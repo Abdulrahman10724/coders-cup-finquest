@@ -9,11 +9,14 @@ import {
 } from 'lucide-react';
 import type { BorrowerScenario } from '../data/contracts';
 import {
-  ComplianceStampOption,
   GameState,
   getBorrowerReviewStatus,
 } from '../types/gameState';
 import { playTreasuryConfirm, playDocumentMove } from '../lib/soundEffects';
+import {
+  getComplianceContradictionWarning,
+  getComplianceDecisionLabel,
+} from '../lib/complianceDecision';
 import {
   NEUTRAL_WAX_PALETTE,
   SealMotifIcon,
@@ -28,25 +31,6 @@ interface TreasuryScreenProps {
   onJumpToCouncilFolder: (borrowerId: string) => void;
   onBackToCouncil?: () => void;
   onSealPortfolio: () => Promise<boolean>;
-}
-
-/**
- * Converts the full compliance stamp policy wording into the short table label
- * required for the Compliance column ("Eligible", "Restricted", "Insufficient evidence").
- * Full policy wording is shown in a tooltip.
- */
-function getShortComplianceLabel(stamp: ComplianceStampOption | null | undefined): string {
-  if (!stamp) return '—';
-  switch (stamp) {
-    case 'Eligible under the published policy':
-      return 'Eligible';
-    case 'Restricted under the published policy':
-      return 'Restricted';
-    case 'Insufficient evidence for a definitive conclusion':
-      return 'Insufficient evidence';
-    default:
-      return stamp;
-  }
 }
 
 /**
@@ -105,6 +89,15 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
       saved?.status === 'Approved' &&
       saved.allocation > b.declaredPetition.requestedLoan
     );
+  });
+
+  const complianceContradictions = borrowers.flatMap((borrower) => {
+    const decision = gameState.borrowers[borrower.id]?.savedDecision;
+    const warning = getComplianceContradictionWarning(
+      decision?.complianceStamp,
+      decision?.status === 'Approved' ? decision.allocation : 0,
+    );
+    return warning ? [{ borrower: borrower.fullName, warning }] : [];
   });
 
   // Borrowers that are not yet Approved or Rejected
@@ -306,7 +299,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
 
             const shortCompliance =
               isApproved || isRejected
-                ? getShortComplianceLabel(saved?.complianceStamp)
+                ? getComplianceDecisionLabel(saved?.complianceStamp)
                 : '—';
             const fullComplianceTooltip =
               isApproved || isRejected
@@ -394,7 +387,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                   </span>
                 </div>
 
-                {/* 4. COMPLIANCE: Short label ("Eligible", "Restricted", "Insufficient evidence") + Full policy wording in tooltip */}
+                {/* 4. COMPLIANCE: Participant-facing label + full stored policy wording in tooltip */}
                 <div className="w-[14%] px-2">
                   {shortCompliance !== '—' ? (
                     <span
@@ -698,6 +691,24 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
               <strong className="font-mono-tabular">{displayRemainingG} G</strong> remaining in the chamber reserve.
             </p>
 
+            {complianceContradictions.length > 0 ? (
+              <div role="alert" className="mt-4 rounded border-2 border-[#8E6E34] bg-[#E5C883]/35 px-3 py-2 text-[#1B1612]">
+                <strong className="font-serif-cinzel text-[13px] uppercase tracking-wide">
+                  Review compliance decisions
+                </strong>
+                <ul className="mt-1 list-disc space-y-1 pl-5 text-[13px] leading-snug">
+                  {complianceContradictions.map((item) => (
+                    <li key={item.borrower}>
+                      <strong>{item.borrower}:</strong> {item.warning}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[12px] font-semibold">
+                  You may still confirm and seal the portfolio without changing these choices.
+                </p>
+              </div>
+            ) : null}
+
             <div className="mt-5 flex items-center justify-end gap-3">
               <button
                 type="button"
@@ -786,7 +797,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                           className="py-2 px-3 text-[14px]"
                           title={sd?.complianceStamp ?? undefined}
                         >
-                          {getShortComplianceLabel(sd?.complianceStamp)}
+                          {getComplianceDecisionLabel(sd?.complianceStamp)}
                         </td>
                         <td className="py-2 px-3 text-right font-mono-tabular font-bold">
                           {isApp && sd ? `${sd.allocation} G` : '0 G'}

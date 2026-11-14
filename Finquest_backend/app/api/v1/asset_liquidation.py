@@ -6,17 +6,19 @@ from app.core.security import AuthenticatedUser, get_current_user
 from app.repositories.asset_liquidation import PostgresLiquidationStore
 from app.round3.asset_liquidation import LiquidationService
 from app.schemas.asset_liquidation import IgnoredPriceRequest, SellAssetRequest
+from app.services.round_access import round_access_dependency
 
 router = APIRouter(
     prefix="/round-3",
     tags=["round-3-asset-liquidation"],
-    dependencies=[Depends(get_current_user)],
 )
+round_three_access = round_access_dependency(3)
 
 
 def get_liquidation_service(
     user: AuthenticatedUser = Depends(get_current_user),
     connection: psycopg.Connection = Depends(get_database),
+    _access=Depends(round_three_access),
 ) -> LiquidationService:
     return LiquidationService(PostgresLiquidationStore(connection, user))
 

@@ -117,7 +117,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
 export const competitionApi = {
   me: () => apiRequest<import("@/types/api").MeResponse>("/me"),
-  bootstrap: () => apiRequest<{ me: import("@/types/api").MeResponse; rounds: import("@/types/api").RoundSummary[]; story_events: import("@/types/api").StoryEvent[] }>("/bootstrap"),
+  bootstrap: () => apiRequest<{ me: import("@/types/api").MeResponse; rounds: import("@/types/api").RoundSummary[]; story_events: import("@/types/api").StoryEvent[]; round_access: import("@/types/api").RoundAccessState }>("/bootstrap"),
   rounds: () => apiRequest<import("@/types/api").RoundSummary[]>("/rounds"),
   officialTimers: () => apiRequest<import("@/types/api").OfficialTimersResponse>("/rounds/official-timers"),
   round: (id: string) => apiRequest<import("@/types/api").RoundDetail>(`/rounds/${id}`),

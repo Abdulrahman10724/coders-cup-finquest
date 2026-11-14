@@ -10,14 +10,17 @@ from app.schemas.finance import (
     FinancialDraft, FinancialDraftUpdate, FinancialFinalize, FinancialScenario, LoanContract,
     RoundTwoBootstrap, RoundTwoHandoff, RoundTwoResults,
 )
+from app.services.round_access import round_access_dependency
 
 
 router = APIRouter(prefix="/round-2", tags=["round-2-finance"])
+round_two_access = round_access_dependency(2)
 
 
 def repository(
     user: AuthenticatedUser = Depends(get_current_user),
     connection: psycopg.Connection = Depends(get_database),
+    _access=Depends(round_two_access),
 ) -> FinanceRepository:
     return FinanceRepository(connection, user)
 

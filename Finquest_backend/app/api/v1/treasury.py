@@ -17,14 +17,17 @@ from app.schemas.treasury import (
     ToolReceiptCreate,
 )
 from app.services.storage import signed_treasury_document
+from app.services.round_access import round_access_dependency
 
 
 router = APIRouter(prefix="/treasury", tags=["round-2-treasury"])
+round_two_access = round_access_dependency(2)
 
 
 def repository(
     user: AuthenticatedUser = Depends(get_current_user),
     connection: psycopg.Connection = Depends(get_database),
+    _access=Depends(round_two_access),
 ) -> TreasuryRepository:
     return TreasuryRepository(connection, user)
 

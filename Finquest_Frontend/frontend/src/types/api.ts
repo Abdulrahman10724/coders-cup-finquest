@@ -4,6 +4,13 @@ export type RoundState = "upcoming" | "locked" | "active" | "completed" | "close
 export interface TeamMember { user_id: string; display_name: string; role: "member" | "captain" }
 export interface Team { id: string; name: string; status: string; role: string; members: TeamMember[] }
 export interface MeResponse { profile: { user_id: string; email: string | null; display_name: string; intro_completed_at: string | null }; team: Team; server_time: string }
+export interface RoundAccessState {
+  requested_round: number;
+  current_allowed_round: 1 | 2 | 3;
+  can_access: boolean;
+  progression_enforced: boolean;
+  redirect_path: "/round-1" | "/round-2" | "/round-3";
+}
 export interface RoundSummary {
   id: string; slug: string; title: string; sequence: number; state: RoundState;
   starts_at: string | null; ends_at: string | null; story_summary: string; objective: string;

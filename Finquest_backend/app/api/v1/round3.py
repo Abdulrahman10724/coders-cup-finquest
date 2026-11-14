@@ -5,8 +5,10 @@ from app.core.database import get_database
 from app.core.security import AuthenticatedUser,get_current_user
 from app.repositories.round3 import Round3Repository
 from app.schemas.round3 import CrisisCommit,CrisisPreview,CrisisReceiptResponse,CrisisStateResponse,CrisisTransition
+from app.services.round_access import round_access_dependency
 router=APIRouter(prefix="/round-3",tags=["round-3-crisis"])
-def repository(user: AuthenticatedUser=Depends(get_current_user),connection: psycopg.Connection=Depends(get_database)): return Round3Repository(connection,user)
+round_three_access=round_access_dependency(3)
+def repository(user: AuthenticatedUser=Depends(get_current_user),connection: psycopg.Connection=Depends(get_database),_access=Depends(round_three_access)): return Round3Repository(connection,user)
 @router.get("/scenario")
 def scenario(repo:Round3Repository=Depends(repository)): return repo.released_scenario()
 @router.post("/sessions/{scenario_id}/initialize",response_model=CrisisStateResponse)
