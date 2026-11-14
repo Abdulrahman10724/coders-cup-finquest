@@ -1,0 +1,831 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './round-two-replacement.css';
+import type { BorrowerScenario, DossierTabName, RoundTwoBootstrap } from './data/contracts';
+import {
+  BorrowerTab,
+  ComplianceStampOption,
+  createInitialGameState,
+  createInitialRecheckFlags,
+  GameState,
+  ManualCalculations,
+} from './types/gameState';
+import { soundFX } from './lib/soundEffects';
+import { TopBar } from './components/TopBar';
+import { BriefingScreen } from './components/BriefingScreen';
+import { CouncilTableScreen } from './components/CouncilTableScreen';
+import { DossierScreen } from './components/DossierScreen';
+import { MaraudersMapScreen } from './components/MaraudersMapScreen';
+import { DecisionSlipScreen } from './components/DecisionSlipScreen';
+import { TreasuryScreen } from './components/TreasuryScreen';
+import { roundTwoApi } from './round-two-api';
+
+function getCurrentHHMM(): string {
+  return new Date().toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+function restoreServerState(scenarios: BorrowerScenario[], bootstrap: RoundTwoBootstrap): GameState {
+  const initial = createInitialGameState(scenarios);
+  const saved = bootstrap.draft.interface_state?.game_state as Partial<GameState> | undefined;
+  const mergedBorrowers = { ...initial.borrowers };
+  for (const borrower of scenarios) {
+    const value = saved?.borrowers?.[borrower.id];
+    if (!value) continue;
+    mergedBorrowers[borrower.id] = {
+      ...initial.borrowers[borrower.id], ...value,
+      calculations: { ...initial.borrowers[borrower.id].calculations, ...(value.calculations ?? {}) },
+      recheckFlags: { ...createInitialRecheckFlags(), ...(value.recheckFlags ?? {}) },
+    };
+  }
+  return {
+    ...initial, ...saved, borrowers: mergedBorrowers,
+    roundStartTimestamp: Date.parse(bootstrap.session.started_at),
+    hasPlayedFullSlipSealInSession: false,
+    portfolioSealed: Boolean(bootstrap.contract),
+    sealedReferenceCode: bootstrap.contract?.receipt_code ?? null,
+    sealedTimestamp: bootstrap.contract?.finalized_at
+      ? new Date(bootstrap.contract.finalized_at).toLocaleString()
+      : null,
+  };
+}
+
+export default function App() {
+  const [bootstrap, setBootstrap] = useState<RoundTwoBootstrap | null>(null);
+  const [gameState, setGameState] = useState<GameState>(null as unknown as GameState);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const revisionRef = useRef(0);
+  const skipAutosaveRef = useRef(true);
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const finalizeKeyRef = useRef<string | null>(null);
+  const borrowers = useMemo(
+    () => bootstrap?.scenario.public_content.borrowers.map((item) => item.context) ?? [],
+    [bootstrap],
+  );
+  const treasuryTotal = Number(bootstrap?.scenario.public_content.treasury_amount ?? 400);
+  const soundEnabled = gameState?.soundEnabled;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    roundTwoApi.bootstrap(controller.signal).then((data) => {
+      const scenarios = data.scenario.public_content.borrowers.map((item) => item.context);
+      revisionRef.current = data.draft.revision;
+      skipAutosaveRef.current = true;
+      setBootstrap(data);
+      setGameState(restoreServerState(scenarios, data));
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : 'Round 2 could not be loaded.');
+    });
+    return () => controller.abort();
+  }, []);
+
+  // Sync acoustic engine state
+  useEffect(() => {
+    if (soundEnabled === undefined) return;
+    soundFX.setEnabled(soundEnabled);
+  }, [soundEnabled]);
+
+  const persistState = useCallback((state: GameState) => {
+    const operation = saveChainRef.current.catch(() => undefined).then(async () => {
+      const decisions = borrowers.map((borrower) => {
+      const value = state.borrowers[borrower.id];
+      const allocation = value.isRejected ? 0 : Math.max(0, Number(value.allocationInput) || 0);
+      return {
+        borrower_id: borrower.id, rejected: value.isRejected, allocation: String(allocation),
+        annual_interest_rate: value.isRejected || value.ratePercent === null ? null : String(value.ratePercent),
+        rate_confirmed: value.rateLocked, duration_months: value.isRejected ? null : value.durationMonths,
+        compliance_assessment: value.complianceStamp, manual_calculations: value.calculations,
+        recheck_flags: value.recheckFlags,
+        evidence_citations: borrower.documents.filter((doc) => value.citedDocs[doc.id]?.cited)
+          .map((doc) => ({ document_id: doc.id, why: value.citedDocs[doc.id]?.why ?? '' })),
+        evidence_pins: value.pinnedDocIds, attestation: value.signature, saved: value.slipSaved,
+      };
+      });
+      const saved = await roundTwoApi.saveDraft({
+        allocations: Object.fromEntries(decisions.map((item) => [item.borrower_id, item.allocation])),
+        justification: '', evidence_references: [], expected_revision: revisionRef.current,
+        decisions, interface_state: { game_state: state },
+        graph_progress: Object.fromEntries(borrowers.map((item) => [item.id, state.borrowers[item.id].revealedMapNodeIds])),
+        scenario_version: bootstrap?.scenario.content_version,
+      });
+      revisionRef.current = saved.revision;
+      setSaveError('');
+      return saved;
+    });
+    saveChainRef.current = operation.then(() => undefined, () => undefined);
+    return operation;
+  }, [borrowers, bootstrap?.scenario.content_version]);
+
+  useEffect(() => {
+    if (!gameState || !bootstrap || gameState.portfolioSealed) return;
+    if (skipAutosaveRef.current) { skipAutosaveRef.current = false; return; }
+    const timer = window.setTimeout(() => {
+      void persistState(gameState).catch((reason: unknown) =>
+        setSaveError(reason instanceof Error ? reason.message : 'Draft save failed. Reload the official draft before continuing.'));
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [bootstrap, gameState, persistState]);
+
+  if (!gameState || !bootstrap) {
+    return <div className="round-two-replacement h-[100svh] w-full grid place-items-center bg-[#1C130E] text-[#F4EFE6]">
+      <div className="text-center"><div className="font-display text-xl text-[#D4AF37]">Credit Council records</div>
+        <p className="mt-2 text-sm">{loadError || 'Opening the official Round 2 ledger…'}</p>
+        {loadError ? <button className="mt-4 btn-gold-primary px-4 py-2" onClick={() => window.location.reload()}>Try again</button> : null}
+      </div>
+    </div>;
+  }
+
+  const activeBorrower =
+    borrowers.find((b) => b.id === gameState.activeBorrowerId) ?? borrowers[0];
+  const activeBorrowerState = gameState.borrowers[activeBorrower.id];
+
+  // Navigation Handlers
+  const handleEnterCouncil = () => {
+    setGameState((prev) => ({
+      ...prev,
+      screen: 'council_table',
+      highlightedCouncilBorrowerId: null,
+    }));
+  };
+
+  const handleBackToCouncil = () => {
+    setGameState((prev) => ({
+      ...prev,
+      screen: 'council_table',
+      highlightedCouncilBorrowerId: null,
+    }));
+  };
+
+  const handleSelectBorrowerFromCouncil = (borrowerId: string) => {
+    setGameState((prev) => {
+      const bState = prev.borrowers[borrowerId];
+      const openedTabs = bState.openedTabs.includes('Loan Petition')
+        ? bState.openedTabs
+        : [...bState.openedTabs, 'Loan Petition' as DossierTabName];
+
+      return {
+        ...prev,
+        screen: 'borrower_workspace',
+        activeBorrowerId: borrowerId,
+        activeBorrowerTab: 'dossier',
+        activeDossierTab: 'Loan Petition',
+        highlightedCouncilBorrowerId: null,
+        borrowers: {
+          ...prev.borrowers,
+          [borrowerId]: {
+            ...bState,
+            dossierOpened: true,
+            openedTabs,
+          },
+        },
+      };
+    });
+  };
+
+  const handleSelectBorrowerTab = (tab: BorrowerTab) => {
+    setGameState((prev) => ({
+      ...prev,
+      screen: 'borrower_workspace',
+      activeBorrowerTab: tab,
+    }));
+  };
+
+  const handleSelectDossierTab = (tab: DossierTabName) => {
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      const nextOpened = bState.openedTabs.includes(tab)
+        ? bState.openedTabs
+        : [...bState.openedTabs, tab];
+
+      return {
+        ...prev,
+        screen: 'borrower_workspace',
+        activeBorrowerTab: 'dossier',
+        activeDossierTab: tab,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            dossierOpened: true,
+            openedTabs: nextOpened,
+          },
+        },
+      };
+    });
+  };
+
+  const handleMarkTabOpened = (tab: DossierTabName) => {
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      if (bState.openedTabs.includes(tab)) return prev;
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            openedTabs: [...bState.openedTabs, tab],
+          },
+        },
+      };
+    });
+  };
+
+  const handleSetLeftCardCollapsed = (collapsed: boolean) => {
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            leftCardCollapsed: collapsed,
+          },
+        },
+      };
+    });
+  };
+
+  const handleTogglePinDoc = (docId: string) => {
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      const exists = bState.pinnedDocIds.includes(docId);
+      const nextPinned = exists
+        ? bState.pinnedDocIds.filter((id) => id !== docId)
+        : [...bState.pinnedDocIds, docId];
+
+      // If unpinned from Evidence Tray, also detach from citedDocs so top-bar and shelf stay synced
+      const nextCitedDocs = { ...bState.citedDocs };
+      if (exists && nextCitedDocs[docId]?.cited) {
+        nextCitedDocs[docId] = {
+          ...nextCitedDocs[docId],
+          cited: false,
+        };
+      }
+
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            pinnedDocIds: nextPinned,
+            citedDocs: nextCitedDocs,
+          },
+        },
+      };
+    });
+  };
+
+  const handleRevealMapNodes = (nodeIds: string[]) => {
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      const combined = Array.from(new Set([...bState.revealedMapNodeIds, ...nodeIds]));
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            revealedMapNodeIds: combined,
+          },
+        },
+      };
+    });
+  };
+
+  const handleCiteDocFromMap = (docId: string) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      const nextPinned = bState.pinnedDocIds.includes(docId)
+        ? bState.pinnedDocIds
+        : [...bState.pinnedDocIds, docId];
+      const currentCite = bState.citedDocs[docId];
+
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            pinnedDocIds: nextPinned,
+            citedDocs: {
+              ...bState.citedDocs,
+              [docId]: {
+                cited: true,
+                why: currentCite?.why ?? '',
+              },
+            },
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  // Decision Slip State Updaters (Autosave draft + update HH:MM + track unsaved changes)
+  const handleUpdateCalculation = (field: keyof ManualCalculations, value: string) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            calculations: {
+              ...bState.calculations,
+              [field]: value,
+            },
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleToggleRecheckFlag = (field: keyof ManualCalculations) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      const currentFlags = bState.recheckFlags ?? createInitialRecheckFlags();
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            recheckFlags: {
+              ...currentFlags,
+              [field]: !currentFlags[field],
+            },
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleSelectComplianceStamp = (stamp: ComplianceStampOption) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            complianceStamp: stamp,
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleToggleCiteDoc = (docId: string) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      const existing = bState.citedDocs[docId];
+      const nextCited = !existing?.cited;
+      // Ensure attached documents are also present in pinnedDocIds so TopBar Evidence Tray stays in sync
+      const nextPinned =
+        nextCited && !bState.pinnedDocIds.includes(docId)
+          ? [...bState.pinnedDocIds, docId]
+          : bState.pinnedDocIds;
+
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            pinnedDocIds: nextPinned,
+            citedDocs: {
+              ...bState.citedDocs,
+              [docId]: {
+                cited: nextCited,
+                why: existing?.why ?? '',
+              },
+            },
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleUpdateCiteWhy = (docId: string, why: string) => {
+    const nowHHMM = getCurrentHHMM();
+    const clampedWhy = why.slice(0, 80);
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            citedDocs: {
+              ...bState.citedDocs,
+              [docId]: {
+                cited: true,
+                why: clampedWhy,
+              },
+            },
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleSelectRate = (rate: number) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            ratePercent: rate,
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleToggleRateLock = (locked: boolean) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            rateLocked: locked,
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleSelectDuration = (months: 3 | 6 | 9) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            durationMonths: months,
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleUpdateAllocation = (value: string) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            allocationInput: value,
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  // Non-destructive Reject toggle: preserves allocationInput, ratePercent, rateLocked, and durationMonths
+  const handleToggleReject = (rejected: boolean) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            isRejected: rejected,
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleUpdateSignature = (sig: string) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            signature: sig,
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleSaveSlip = () => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      const scenario = borrowers.find((b) => b.id === bId);
+      const allocNum = bState.isRejected ? 0 : Math.max(0, Number(bState.allocationInput) || 0);
+
+      const attachedEvidence = (scenario?.documents ?? [])
+        .filter((doc) => bState.citedDocs[doc.id]?.cited)
+        .map((doc) => ({
+          docId: doc.id,
+          title: doc.tab,
+          referenceNumber: doc.referenceNumber,
+          why: bState.citedDocs[doc.id]?.why ?? '',
+        }));
+
+      return {
+        ...prev,
+        hasPlayedFullSlipSealInSession: true,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            slipSaved: true,
+            hasUnsavedChanges: false,
+            lastDraftSavedAt: nowHHMM,
+            savedDecision: {
+              status: bState.isRejected ? 'Rejected' : 'Approved',
+              allocation: allocNum,
+              ratePercent: bState.isRejected ? null : bState.ratePercent,
+              durationMonths: bState.isRejected ? null : bState.durationMonths,
+              complianceStamp: bState.complianceStamp,
+              savedAt: nowHHMM,
+            },
+            savedSlipRecord: {
+              borrower: scenario?.fullName ?? bId,
+              fields: { ...bState.calculations },
+              recheckFlags: { ...(bState.recheckFlags ?? createInitialRecheckFlags()) },
+              complianceStamp: bState.complianceStamp,
+              attachedEvidence,
+              rate: bState.isRejected ? null : bState.ratePercent,
+              rateConfirmed: bState.isRejected ? false : bState.rateLocked,
+              duration: bState.isRejected ? null : bState.durationMonths,
+              allocation: allocNum,
+              rejected: bState.isRejected,
+              signature: bState.signature,
+              savedAt: nowHHMM,
+            },
+          },
+        },
+      };
+    });
+  };
+
+  // Treasury Screen Handlers
+  const handleEditBorrowerSlipFromTreasury = (borrowerId: string) => {
+    setGameState((prev) => ({
+      ...prev,
+      screen: 'borrower_workspace',
+      activeBorrowerId: borrowerId,
+      activeBorrowerTab: 'decision_slip',
+      borrowers: {
+        ...prev.borrowers,
+        [borrowerId]: {
+          ...prev.borrowers[borrowerId],
+          dossierOpened: true,
+        },
+      },
+    }));
+  };
+
+  const handleJumpToCouncilFolderFromTreasury = (borrowerId: string) => {
+    setGameState((prev) => ({
+      ...prev,
+      screen: 'council_table',
+      highlightedCouncilBorrowerId: borrowerId,
+    }));
+  };
+
+  const handleSealPortfolio = async () => {
+    try {
+      let expectedRevision = revisionRef.current;
+      if (finalizeKeyRef.current === null) {
+        const saved = await persistState(gameState);
+        expectedRevision = saved.revision;
+        finalizeKeyRef.current = crypto.randomUUID();
+      } else {
+        await saveChainRef.current;
+        expectedRevision = revisionRef.current;
+      }
+      const receipt = await roundTwoApi.finalize({
+        idempotency_key: finalizeKeyRef.current, expected_revision: expectedRevision,
+      });
+      setGameState((prev) => ({
+        ...prev, portfolioSealed: true,
+        sealedTimestamp: new Date(receipt.finalized_at).toLocaleString(),
+        sealedReferenceCode: receipt.receipt_code ?? receipt.id,
+      }));
+      setBootstrap((prev) => prev ? ({ ...prev, contract: receipt, session: { ...prev.session, status: 'finalized' } }) : prev);
+      return true;
+    } catch (reason) {
+      setSaveError(reason instanceof Error ? reason.message : 'The portfolio could not be finalized.');
+      return false;
+    }
+  };
+
+  const handleResetDemo = () => {
+    window.location.reload();
+  };
+
+  return (
+    <div
+      className={`round-two-replacement h-[100svh] w-full min-w-0 overflow-hidden flex flex-col bg-[#1C130E] text-[#F4EFE6] ${
+        gameState.reducedMotion ? 'reduce-motion' : ''
+      }`}
+    >
+      {/* Slim 56px Top Navigation Bar */}
+      <TopBar
+        gameState={gameState}
+        borrowers={borrowers}
+        publishedPolicy={bootstrap.scenario.public_content.published_policy}
+        sessionEndsAt={bootstrap.session.ends_at}
+        serverNow={bootstrap.session.server_now}
+        onBackToCouncil={handleBackToCouncil}
+        onSelectBorrowerTab={handleSelectBorrowerTab}
+        onOpenTreasury={() =>
+          setGameState((prev) => ({ ...prev, screen: 'treasury' }))
+        }
+        onToggleSound={() =>
+          setGameState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+        }
+        onToggleReducedMotion={() =>
+          setGameState((prev) => ({ ...prev, reducedMotion: !prev.reducedMotion }))
+        }
+        onResetDemo={handleResetDemo}
+        onJumpToDossierTab={handleSelectDossierTab}
+      />
+
+      {saveError ? <div role="alert" className="absolute top-16 right-4 z-50 max-w-md border border-[#D4AF37] bg-[#2A1D17] px-4 py-2 text-sm text-[#F4EFE6] shadow-xl">
+        {saveError}
+      </div> : null}
+
+      {/* Active Screen Viewport (Fits 1366x768 without scrolling the page) */}
+      <main className="flex-1 w-full overflow-hidden">
+        {gameState.screen === 'briefing' && (
+          <BriefingScreen
+            onEnterCouncil={handleEnterCouncil}
+            soundEnabled={gameState.soundEnabled}
+          />
+        )}
+
+        {gameState.screen === 'council_table' && (
+          <CouncilTableScreen
+            gameState={gameState}
+            borrowers={borrowers}
+            treasuryTotal={treasuryTotal}
+            onSelectBorrower={handleSelectBorrowerFromCouncil}
+            onOpenTreasury={() =>
+              setGameState((prev) => ({ ...prev, screen: 'treasury' }))
+            }
+          />
+        )}
+
+        {gameState.screen === 'borrower_workspace' &&
+          gameState.activeBorrowerTab === 'dossier' && (
+            <DossierScreen
+              key={activeBorrower.id}
+              borrower={activeBorrower}
+              borrowerState={activeBorrowerState}
+              activeTab={gameState.activeDossierTab}
+              onSelectTab={handleSelectDossierTab}
+              onMarkTabOpened={handleMarkTabOpened}
+              onTogglePinDoc={handleTogglePinDoc}
+              onSetLeftCardCollapsed={handleSetLeftCardCollapsed}
+              onOpenMap={() => handleSelectBorrowerTab('map')}
+              onOpenDecisionSlip={() => handleSelectBorrowerTab('decision_slip')}
+              soundEnabled={gameState.soundEnabled}
+            />
+          )}
+
+        {gameState.screen === 'borrower_workspace' &&
+          gameState.activeBorrowerTab === 'map' && (
+            <MaraudersMapScreen
+              key={activeBorrower.id}
+              borrower={activeBorrower}
+              borrowers={borrowers}
+              borrowerState={activeBorrowerState}
+              onRevealNodeIds={handleRevealMapNodes}
+              onOpenDossierDocument={handleSelectDossierTab}
+              onTogglePinDoc={handleTogglePinDoc}
+              onCiteDocInSlip={handleCiteDocFromMap}
+              onOpenDecisionSlip={() => handleSelectBorrowerTab('decision_slip')}
+              soundEnabled={gameState.soundEnabled}
+            />
+          )}
+
+        {gameState.screen === 'borrower_workspace' &&
+          gameState.activeBorrowerTab === 'decision_slip' && (
+            <DecisionSlipScreen
+              key={activeBorrower.id}
+              borrower={activeBorrower}
+              borrowers={borrowers}
+              treasuryTotal={treasuryTotal}
+              borrowerState={activeBorrowerState}
+              allBorrowers={gameState.borrowers}
+              portfolioSealed={gameState.portfolioSealed}
+              hasPlayedFullSlipSealInSession={Boolean(gameState.hasPlayedFullSlipSealInSession)}
+              reducedMotion={gameState.reducedMotion}
+              onUpdateCalculation={handleUpdateCalculation}
+              onToggleRecheckFlag={handleToggleRecheckFlag}
+              onSelectComplianceStamp={handleSelectComplianceStamp}
+              onToggleCiteDoc={handleToggleCiteDoc}
+              onUpdateCiteWhy={handleUpdateCiteWhy}
+              onSelectRate={handleSelectRate}
+              onToggleRateLock={handleToggleRateLock}
+              onSelectDuration={handleSelectDuration}
+              onUpdateAllocation={handleUpdateAllocation}
+              onToggleReject={handleToggleReject}
+              onUpdateSignature={handleUpdateSignature}
+              onSaveSlip={handleSaveSlip}
+              onBackToCouncil={handleBackToCouncil}
+              soundEnabled={gameState.soundEnabled}
+            />
+          )}
+
+        {gameState.screen === 'treasury' && (
+          <TreasuryScreen
+            gameState={gameState}
+            borrowers={borrowers}
+            treasuryTotal={treasuryTotal}
+            onEditBorrowerSlip={handleEditBorrowerSlipFromTreasury}
+            onJumpToCouncilFolder={handleJumpToCouncilFolderFromTreasury}
+            onBackToCouncil={handleBackToCouncil}
+            onSealPortfolio={handleSealPortfolio}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

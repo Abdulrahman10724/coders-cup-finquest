@@ -1,0 +1,1 @@
+"""FinQuest application package."""

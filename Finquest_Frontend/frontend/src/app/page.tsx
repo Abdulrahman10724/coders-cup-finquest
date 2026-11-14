@@ -1,259 +1,141 @@
-'use client';
+import Image from "next/image";
+import Link from "next/link";
+import { ArrowRight, Clock, Users, Laptop, Scroll, Sparkles } from "lucide-react";
+import { RuneLogo } from "@/components/brand/RuneLogo";
 
-/**
- * Main application page — orchestrates the complete Round 1 player journey.
- *
- * Journey: Join → Opening Video → Gringotts Arrival → Dashboard → Complaints
- *          → Dataset Archives → Investigation Workspace → Round 1 Results
- *
- * State is persisted in localStorage so a browser refresh restores the current
- * step (prototype-only; the real game restores state from the backend).
- */
-
-import React, { useState, useEffect, useCallback } from 'react';
-
-// Shell
-import { TopBar } from '@/components/shell/TopBar';
-import { JourneyStepper } from '@/components/shell/JourneyStepper';
-import { LaptopNotice } from '@/components/shell/LaptopNotice';
-
-// Story / Onboarding
-import { JoinScreen } from '@/components/story/JoinScreen';
-import { OpeningVideoScene } from '@/components/story/OpeningVideoScene';
-import { ArrivalScene } from '@/components/story/ArrivalScene';
-
-// Dashboard & Complaints
-import { DashboardView } from '@/components/dashboard/DashboardView';
-import { DashboardTour } from '@/components/dashboard/DashboardTour';
-import { CustomerComplaintsView } from '@/components/dashboard/CustomerComplaintsView';
-
-// Dataset Explorer
-import { DatasetExplorer } from '@/components/data/DatasetExplorer';
-
-// Workspace
-import { InvestigationWorkspace } from '@/components/workspace/InvestigationWorkspace';
-
-// Results
-import { RoundResultsView } from '@/components/result/RoundResultsView';
-
-// Game State
-import {
-  PrototypeState,
-  GameJourneyStep,
-  FindingSubmission,
-  loadSavedState,
-  saveState,
-  resetPrototypeState,
-  evaluateMockSubmission
-} from '@/lib/mock/gameState';
-
-export default function HollowLedgerApp() {
-  // ── State ──────────────────────────────────────────────────────────────────
-  const [state, setState] = useState<PrototypeState | null>(null);
-
-  // Load from localStorage on mount (client-only)
-  useEffect(() => {
-    setState(loadSavedState());
-  }, []);
-
-  // Persist every state change
-  const updateState = useCallback((patch: Partial<PrototypeState>) => {
-    setState(prev => {
-      if (!prev) return prev;
-      const next = { ...prev, ...patch };
-      saveState(next);
-      return next;
-    });
-  }, []);
-
-  // ── Handlers ───────────────────────────────────────────────────────────────
-
-  const handleJoinSuccess = (teamCode: string, teamName: string) => {
-    updateState({ teamCode, teamName, currentStep: 'opening' });
-  };
-
-  const handleOpeningComplete = () => {
-    updateState({ currentStep: 'arrival', hasSeenOpening: true });
-  };
-
-  const handleArrivalContinue = () => {
-    updateState({
-      currentStep: 'dashboard',
-      hasSeenArrival: true,
-      isTourActive: true,
-      currentTourIndex: 0
-    });
-  };
-
-  const handleStartTour = () => {
-    updateState({ isTourActive: true, currentTourIndex: 0 });
-  };
-
-  const handleTourNext = () => {
-    updateState(state
-      ? { currentTourIndex: Math.min(state.currentTourIndex + 1, 5) }
-      : {}
-    );
-  };
-
-  const handleTourPrev = () => {
-    updateState(state
-      ? { currentTourIndex: Math.max(state.currentTourIndex - 1, 0) }
-      : {}
-    );
-  };
-
-  const handleTourClose = () => {
-    updateState({ isTourActive: false, hasCompletedTour: true });
-  };
-
-  const handleNavigateTo = (step: GameJourneyStep) => {
-    updateState({ currentStep: step });
-  };
-
-  const handleSubmitFindings = (submission: FindingSubmission) => {
-    const simulationResult = evaluateMockSubmission(submission);
-    updateState({
-      submission,
-      isSubmitted: true,
-      simulationResult,
-      currentStep: 'results'
-    });
-  };
-
-  const handleResetDemo = () => {
-    setState(resetPrototypeState());
-  };
-
-  // ── Guard: wait for client hydration ──────────────────────────────────────
-  if (!state) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--hl-bg)]">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-2 border-[var(--hl-gold)] border-t-transparent rounded-full animate-spin" />
-          <span className="font-mono text-xs text-[var(--hl-text-muted)]">
-            Connecting to Gringotts Sub-Level 7…
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Render ─────────────────────────────────────────────────────────────────
-  const showShell = state.currentStep !== 'join' &&
-    state.currentStep !== 'opening' &&
-    state.currentStep !== 'arrival';
-
+export default function Home() {
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--hl-bg)] text-[var(--hl-text-primary)]">
-      {/* Small-viewport notice (< 768px) */}
-      <LaptopNotice />
-
-      {/* Top Application Bar — hidden on raw story screens */}
-      {showShell && (
-        <TopBar
-          teamCode={state.teamCode}
-          teamName={state.teamName}
-          onResetDemo={handleResetDemo}
-          onStartTour={handleStartTour}
-          isTourActive={state.isTourActive}
+    <div className="relative min-h-screen flex flex-col justify-between overflow-hidden bg-[var(--background)] text-[var(--foreground)] selection:bg-[var(--gold)] selection:text-[var(--background)]">
+      {/* Background with gothic hall, marble pillars & warm lantern chandeliers */}
+      <div className="absolute inset-0 z-0">
+        <Image
+          src="/assets/bank.jpg"
+          alt="Gringotts Wizarding Bank grand hall"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover object-center opacity-45 scale-105 transition-transform duration-1000 ease-out"
         />
-      )}
+        {/* Dark subtle radial vignette & gradients */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/70 to-[var(--background)]/40" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_transparent_30%,_rgba(9,12,16,0.95)_100%)]" />
+      </div>
 
-      {/* Journey Progress Stepper */}
-      {showShell && (
-        <JourneyStepper
-          currentStep={state.currentStep}
-          onSelectStep={handleNavigateTo}
-        />
-      )}
+      {/* Top Header */}
+      <header className="relative z-20 h-20 px-8 max-w-7xl mx-auto w-full flex items-center justify-between border-b border-[var(--gold)]/15 backdrop-blur-sm">
+        {/* Logo */}
+        <Link href="/" className="flex items-center gap-3 group">
+          <RuneLogo size={26} glow />
+          <span className="font-cinzel text-xl font-bold tracking-[0.22em] text-[var(--gold-light)] group-hover:text-[var(--foreground)] transition">
+            FINQUEST
+          </span>
+        </Link>
 
-      {/* Main Content */}
-      <main className="flex-1 py-6">
-        {/* ── JOIN ────────────────────────────────────────────────────────── */}
-        {state.currentStep === 'join' && (
-          <JoinScreen
-            initialCode={state.teamCode || 'AUROR-709'}
-            onJoinSuccess={handleJoinSuccess}
-          />
-        )}
+        {/* Center Nav Links */}
+        <nav className="hidden md:flex items-center gap-9 text-sm font-spectral tracking-wider text-[var(--muted)]">
+          <Link href="/briefing" className="hover:text-[var(--gold-light)] transition">Competition brief</Link>
+          <Link href="/login" className="hover:text-[var(--gold-light)] transition">Participant access</Link>
+          <Link href="/login" className="text-[var(--gold)] hover:text-[var(--gold-light)] transition flex items-center gap-1.5">
+            <Sparkles size={13} /> Sign in
+          </Link>
+        </nav>
 
-        {/* ── OPENING VIDEO ────────────────────────────────────────────────── */}
-        {state.currentStep === 'opening' && (
-          <OpeningVideoScene onComplete={handleOpeningComplete} />
-        )}
+        {/* Right CTA */}
+        <div>
+          <Link
+            href="/login"
+            className="px-5 py-2 rounded border border-[var(--gold)]/50 text-xs font-cinzel tracking-[0.2em] text-[var(--gold-light)] hover:bg-[var(--gold)]/10 hover:border-[var(--gold)] transition"
+          >
+            Participant Login
+          </Link>
+        </div>
+      </header>
 
-        {/* ── GRINGOTTS ARRIVAL ────────────────────────────────────────────── */}
-        {state.currentStep === 'arrival' && (
-          <ArrivalScene onContinue={handleArrivalContinue} />
-        )}
+      {/* Center Hero Section */}
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-6 py-12 max-w-4xl mx-auto">
+        {/* Glowing Gold Triangle Rune Emblem */}
+        <div className="mb-6 animate-pulse">
+          <RuneLogo size={80} glow />
+        </div>
 
-        {/* ── DASHBOARD ─────────────────────────────────────────────────────  */}
-        {state.currentStep === 'dashboard' && (
-          <>
-            <DashboardView
-              onNavigateToComplaints={() => handleNavigateTo('complaints')}
-              onNavigateToArchives={() => handleNavigateTo('archives')}
-              onNavigateToWorkspace={() => handleNavigateTo('workspace')}
-              onTriggerTour={handleStartTour}
-            />
-            {state.isTourActive && (
-              <DashboardTour
-                currentStepIndex={state.currentTourIndex}
-                onNext={handleTourNext}
-                onPrev={handleTourPrev}
-                onClose={handleTourClose}
-              />
-            )}
-          </>
-        )}
+        {/* Main Title */}
+        <h1 className="font-cinzel text-6xl md:text-8xl font-bold tracking-[0.25em] text-[var(--gold-light)] drop-shadow-[0_0_35px_rgba(201,162,74,0.4)]">
+          FINQUEST
+        </h1>
 
-        {/* ── CUSTOMER COMPLAINTS ───────────────────────────────────────────  */}
-        {state.currentStep === 'complaints' && (
-          <CustomerComplaintsView
-            onContinueToArchives={() => handleNavigateTo('archives')}
-          />
-        )}
+        {/* Thematic Subtitle */}
+        <p className="mt-4 font-cinzel text-xs md:text-sm tracking-[0.3em] uppercase text-[var(--gold)] font-semibold">
+          A Harry Potter-Inspired FinTech & Data Science Competition
+        </p>
 
-        {/* ── DATASET ARCHIVES ──────────────────────────────────────────────  */}
-        {state.currentStep === 'archives' && (
-          <DatasetExplorer
-            onNavigateToWorkspace={() => handleNavigateTo('workspace')}
-          />
-        )}
+        {/* Narrative Description */}
+        <p className="mt-6 max-w-2xl font-spectral text-base md:text-lg text-[var(--parchment)]/85 leading-relaxed">
+          Uncover the conspiracy. Follow the evidence to Vault Zero. Protect Gringotts before the Ninth Bell.
+        </p>
 
-        {/* ── INVESTIGATION WORKSPACE ───────────────────────────────────────  */}
-        {state.currentStep === 'workspace' && (
-          <InvestigationWorkspace
-            onSubmitFindings={handleSubmitFindings}
-            onNavigateToArchives={() => handleNavigateTo('archives')}
-          />
-        )}
-
-        {/* ── ROUND 1 RESULTS ───────────────────────────────────────────────  */}
-        {state.currentStep === 'results' && state.simulationResult && (
-          <RoundResultsView
-            result={state.simulationResult}
-            onBackToDashboard={() => handleNavigateTo('dashboard')}
-            onResetDemo={handleResetDemo}
-          />
-        )}
-
-        {/* Fallback if results requested but no simulation run yet */}
-        {state.currentStep === 'results' && !state.simulationResult && (
-          <div className="max-w-xl mx-auto p-8 text-center space-y-4">
-            <p className="text-[var(--hl-text-secondary)] text-sm">
-              No submission found. Complete the Investigation Workspace first.
-            </p>
-            <button
-              onClick={() => handleNavigateTo('workspace')}
-              className="font-mono text-xs text-[var(--hl-gold)] underline"
-            >
-              Go to Workspace
-            </button>
-          </div>
-        )}
+        {/* CTA Button */}
+        <div className="mt-8 flex items-center gap-4">
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-3 px-8 py-3.5 rounded bg-[var(--gold)] hover:bg-[var(--gold-light)] text-[var(--background)] font-cinzel font-semibold text-sm tracking-[0.15em] transition-all duration-200 shadow-[0_0_20px_rgba(201,162,74,0.35)] hover:shadow-[0_0_30px_rgba(201,162,74,0.6)]"
+          >
+            Enter the Bank <ArrowRight size={16} />
+          </Link>
+          <Link
+            href="/briefing"
+            className="inline-flex items-center gap-2 px-6 py-3.5 rounded border border-[var(--gold)]/40 text-[var(--gold-light)] hover:bg-[var(--surface-interactive)] font-cinzel text-xs tracking-[0.15em] transition"
+          >
+            Read competition brief
+          </Link>
+        </div>
       </main>
+
+      {/* Bottom Info Strip */}
+      <footer className="relative z-20 pb-8 px-6 max-w-5xl mx-auto w-full">
+        <div className="bg-[var(--surface)]/85 border border-[var(--gold)]/25 rounded-lg py-4 px-6 md:px-10 backdrop-blur-md shadow-2xl flex flex-wrap items-center justify-between gap-6 text-[var(--muted)]">
+          {/* Duration */}
+          <div className="flex items-center gap-3">
+            <Clock size={19} className="text-[var(--gold)]" />
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-[var(--muted-quiet)] font-spectral">Duration</p>
+              <p className="text-sm font-cinzel font-semibold text-[var(--foreground)]">2 Hours</p>
+            </div>
+          </div>
+
+          <div className="hidden sm:block h-8 w-px bg-[var(--gold)]/20" />
+
+          {/* Team Size */}
+          <div className="flex items-center gap-3">
+            <Users size={19} className="text-[var(--gold)]" />
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-[var(--muted-quiet)] font-spectral">Team Size</p>
+              <p className="text-sm font-cinzel font-semibold text-[var(--foreground)]">2–4 Members</p>
+            </div>
+          </div>
+
+          <div className="hidden sm:block h-8 w-px bg-[var(--gold)]/20" />
+
+          {/* Mode */}
+          <div className="flex items-center gap-3">
+            <Laptop size={19} className="text-[var(--gold)]" />
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-[var(--muted-quiet)] font-spectral">Mode</p>
+              <p className="text-sm font-cinzel font-semibold text-[var(--foreground)]">On-Site</p>
+            </div>
+          </div>
+
+          <div className="hidden sm:block h-8 w-px bg-[var(--gold)]/20" />
+
+          {/* Format */}
+          <div className="flex items-center gap-3">
+            <Scroll size={19} className="text-[var(--gold)]" />
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-[var(--muted-quiet)] font-spectral">Format</p>
+              <p className="text-sm font-cinzel font-semibold text-[var(--foreground)]">3 Rounds</p>
+            </div>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

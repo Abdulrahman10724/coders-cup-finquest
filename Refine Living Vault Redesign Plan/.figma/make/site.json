@@ -1,0 +1,10 @@
+{
+  "description": "A magical banking strategy game for participants to manage vaults, document financial decisions, and track how plans affect the bank over time.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

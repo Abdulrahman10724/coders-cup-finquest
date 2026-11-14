@@ -1,0 +1,5 @@
+"use client";
+import {Crown,ShieldCheck,UserRound} from "lucide-react";
+import {PageHeading} from "@/components/competition/shared";
+import {useCompetition} from "@/features/competition/competition-provider";
+export default function TeamPage(){const{me}=useCompetition();return <><PageHeading title="Investigation unit" description="Team identity is assigned by organizers and is authoritative for every private resource and submission."/><section className="team-credential"><div className="credential-seal"><ShieldCheck/></div><div><span>Gringotts special investigations</span><h2>{me.team.name}</h2><p>Unit reference · {me.team.id.toUpperCase()}</p></div><dl><div><dt>Status</dt><dd>{me.team.status}</dd></div><div><dt>Your authority</dt><dd>{me.team.role}</dd></div></dl></section><section className="member-register"><header><p className="section-kicker">Authorized signatures</p><h2>Team members</h2></header>{me.team.members.map(member=><article key={member.user_id}>{member.role==="captain"?<Crown/>:<UserRound/>}<div><strong>{member.display_name}</strong><span>{member.role}</span></div><small>{member.user_id.slice(0,8).toUpperCase()}</small></article>)}</section></>}

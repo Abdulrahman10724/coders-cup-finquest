@@ -1,0 +1,513 @@
+from datetime import datetime, timezone
+from decimal import Decimal
+import json
+from uuid import UUID, uuid4
+
+import psycopg
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+
+from app.core.security import AuthenticatedUser
+from app.finance.calculations import BorrowerRule, FinancialValidationError, ScenarioRule, calculate
+from app.round_two.compliance import evaluate_compliance, financial_ranking_key
+from app.round_two.financial_engine import RoundTwoFinancialError, evaluate_portfolio
+
+
+class FinanceRepository:
+    def __init__(self, connection: psycopg.Connection, user: AuthenticatedUser):
+        self.connection = connection
+        self.user = user
+        self._team_id: UUID | None = None
+
+    def team_id(self) -> UUID:
+        if self._team_id:
+            return self._team_id
+        row = self.connection.execute(
+            """select tm.team_id from public.team_members tm join public.teams t on t.id=tm.team_id
+               where tm.user_id=%s and t.status='active'""", (self.user.id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(403, {"code": "UNAUTHORIZED", "message": "This account is not assigned to an active competition team."})
+        self._team_id = row["team_id"]
+        return self._team_id
+
+    def scenario(self) -> dict:
+        scenario = self.connection.execute(
+            """select s.*,cv.content_key,cv.version content_version,cv.public_payload,
+                      r.status round_status,r.starts_at,r.ends_at
+               from public.financial_scenarios s
+               join public.competition_content_versions cv on cv.id=s.content_version_id
+               join public.rounds r on r.id=s.round_id
+               left join public.round_runtime_controls rc on rc.round_id=r.id
+               where cv.state='published' and cv.published_at<=now()
+                 and r.status='open' and coalesce(rc.state,'open')='open' and (r.starts_at is null or r.starts_at<=now())
+                 and (r.ends_at is null or r.ends_at>now())
+               order by cv.published_at desc limit 1"""
+        ).fetchone()
+        if not scenario:
+            raise HTTPException(403, {"code": "ROUND_NOT_AVAILABLE", "message": "Round 2 financial scenario has not been released."})
+        borrowers = self.connection.execute(
+            """select id,borrower_key key,display_name name,requested_amount,minimum_loan,
+                      maximum_loan,dataset_id,public_context context
+               from public.financial_borrowers where scenario_id=%s order by sort_order,id""",
+            (scenario["id"],),
+        ).fetchall()
+        public_content = scenario.get("public_payload") or {}
+        return {
+            **scenario,
+            "borrowers": borrowers,
+            "schema_version": public_content.get("schema_version", "legacy"),
+            "public_content": public_content,
+        }
+
+    def session(self, scenario: dict | None = None) -> dict:
+        scenario = scenario or self.scenario()
+        if scenario.get("schema_version") != "round2-scenario-v2":
+            raise HTTPException(409, {"code": "SCENARIO_VERSION_MISMATCH", "message": "This scenario does not support official Round 2 sessions."})
+        team_id = self.team_id()
+        duration = int(scenario["public_content"]["financial_rules"]["round_duration_seconds"])
+        row = self.connection.execute(
+            "select * from public.round2_team_sessions where team_id=%s and scenario_id=%s",
+            (team_id, scenario["id"]),
+        ).fetchone()
+        if not row:
+            row = self.connection.execute(
+                """insert into public.round2_team_sessions
+                   (team_id,scenario_id,content_version_id,ends_at)
+                   values(%s,%s,%s,case when %s::timestamptz is null then now()+(%s*interval '1 second')
+                     else least(%s::timestamptz,now()+(%s*interval '1 second')) end)
+                   on conflict(team_id,scenario_id) do update set team_id=excluded.team_id returning *""",
+                (team_id, scenario["id"], scenario["content_version_id"], scenario.get("ends_at"), duration,
+                 scenario.get("ends_at"), duration),
+            ).fetchone()
+        now = self.connection.execute("select now() server_now").fetchone()["server_now"]
+        status = row["status"]
+        if status == "active" and now >= row["ends_at"]:
+            status = "expired"
+            row = self.connection.execute(
+                "update public.round2_team_sessions set status='expired' where id=%s returning *", (row["id"],)
+            ).fetchone()
+        return {**row, "status": status, "server_now": now}
+
+    @staticmethod
+    def _rule(scenario: dict) -> ScenarioRule:
+        return ScenarioRule(
+            treasury=Decimal(scenario["treasury_amount"]), reserve=Decimal(scenario["reserve_requirement"]),
+            amount_policy=scenario["amount_policy"], allow_partial=scenario["allow_partial"],
+            minimum=Decimal(scenario["minimum_loan"]),
+            maximum=Decimal(scenario["maximum_loan"]) if scenario["maximum_loan"] is not None else None,
+            borrowers=tuple(BorrowerRule(
+                key=item["key"], requested=Decimal(item["requested_amount"]),
+                minimum=Decimal(item["minimum_loan"]),
+                maximum=Decimal(item["maximum_loan"]) if item["maximum_loan"] is not None else None,
+            ) for item in scenario["borrowers"]),
+        )
+
+    def _calculation(self, scenario: dict, allocations: dict) -> dict:
+        try:
+            calculated = calculate(self._rule(scenario), allocations)
+        except FinancialValidationError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {
+            "total_allocated": calculated["total_allocated"],
+            "remaining_treasury": calculated["remaining_treasury"],
+            "treasury_utilization": calculated["treasury_utilization"],
+            "borrower_shortfalls": {line["borrower_key"]: line["shortfall"] for line in calculated["lines"]},
+        }
+
+    def _validate_evidence(self, references: list[UUID]) -> None:
+        if not references:
+            return
+        count = self.connection.execute(
+            """select count(distinct evidence.id)::int count from (
+                 select id from public.submission_draft_files where team_id=%s
+                 union all select id from public.submission_files where team_id=%s
+                 union all select id from public.investigation_notes where team_id=%s
+                 union all select e.id from public.treasury_evidence_catalog e
+                   join public.financial_scenarios s on s.id=e.scenario_id
+                   join public.competition_content_versions cv on cv.id=e.content_version_id
+                   join public.rounds r on r.id=s.round_id
+                   where cv.state='published' and cv.published_at<=now()
+                     and r.status in ('open','closed') and (r.starts_at is null or r.starts_at<=now())
+                     and (
+                       coalesce(e.release_policy->>'type','round_open')='round_open'
+                       or (e.release_policy->>'type'='organizer_release' and e.release_policy->>'released'='true')
+                       or (e.release_policy->>'type'='scheduled' and (e.release_policy->>'release_at')::timestamptz<=now())
+                       or (e.release_policy->>'type'='receipt' and exists(
+                         select 1 from public.treasury_tool_receipts tr
+                         join public.treasury_tool_definitions td on td.id=tr.tool_id
+                         where tr.team_id=%s and tr.scenario_id=e.scenario_id
+                           and td.tool_key=e.release_policy->>'tool_key'
+                           and tr.action=coalesce(e.release_policy->>'action','viewed')
+                       ))
+                     )
+               ) evidence where evidence.id=any(%s)""",
+            (self.team_id(), self.team_id(), self.team_id(), self.team_id(), references),
+        ).fetchone()["count"]
+        if count != len(set(references)):
+            raise HTTPException(422, "One or more evidence references do not belong to this team draft.")
+
+    def draft(self, create: bool = True) -> dict | None:
+        scenario = self.scenario(); team_id = self.team_id()
+        draft = self.connection.execute(
+            "select * from public.financial_decision_drafts where team_id=%s and scenario_id=%s",
+            (team_id, scenario["id"]),
+        ).fetchone()
+        if not draft and create:
+            draft = self.connection.execute(
+                """insert into public.financial_decision_drafts(team_id,scenario_id,content_version_id)
+                   values(%s,%s,%s) returning *""", (team_id, scenario["id"], scenario["content_version_id"]),
+            ).fetchone()
+        if not draft:
+            return None
+        if draft["content_version_id"] != scenario["content_version_id"]:
+            raise HTTPException(409, {"code": "SCENARIO_VERSION_MISMATCH", "message": "The scenario changed after this draft began; an explicit migration is required."})
+        return {**draft, "calculations": self._calculation(scenario, draft["allocations"])}
+
+    @staticmethod
+    def _json_safe(value):
+        return json.loads(json.dumps(value, default=str))
+
+    @staticmethod
+    def _public_borrowers(scenario: dict) -> list[dict]:
+        return [item["context"] for item in scenario.get("public_content", {}).get("borrowers", [])]
+
+    def _validate_workspace_decisions(self, scenario: dict, decisions: list[dict], final: bool = False) -> None:
+        borrowers = {item["id"]: item for item in self._public_borrowers(scenario)}
+        documents_by_borrower = {
+            key: {doc["id"] for doc in borrower.get("documents", [])}
+            for key, borrower in borrowers.items()
+        }
+        seen: set[str] = set()
+        for decision in decisions:
+            key = decision["borrower_id"]
+            if key not in borrowers or key in seen:
+                raise HTTPException(422, {"code": "INVALID_BORROWER", "message": f"Invalid/duplicate borrower: {key}"})
+            seen.add(key)
+            evidence = set(decision.get("evidence_pins", []))
+            evidence.update(item["document_id"] for item in decision.get("evidence_citations", []))
+            if not evidence.issubset(documents_by_borrower[key]):
+                raise HTTPException(422, {"code": "INVALID_DOCUMENT", "message": "A cited document does not belong to this borrower in the published scenario."})
+            if final:
+                if not decision.get("saved"):
+                    raise HTTPException(422, {"code": "INVALID_BORROWER", "message": f"Decision for {key} has not been sealed and saved."})
+                if not decision.get("compliance_assessment"):
+                    raise HTTPException(422, {"code": "INVALID_BORROWER", "message": f"Compliance assessment is required for {key}."})
+                if not str(decision.get("attestation", "")).strip():
+                    raise HTTPException(422, {"code": "INVALID_BORROWER", "message": f"Team attestation is required for {key}."})
+                if not decision.get("rejected") and not decision.get("rate_confirmed"):
+                    raise HTTPException(422, {"code": "INVALID_RATE", "message": f"Interest rate must be confirmed for {key}."})
+        if final and seen != set(borrowers):
+            raise HTTPException(422, {"code": "INVALID_BORROWER", "message": "Exactly six unique borrower decisions are required."})
+
+    def save_draft(self, payload) -> dict:
+        scenario = self.scenario(); team_id = self.team_id()
+        scenario_version = getattr(payload, "scenario_version", None)
+        if scenario_version is not None and scenario_version != scenario["content_version"]:
+            raise HTTPException(409, {"code": "SCENARIO_VERSION_MISMATCH", "message": "Reload the currently published Round 2 scenario."})
+        session = self.session(scenario) if scenario.get("schema_version") == "round2-scenario-v2" else None
+        if session and session["status"] != "active":
+            raise HTTPException(409, {"code": "ROUND_EXPIRED", "message": "The official Round 2 session has expired."})
+        self._validate_evidence(payload.evidence_references)
+        payload_decisions = getattr(payload, "decisions", None)
+        decisions = [item.model_dump(mode="json") for item in payload_decisions] if payload_decisions is not None else None
+        if decisions is not None:
+            self._validate_workspace_decisions(scenario, decisions)
+        allocations = payload.allocations
+        if decisions is not None:
+            allocations = {item["borrower_id"]: Decimal(str(item["allocation"])) for item in decisions}
+        self._calculation(scenario, allocations)
+        self.connection.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (f"finance:{team_id}:{scenario['id']}",))
+        existing = self.connection.execute(
+            "select * from public.financial_decision_drafts where team_id=%s and scenario_id=%s for update",
+            (team_id, scenario["id"]),
+        ).fetchone()
+        sealed = self.connection.execute(
+            "select id from public.loan_contracts where team_id=%s and scenario_id=%s",
+            (team_id, scenario["id"]),
+        ).fetchone()
+        if sealed:
+            raise HTTPException(409, {"code": "ALREADY_FINALIZED", "message": "This Round 2 loan contract is sealed; its draft cannot be changed."})
+        if existing and existing["content_version_id"] != scenario["content_version_id"]:
+            raise HTTPException(409, {"code": "SCENARIO_VERSION_MISMATCH", "message": "The scenario version changed; this draft was not overwritten."})
+        if existing and payload.expected_revision is None:
+            raise HTTPException(409, {"code": "DRAFT_CONFLICT", "message": "expected_revision is required when updating an existing team draft."})
+        if payload.expected_revision is not None and (not existing or existing["revision"] != payload.expected_revision):
+            raise HTTPException(409, {"code": "DRAFT_CONFLICT", "message": "The team draft was updated elsewhere. Reload before saving."})
+        if existing:
+            self.connection.execute(
+                """update public.financial_decision_drafts set allocations=%s,justification=%s,
+                     evidence_references=%s,decisions=coalesce(%s,decisions),interface_state=%s,
+                     graph_progress=%s,last_saved_by=%s,revision=revision+1,updated_at=now() where id=%s""",
+                (Jsonb({key: str(value) for key, value in allocations.items()}), payload.justification,
+                 Jsonb([str(value) for value in payload.evidence_references]), Jsonb(decisions) if decisions is not None else None,
+                 Jsonb(getattr(payload, "interface_state", {})), Jsonb(getattr(payload, "graph_progress", {})),
+                 self.user.id, existing["id"]),
+            )
+        else:
+            self.connection.execute(
+                """insert into public.financial_decision_drafts
+                   (team_id,scenario_id,content_version_id,allocations,justification,evidence_references,
+                    decisions,interface_state,graph_progress,last_saved_by)
+                   values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (team_id, scenario["id"], scenario["content_version_id"],
+                 Jsonb({key: str(value) for key, value in allocations.items()}), payload.justification,
+                 Jsonb([str(value) for value in payload.evidence_references]), Jsonb(decisions or []),
+                 Jsonb(getattr(payload, "interface_state", {})), Jsonb(getattr(payload, "graph_progress", {})), self.user.id),
+            )
+        return self.draft()
+
+    def contract(self, contract_id: UUID | None = None) -> dict | None:
+        team_id = self.team_id()
+        where = "c.id=%s and c.team_id=%s" if contract_id else "c.team_id=%s order by c.finalized_at desc limit 1"
+        params = (contract_id, team_id) if contract_id else (team_id,)
+        contract = self.connection.execute(f"select c.*,b.id baseline_id from public.loan_contracts c join public.round3_financial_baselines b on b.source_contract_id=c.id where {where}", params).fetchone()
+        if not contract:
+            return None
+        lines = self.connection.execute(
+            """select l.borrower_id,fb.borrower_key,l.requested_amount,l.approved_amount,l.shortfall,
+                      l.decision,l.annual_interest_rate,l.duration_months,l.participant_calculations,
+                      l.authoritative_calculations,l.compliance_assessment,l.evidence_citations,l.attestation
+               from public.loan_contract_lines l join public.financial_borrowers fb on fb.id=l.borrower_id
+               where l.contract_id=%s order by fb.sort_order,fb.id""", (contract["id"],),
+        ).fetchall()
+        return {**contract, "lines": lines}
+
+    def finalize(self, payload) -> dict:
+        team_id = self.team_id()
+        replay = self.connection.execute("select id from public.loan_contracts where team_id=%s and idempotency_key=%s", (team_id, payload.idempotency_key)).fetchone()
+        if replay:
+            return self.contract(replay["id"])
+        scenario = self.scenario()
+        self.connection.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (f"finance-finalize:{team_id}:{scenario['id']}",))
+        replay = self.connection.execute("select id from public.loan_contracts where team_id=%s and idempotency_key=%s", (team_id, payload.idempotency_key)).fetchone()
+        if replay:
+            return self.contract(replay["id"])
+        sealed = self.connection.execute(
+            "select id from public.loan_contracts where team_id=%s and scenario_id=%s", (team_id, scenario["id"]),
+        ).fetchone()
+        if sealed:
+            raise HTTPException(409, {"code": "ALREADY_FINALIZED", "message": "This Round 2 contract has already been finalized."})
+        draft = self.connection.execute("select * from public.financial_decision_drafts where team_id=%s and scenario_id=%s for update", (team_id, scenario["id"])).fetchone()
+        if not draft:
+            raise HTTPException(409, {"code": "DRAFT_CONFLICT", "message": "Save a Round 2 draft before finalizing."})
+        if draft["revision"] != payload.expected_revision:
+            raise HTTPException(409, {"code": "DRAFT_CONFLICT", "message": "The team draft changed before finalization. Reload and review it."})
+        if draft["content_version_id"] != scenario["content_version_id"]:
+            raise HTTPException(409, {"code": "SCENARIO_VERSION_MISMATCH", "message": "The draft scenario version is no longer active."})
+        if scenario.get("schema_version") == "round2-scenario-v2":
+            return self._finalize_credit_council(payload, scenario, draft)
+        if "justification" in scenario["required_submission_fields"] and not draft["justification"].strip():
+            raise HTTPException(422, "A textual justification is required.")
+        self._validate_evidence([UUID(value) for value in draft["evidence_references"]])
+        calculation = calculate(self._rule(scenario), draft["allocations"])
+        contract = self.connection.execute(
+            """insert into public.loan_contracts
+               (team_id,scenario_id,content_version_id,draft_revision,idempotency_key,currency_unit,
+                treasury_amount,total_allocated,remaining_treasury,treasury_utilization,justification,evidence_references)
+               values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *""",
+            (team_id, scenario["id"], scenario["content_version_id"], draft["revision"], payload.idempotency_key,
+             scenario["currency_unit"], scenario["treasury_amount"], calculation["total_allocated"],
+             calculation["remaining_treasury"], calculation["treasury_utilization"], draft["justification"],
+             Jsonb(draft["evidence_references"])),
+        ).fetchone()
+        borrowers = {item["key"]: item for item in scenario["borrowers"]}
+        exposures: dict[str, str] = {}
+        for line in calculation["lines"]:
+            borrower = borrowers[line["borrower_key"]]
+            self.connection.execute(
+                """insert into public.loan_contract_lines
+                   (contract_id,borrower_id,scenario_id,requested_amount,approved_amount,shortfall)
+                   values(%s,%s,%s,%s,%s,%s)""",
+                (contract["id"], borrower["id"], scenario["id"], line["requested_amount"],
+                 line["approved_amount"], line["shortfall"]),
+            )
+            exposures[str(borrower["id"])] = str(line["approved_amount"])
+        baseline = self.connection.execute(
+            """insert into public.round3_financial_baselines
+               (team_id,source_contract_id,scenario_id,content_version_id,ruleset_version,
+                treasury_amount,total_allocated,remaining_treasury,exposures)
+               values(%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id""",
+            (team_id, contract["id"], scenario["id"], scenario["content_version_id"], scenario["ruleset_version"],
+             scenario["treasury_amount"], calculation["total_allocated"], calculation["remaining_treasury"], Jsonb(exposures)),
+        ).fetchone()
+        self.connection.execute(
+            """insert into public.audit_logs(actor_user_id,action,resource_type,resource_id,metadata)
+               values(%s,'round2_contract_finalized','loan_contract',%s,%s)""",
+            (self.user.id, contract["id"], Jsonb({"scenario_id": str(scenario["id"]), "content_version_id": str(scenario["content_version_id"]), "evaluation_status": "pending"})),
+        )
+        return {**contract, "baseline_id": baseline["id"], "lines": [
+            {"borrower_id": borrowers[line["borrower_key"]]["id"], **line} for line in calculation["lines"]
+        ]}
+
+    def _finalize_credit_council(self, payload, scenario: dict, draft: dict) -> dict:
+        team_id = self.team_id()
+        session = self.session(scenario)
+        if session["status"] == "finalized":
+            raise HTTPException(409, {"code": "ALREADY_FINALIZED", "message": "This Round 2 contract has already been finalized."})
+        if session["status"] != "active":
+            raise HTTPException(409, {"code": "ROUND_EXPIRED", "message": "The official Round 2 session has expired."})
+        decisions = draft.get("decisions") or []
+        self._validate_workspace_decisions(scenario, decisions, final=True)
+        public = scenario["public_content"]
+        try:
+            portfolio = evaluate_portfolio(self._public_borrowers(scenario), decisions, public["financial_rules"])
+        except RoundTwoFinancialError as exc:
+            message = str(exc)
+            if "treasury" in message:
+                code = "TREASURY_EXCEEDED"
+            elif "interest rate" in message:
+                code = "INVALID_RATE"
+            elif "duration" in message:
+                code = "INVALID_DURATION"
+            else:
+                code = "INVALID_ALLOCATION"
+            raise HTTPException(422, {"code": code, "message": message}) from exc
+        private = self.connection.execute(
+            "select private_payload from private.competition_content_private where content_version_id=%s",
+            (scenario["content_version_id"],),
+        ).fetchone()
+        if not private:
+            raise HTTPException(503, {"code": "SERVICE_UNAVAILABLE", "message": "Private Round 2 evaluation content is unavailable."})
+        compliance = evaluate_compliance(decisions, private["private_payload"]["organizer_truth"])
+        scoring = {
+            "policy_version": public["scoring_policy"]["version"],
+            "ranking_key": [str(value) for value in financial_ranking_key(portfolio, compliance)],
+            "organizer_approval_required_for_compliance_precedence": True,
+        }
+        contract_id = uuid4()
+        receipt_code = f"R2-{str(contract_id)[:8].upper()}"
+        total = portfolio["total_allocated"]
+        treasury = Decimal(str(scenario["treasury_amount"]))
+        utilization = Decimal("0") if treasury == 0 else Decimal(str(total)) / treasury
+        contract = self.connection.execute(
+            """insert into public.loan_contracts
+               (id,team_id,scenario_id,content_version_id,draft_revision,idempotency_key,currency_unit,
+                treasury_amount,total_allocated,remaining_treasury,treasury_utilization,justification,
+                evidence_references,schema_version,ruleset_version,receipt_code,participant_decisions,portfolio_evaluation)
+               values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *""",
+            (contract_id, team_id, scenario["id"], scenario["content_version_id"], draft["revision"],
+             payload.idempotency_key, scenario["currency_unit"], treasury, total,
+             portfolio["remaining_treasury"], utilization, draft["justification"], Jsonb(draft["evidence_references"]),
+             "round2-contract-v1", scenario["ruleset_version"], receipt_code, Jsonb(decisions),
+             Jsonb(self._json_safe(portfolio))),
+        ).fetchone()
+        db_borrowers = {item["key"]: item for item in scenario["borrowers"]}
+        decision_map = {item["borrower_id"]: item for item in decisions}
+        calculation_map = {item["borrower_id"]: item for item in portfolio["lines"]}
+        exposures: dict[str, str] = {}
+        response_lines: list[dict] = []
+        for key, decision in decision_map.items():
+            borrower = db_borrowers[key]
+            calculation = calculation_map[key]
+            approved = Decimal(str(decision["allocation"]))
+            line = self.connection.execute(
+                """insert into public.loan_contract_lines
+                   (contract_id,borrower_id,scenario_id,requested_amount,approved_amount,shortfall,decision,
+                    annual_interest_rate,duration_months,participant_calculations,authoritative_calculations,
+                    compliance_assessment,evidence_citations,attestation)
+                   values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *""",
+                (contract_id, borrower["id"], scenario["id"], borrower["requested_amount"], approved,
+                 Decimal(str(borrower["requested_amount"])) - approved, calculation["decision"],
+                 decision.get("annual_interest_rate"), decision.get("duration_months"),
+                 Jsonb(decision.get("manual_calculations", {})), Jsonb(self._json_safe(calculation)),
+                 decision.get("compliance_assessment"), Jsonb(decision.get("evidence_citations", [])),
+                 decision.get("attestation", "")),
+            ).fetchone()
+            exposures[str(borrower["id"])] = str(approved)
+            response_lines.append({**line, "borrower_key": key})
+        baseline = self.connection.execute(
+            """insert into public.round3_financial_baselines
+               (team_id,source_contract_id,scenario_id,content_version_id,ruleset_version,
+                treasury_amount,total_allocated,remaining_treasury,exposures)
+               values(%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id""",
+            (team_id, contract_id, scenario["id"], scenario["content_version_id"], scenario["ruleset_version"],
+             treasury, total, portfolio["remaining_treasury"], Jsonb(exposures)),
+        ).fetchone()
+        self.connection.execute(
+            """insert into private.round2_contract_evaluations
+               (contract_id,compliance_evaluation,scoring_evaluation) values(%s,%s,%s)""",
+            (contract_id, Jsonb(compliance), Jsonb(scoring)),
+        )
+        self.connection.execute(
+            "update public.round2_team_sessions set status='finalized' where team_id=%s and scenario_id=%s",
+            (team_id, scenario["id"]),
+        )
+        self.connection.execute(
+            """insert into public.audit_logs(actor_user_id,action,resource_type,resource_id,metadata)
+               values(%s,'round2_contract_finalized','loan_contract',%s,%s)""",
+            (self.user.id, contract_id, Jsonb({"scenario_id": str(scenario["id"]),
+             "content_version_id": str(scenario["content_version_id"]), "ruleset_version": scenario["ruleset_version"]})),
+        )
+        return {**contract, "baseline_id": baseline["id"], "lines": response_lines}
+
+    def bootstrap(self) -> dict:
+        scenario = self.scenario()
+        session = self.session(scenario)
+        draft = self.draft(create=True)
+        return {
+            "schema_version": "round2-bootstrap-v1",
+            "scenario": scenario,
+            "session": session,
+            "draft": draft,
+            "contract": self.contract(),
+        }
+
+    def handoff(self) -> dict:
+        contract = self.contract()
+        if not contract:
+            raise HTTPException(404, {"code": "ROUND_NOT_AVAILABLE", "message": "No finalized Round 2 contract exists."})
+        scenario = self.connection.execute(
+            """select cv.version,fb.borrower_key,fb.display_name,fb.id borrower_uuid
+               from public.financial_scenarios fs join public.competition_content_versions cv on cv.id=fs.content_version_id
+               join public.financial_borrowers fb on fb.scenario_id=fs.id where fs.id=%s order by fb.sort_order""",
+            (contract["scenario_id"],),
+        ).fetchall()
+        metadata = {row["borrower_uuid"]: row for row in scenario}
+        borrowers = []
+        for line in contract["lines"]:
+            authoritative = line.get("authoritative_calculations") or {}
+            row = metadata[line["borrower_id"]]
+            borrowers.append({
+                "borrowerId": row["borrower_key"], "borrowerName": row["display_name"],
+                "decision": line["decision"], "allocatedAmount": line["approved_amount"],
+                "annualInterestRate": line.get("annual_interest_rate"), "durationMonths": line.get("duration_months"),
+                "monthlyInstalment": authoritative.get("monthly_instalment", "0"),
+                "totalInterest": authoritative.get("total_interest", "0"),
+                "adjustedPD": authoritative.get("adjusted_pd_percent", "0"),
+                "LGD": authoritative.get("lgd_percent", "0"), "ECL": authoritative.get("ecl", "0"),
+                "expectedNetProfit": authoritative.get("expected_net_profit", "0"),
+            })
+        evaluation = contract.get("portfolio_evaluation") or {}
+        return {
+            "schemaVersion": "round2-handoff-v1", "teamId": contract["team_id"],
+            "round2SubmissionId": contract["id"], "scenarioVersion": scenario[0]["version"],
+            "rulesetVersion": contract["ruleset_version"], "totalAllocated": contract["total_allocated"],
+            "remainingTreasury": contract["remaining_treasury"],
+            "approvedBorrowerCount": evaluation.get("approved_borrower_count", 0),
+            "rejectedBorrowerCount": evaluation.get("rejected_borrower_count", 0),
+            "finalizedAt": contract["finalized_at"], "borrowers": borrowers,
+        }
+
+    def results_after_release(self) -> dict:
+        contract = self.contract()
+        if not contract or not contract.get("receipt_code"):
+            raise HTTPException(404, {"code": "ROUND_NOT_AVAILABLE", "message": "No finalized Round 2 result exists for this team."})
+        publication = self.connection.execute(
+            """select published_at from public.results_publications
+               where status='published' and published_at is not null and published_at >= %s
+               order by published_at desc limit 1""", (contract["finalized_at"],),
+        ).fetchone()
+        if not publication:
+            raise HTTPException(403, {"code": "ROUND_NOT_AVAILABLE", "message": "Round 2 results have not been released."})
+        evaluation = self.connection.execute(
+            """select compliance_evaluation,scoring_evaluation
+               from private.round2_contract_evaluations where contract_id=%s""", (contract["id"],),
+        ).fetchone()
+        if not evaluation:
+            raise HTTPException(503, {"code": "SERVICE_UNAVAILABLE", "message": "The released Round 2 evaluation is unavailable."})
+        return {
+            "schema_version": "round2-results-v1", "released_at": publication["published_at"],
+            "receipt_code": contract["receipt_code"],
+            "portfolio_evaluation": contract.get("portfolio_evaluation") or {}, **evaluation,
+        }

@@ -1,0 +1,188 @@
+"use client";
+
+import { getPublicConfig } from "@/lib/env";
+import { createClient } from "@/lib/supabase/client";
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code = "request_failed") { super(message); }
+}
+
+const inFlightReads = new Map<string, Promise<unknown>>();
+
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const { data: { session } } = await createClient().auth.getSession();
+  if (!session?.access_token) throw new ApiError("Your session has expired. Sign in again.", 401, "session_expired");
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${session.access_token}`);
+  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  const method = (init.method ?? "GET").toUpperCase();
+  const key = method === "GET" && !init.signal ? `${session.user.id}:${path}` : "";
+  const execute = async () => {
+    const response = await fetch(`${getPublicConfig().apiBaseUrl}${path}`, { ...init, headers, cache: "no-store" });
+    if (!response.ok) {
+      let message = "The request could not be completed.";
+      let code = "request_failed";
+      try {
+        const payload = (await response.json()) as Record<string, unknown>;
+        if (typeof payload?.detail === "string") {
+          message = payload.detail;
+        } else if (
+          typeof payload?.error === "object" &&
+          payload.error !== null &&
+          "message" in payload.error &&
+          typeof (payload.error as { message: unknown }).message === "string"
+        ) {
+          message = (payload.error as { message: string }).message;
+          if ("code" in payload.error && typeof (payload.error as { code: unknown }).code === "string") {
+            code = (payload.error as { code: string }).code;
+          }
+        } else if (typeof payload?.message === "string") {
+          message = payload.message;
+        }
+      } catch {
+        /* non-JSON upstream */
+      }
+      throw new ApiError(message, response.status, code);
+    }
+    return response.json() as Promise<T>;
+  };
+  if (!key) return execute();
+  const existing = inFlightReads.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const request = execute().finally(() => inFlightReads.delete(key));
+  inFlightReads.set(key, request);
+  return request;
+}
+
+export const competitionApi = {
+  me: () => apiRequest<import("@/types/api").MeResponse>("/me"),
+  bootstrap: () => apiRequest<{ me: import("@/types/api").MeResponse; rounds: import("@/types/api").RoundSummary[]; story_events: import("@/types/api").StoryEvent[] }>("/bootstrap"),
+  rounds: () => apiRequest<import("@/types/api").RoundSummary[]>("/rounds"),
+  round: (id: string) => apiRequest<import("@/types/api").RoundDetail>(`/rounds/${id}`),
+  challenges: () => apiRequest<import("@/types/api").Challenge[]>("/challenges"),
+  challenge: (id: string) => apiRequest<import("@/types/api").Challenge>(`/challenges/${id}`),
+  datasets: () => apiRequest<import("@/types/api").Dataset[]>("/datasets"),
+  preview: (id: string, offset = 0, limit = 25) => apiRequest<import("@/types/api").DatasetPreview>(`/datasets/${id}/preview?offset=${offset}&limit=${limit}`),
+  submissions: () => apiRequest<import("@/types/api").SubmissionsResponse>("/submissions"),
+  story: () => apiRequest<import("@/types/api").StoryEvent[]>("/story-events"),
+};
+
+export interface AccountAuthority {
+  account_type: "admin" | "participant";
+  destination: "/admin" | "/welcome";
+  admin_role: string | null;
+}
+
+export const authorityApi = {
+  resolve: () => apiRequest<AccountAuthority>("/auth/authority"),
+};
+
+export const executionApi = {
+  create: (payload: import("@/types/api").ExecutionCreate, signal?: AbortSignal) =>
+    apiRequest<import("@/types/api").ExecutionRecord>("/executions", {
+      method: "POST", body: JSON.stringify(payload), signal,
+    }),
+  history: (challengeId: string, limit = 20, offset = 0, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ challenge_id: challengeId, limit: String(limit), offset: String(offset) });
+    return apiRequest<import("@/types/api").ExecutionHistory>(`/executions?${query}`, { signal });
+  },
+  readiness: (signal?: AbortSignal) =>
+    apiRequest<import("@/types/api").ExecutionReadiness>("/executions/readiness", { signal }),
+  status: (executionId: string, signal?: AbortSignal) =>
+    apiRequest<import("@/types/api").ExecutionRecord>(`/executions/${encodeURIComponent(executionId)}`, { signal }),
+  result: (executionId: string, signal?: AbortSignal) =>
+    apiRequest<import("@/types/api").ExecutionResult>(`/executions/${encodeURIComponent(executionId)}/result`, { signal }),
+  cancel: (executionId: string) =>
+    apiRequest<import("@/types/api").ExecutionRecord>(`/executions/${encodeURIComponent(executionId)}/cancel`, { method: "POST" }),
+  artifactDownload: (executionId: string, artifactId: string) =>
+    apiRequest<import("@/types/api").SignedArtifactDownload>(
+      `/executions/${encodeURIComponent(executionId)}/artifacts/${encodeURIComponent(artifactId)}/download-url`,
+      { method: "POST" },
+    ),
+};
+
+export const financeApi = {
+  scenario: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundTwoScenario>("/round-2/scenario", { signal }),
+  draft: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundTwoDraft>("/round-2/draft", { signal }),
+  saveDraft: (payload: { allocations: Record<string, string>; justification: string; evidence_references: string[]; expected_revision: number | null }) =>
+    apiRequest<import("@/types/api").RoundTwoDraft>("/round-2/draft", { method: "PUT", body: JSON.stringify(payload) }),
+  finalize: (payload: { idempotency_key: string; expected_revision: number }) =>
+    apiRequest<import("@/types/api").RoundTwoContract>("/round-2/finalize", { method: "POST", body: JSON.stringify(payload) }),
+  contract: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundTwoContract>("/round-2/contract", { signal }),
+};
+
+const treasuryQuery = (values: Record<string, string | undefined>) => {
+  const query = new URLSearchParams();
+  Object.entries(values).forEach(([key, value]) => { if (value) query.set(key, value); });
+  const encoded = query.toString();
+  return encoded ? `?${encoded}` : "";
+};
+
+export const treasuryApi = {
+  tools: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolRegistry>("/treasury/tools", { signal }),
+  evidence: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryEvidence[]>("/treasury/evidence", { signal }),
+  receipt: (toolKey: string, action: "opened" | "viewed" | "reviewed", subjectKey = "") =>
+    apiRequest<Record<string, unknown>>(`/treasury/tools/${encodeURIComponent(toolKey)}/receipts`, { method: "POST", body: JSON.stringify({ action, subject_key: subjectKey }) }),
+  comparisons: (borrowerKey: string, signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>(`/treasury/borrowers/${encodeURIComponent(borrowerKey)}/comparisons`, { signal }),
+  history: (borrowerKey: string, signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>(`/treasury/borrowers/${encodeURIComponent(borrowerKey)}/history`, { signal }),
+  documents: (borrowerKey: string, signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>(`/treasury/borrowers/${encodeURIComponent(borrowerKey)}/documents`, { signal }),
+  documentDownload: (documentKey: string) => apiRequest<import("@/types/api").SignedTreasuryDownload>(`/treasury/documents/${encodeURIComponent(documentKey)}/download-url`, { method: "POST" }),
+  relationships: (borrowerKey?: string, relationshipType?: string, signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>(`/treasury/relationships${treasuryQuery({ borrower_key: borrowerKey, relationship_type: relationshipType })}`, { signal }),
+  analyze: (borrowerKey: string, inputs: Record<string, string>) => apiRequest<import("@/types/api").TreasuryToolData>("/treasury/analysis/calculate", { method: "POST", body: JSON.stringify({ borrower_key: borrowerKey, inputs }) }),
+  strategies: (signal?: AbortSignal) => apiRequest<import("@/types/api").StrategyRecord[]>("/treasury/strategies", { signal }),
+  createStrategy: (payload: { name: string; allocations: Record<string, string>; assumptions: Record<string, unknown> }) => apiRequest<import("@/types/api").StrategyRecord>("/treasury/strategies", { method: "POST", body: JSON.stringify(payload) }),
+  updateStrategy: (id: string, payload: { name: string; allocations: Record<string, string>; assumptions: Record<string, unknown>; expected_revision: number }) => apiRequest<import("@/types/api").StrategyRecord>(`/treasury/strategies/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) }),
+  compareStrategies: (strategyIds: string[]) => apiRequest<Record<string, unknown>>("/treasury/strategies/compare", { method: "POST", body: JSON.stringify({ strategy_ids: strategyIds }) }),
+  restoreStrategy: (id: string, payload: { expected_strategy_revision: number; expected_draft_revision: number | null }) => apiRequest<import("@/types/api").RoundTwoDraft>(`/treasury/strategies/${encodeURIComponent(id)}/restore`, { method: "POST", body: JSON.stringify(payload) }),
+  hearings: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>("/treasury/hearings", { signal }),
+  ask: (questionKey: string, idempotencyKey: string) => apiRequest<Record<string, unknown>>(`/treasury/hearings/${encodeURIComponent(questionKey)}/ask`, { method: "POST", body: JSON.stringify({ idempotency_key: idempotencyKey }) }),
+  audits: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>("/treasury/audits", { signal }),
+  saveAudit: (itemKey: string, payload: { response: string; finding: string; evidence_references: string[]; expected_revision: number | null }) => apiRequest<Record<string, unknown>>(`/treasury/audits/${encodeURIComponent(itemKey)}/progress`, { method: "PUT", body: JSON.stringify(payload) }),
+  clues: (signal?: AbortSignal) => apiRequest<import("@/types/api").TreasuryToolData>("/treasury/clues", { signal }),
+  readClue: (clueKey: string, idempotencyKey: string) => apiRequest<Record<string, unknown>>(`/treasury/clues/${encodeURIComponent(clueKey)}/read`, { method: "POST", body: JSON.stringify({ idempotency_key: idempotencyKey }) }),
+  notes: (toolKey?: string, borrowerKey?: string, signal?: AbortSignal) => apiRequest<import("@/types/api").InvestigationNote[]>(`/treasury/notes${treasuryQuery({ tool_key: toolKey, borrower_key: borrowerKey })}`, { signal }),
+  createNote: (payload: { tool_key: string; subject_key: string | null; observation: string; evidence_references: string[] }) => apiRequest<import("@/types/api").InvestigationNote>("/treasury/notes", { method: "POST", body: JSON.stringify(payload) }),
+  updateNote: (id: string, payload: { observation: string; evidence_references: string[]; expected_revision: number }) => apiRequest<import("@/types/api").InvestigationNote>(`/treasury/notes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) }),
+};
+
+export const livingVaultApi = {
+  scenario: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundThreeScenario>("/round-3/scenario", { signal }),
+  initialize: (scenarioId: string, signal?: AbortSignal) => apiRequest<import("@/types/api").CrisisState>(`/round-3/sessions/${encodeURIComponent(scenarioId)}/initialize`, { method: "POST", signal }),
+  state: (scenarioId: string, signal?: AbortSignal) => apiRequest<import("@/types/api").CrisisState>(`/round-3/sessions/${encodeURIComponent(scenarioId)}/state`, { signal }),
+  station: (scenarioId: string, stationId: import("@/types/api").RoundThreeStationId, signal?: AbortSignal) => apiRequest<import("@/types/api").StationContract>(`/round-3/sessions/${encodeURIComponent(scenarioId)}/stations/${encodeURIComponent(stationId)}`, { signal }),
+  preview: (payload: { scenario_id: string; expected_revision: number; actions: import("@/types/api").CrisisAction[] }) => apiRequest<import("@/types/api").CrisisPreviewResponse>("/round-3/actions/preview", { method: "POST", body: JSON.stringify(payload) }),
+  commit: (payload: { scenario_id: string; expected_revision: number; actions: import("@/types/api").CrisisAction[]; idempotency_key: string }) => apiRequest<import("@/types/api").CrisisReceipt>("/round-3/actions/commit", { method: "POST", body: JSON.stringify(payload) }),
+  advanceTurn: (payload: { scenario_id: string; expected_revision: number; idempotency_key: string }) => apiRequest<import("@/types/api").CrisisReceipt>("/round-3/turns/advance", { method: "POST", body: JSON.stringify(payload) }),
+  closeChapter: (payload: { scenario_id: string; expected_revision: number; idempotency_key: string }) => apiRequest<import("@/types/api").CrisisReceipt>("/round-3/chapters/close", { method: "POST", body: JSON.stringify(payload) }),
+  history: (scenarioId: string, signal?: AbortSignal) => apiRequest<import("@/types/api").CrisisHistoryEntry[]>(`/round-3/sessions/${encodeURIComponent(scenarioId)}/history`, { signal }),
+};
+
+export const assetLiquidationApi = {
+  marketplace: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/asset-session").AssetMarketplace>("/round-3/assets", { signal }),
+  detail: (assetId: string, signal?: AbortSignal) => apiRequest<import("@/features/round-three/asset-session").AssetDetail>(`/round-3/assets/${encodeURIComponent(assetId)}`, { signal }),
+  investigate: (assetId: string) => apiRequest<{ asset_id: string; credit_consumed: boolean; investigation_credits_remaining: number; report: import("@/features/round-three/asset-session").InvestigationReport }>(`/round-3/assets/${encodeURIComponent(assetId)}/investigate`, { method: "POST" }),
+  preview: (assetId: string) => apiRequest<import("@/features/round-three/asset-session").SalePreview>(`/round-3/assets/${encodeURIComponent(assetId)}/sale-preview`, { method: "POST", body: JSON.stringify({}) }),
+  sell: (assetId: string, idempotencyKey: string) => apiRequest<import("@/features/round-three/asset-session").SaleReceipt>(`/round-3/assets/${encodeURIComponent(assetId)}/sell`, { method: "POST", body: JSON.stringify({ idempotency_key: idempotencyKey }) }),
+  liquidity: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/asset-session").LiquidationLiquidity>("/round-3/liquidity", { signal }),
+  evaluation: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/asset-session").LiquidationEvaluation>("/round-3/assets/evaluation", { signal }),
+  complete: () => apiRequest<import("@/features/round-three/asset-session").LiquidationEvaluation>("/round-3/assets/complete", { method: "POST" }),
+};
+
+export const borrowerNegotiationApi = {
+  inbox: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/borrower-session").BorrowerInbox>("/round-3/borrowers", { signal }),
+  scores: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/borrower-session").TeamScoreReport>("/round-3/borrowers/scores", { signal }),
+  open: (borrowerId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/conversations`, { method: "POST" }),
+  greet: (borrowerId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/greeting`, { method: "POST" }),
+  choose: (borrowerId: string, choiceId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/choices`, { method: "POST", body: JSON.stringify({ choice_id: choiceId }) }),
+  ask: (borrowerId: string, questionId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/questions`, { method: "POST", body: JSON.stringify({ question_id: questionId }) }),
+  proceed: (borrowerId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/proceed`, { method: "POST" }),
+  offer: (borrowerId: string, payload: import("@/features/round-three/borrower-session").OfferDraft) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/offers`, { method: "POST", body: JSON.stringify(payload) }),
+  negotiate: (borrowerId: string, choiceId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/negotiation`, { method: "POST", body: JSON.stringify({ choice_id: choiceId }) }),
+};
+
+export const round3ScoringApi = {
+  summary: (signal?: AbortSignal) =>
+    apiRequest<import("@/features/round-three/score-session").ScoreSummary>("/round-3/score-summary", { signal }),
+  breakdown: (signal?: AbortSignal) =>
+    apiRequest<Record<string, unknown>>("/round-3/score-breakdown", { signal }),
+};
