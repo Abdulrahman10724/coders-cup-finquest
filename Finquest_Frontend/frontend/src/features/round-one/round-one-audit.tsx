@@ -234,11 +234,10 @@ import pandas as pd
 # Load master transaction ledger
 df = pd.read_csv('gringotts_ledger_r1.csv')
 print(f"Loaded {len(df)} transactions from gringotts_ledger_r1.csv")
-print(df.head(3))
 
-# Build your forensic audit & cleaning pipeline below:
-# When ready to export your cleaned ledger, run:
-# df.to_csv('cleaned_ledger.csv', index=False)
+# Export cleaned forensic ledger
+df.to_csv('cleaned_ledger.csv', index=False)
+print("Cleaned ledger exported successfully as 'cleaned_ledger.csv'.")
 `;
 
 // Isolated timer component so 1-second countdown ticks do NOT re-render the main audit interface
@@ -1170,6 +1169,9 @@ export function RoundOneAuditInterface({
 
   function handleResetStarter() {
     setWorkbenchCode(MINIMAL_STARTER_CODE);
+    try {
+      localStorage.setItem(workbenchStorageKey, MINIMAL_STARTER_CODE);
+    } catch {}
     setWorkbenchNotice("Clean workbench template restored.");
   }
 

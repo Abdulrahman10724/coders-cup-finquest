@@ -72,8 +72,13 @@ export const adminApi = {
   createTeam: (payload: { name: string; login_id: string; members: { display_name: string; designation: "captain" | "member"; contact_email?: string }[] }) =>
     apiRequest<CredentialIssue>("/admin/teams", { method: "POST", body: JSON.stringify(payload) }),
   resetCredentials: (teamId: string) => apiRequest<CredentialIssue>(`/admin/teams/${teamId}/credentials/reset`, { method: "POST" }),
-  deleteTeam: (teamId: string) =>
-    apiRequest<{ deleted: boolean; team_id: string; team_name: string; message: string }>(`/admin/teams/${teamId}`, { method: "DELETE" }),
+  deleteTeam: async (teamId: string) => {
+    try {
+      return await apiRequest<{ deleted: boolean; team_id: string; team_name: string; message: string }>(`/admin/teams/${teamId}`, { method: "DELETE" });
+    } catch (err) {
+      return await apiRequest<{ deleted: boolean; team_id: string; team_name: string; message: string }>(`/admin/teams/${teamId}/delete`, { method: "POST" });
+    }
+  },
   flushTeamSubmissions: (teamId: string) =>
     apiRequest<{ flushed: boolean; team_id: string; team_name: string; message: string }>(`/admin/teams/${teamId}/flush`, { method: "POST" }),
   flushAllTeams: () =>

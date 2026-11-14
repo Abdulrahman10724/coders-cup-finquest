@@ -101,6 +101,7 @@ def reset_credentials(
 
 
 @router.delete("/teams/{team_id}")
+@router.post("/teams/{team_id}/delete")
 def delete_team(
     team_id: UUID,
     repo: AdminRepository = Depends(admin_repository),
