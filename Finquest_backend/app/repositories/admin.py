@@ -640,7 +640,7 @@ class AdminRepository:
             "close": "closed",
         }
 
-        target_round = next((r for r in rows if r["sequence"] == active_seq), rows[0])
+        target_round = rows[0]
         for row in rows:
             is_active_round = row["round_id"] == target_round["round_id"]
             if next_global_state == "closed":
@@ -651,18 +651,18 @@ class AdminRepository:
             elif next_global_state == "locked":
                 row_state = "locked"
                 legacy_status = "locked"
-                row_paused = paused_at if is_active_round else None
+                row_paused = paused_at
                 row_deadline = None
-            elif is_active_round:
-                row_state = next_global_state
+            elif next_global_state == "paused":
+                row_state = "paused"
                 legacy_status = "open"
-                row_paused = paused_at if next_global_state == "paused" else None
-                row_deadline = None if next_global_state == "paused" else effective_deadline
-            else:
-                row_state = "locked"
-                legacy_status = "locked"
-                row_paused = None
+                row_paused = paused_at
                 row_deadline = None
+            else:
+                row_state = "open"
+                legacy_status = "open"
+                row_paused = None
+                row_deadline = effective_deadline
 
             updated_ctrl = self.connection.execute(
                 """update public.round_runtime_controls
@@ -680,7 +680,7 @@ class AdminRepository:
             ).fetchone()
             self.connection.execute(
                 "update public.rounds set status = %s, starts_at = %s, ends_at = %s where id = %s",
-                (legacy_status, started_at if is_active_round else None, row_deadline, row["round_id"]),
+                (legacy_status, started_at, row_deadline, row["round_id"]),
             )
             if is_active_round:
                 self.connection.execute(
