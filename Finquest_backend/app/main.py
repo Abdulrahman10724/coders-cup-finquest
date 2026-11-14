@@ -40,6 +40,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # No request bodies or tokens in logs/responses. Add structured server
             # exception reporting with redaction before production API rollout.
             response = error(request, 500, "internal_error", "An unexpected error occurred.")
+        origin = request.headers.get("origin")
+        if origin and origin in config.allowed_origins:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Vary"] = "Origin"
         response.headers["X-Request-ID"] = request.state.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"
