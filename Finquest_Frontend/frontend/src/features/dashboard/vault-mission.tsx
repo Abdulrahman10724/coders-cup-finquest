@@ -20,29 +20,29 @@ export function VaultMission({
 }) {
   const ordered = [...rounds].sort((a, b) => a.sequence - b.sequence).slice(0, 3);
 
-  // Fallback defaults matching the reference image exactly with ultra 4K HD assets
+  // All 3 vaults are accessible during the competition window
   const defaultVaults = [
     {
       sequence: 1,
       title: "The Cursed Ledger",
-      status: "completed",
+      status: "active",
       href: "/round-1",
       img: "/assets/vault-medallion-01-ultra.png",
       alt: "Vault 01 Bronze Gear Medallion",
     },
     {
       sequence: 2,
-      title: "The Dark Lord's Treasury (TEST)",
-      status: "completed",
+      title: "Lending Challenge",
+      status: "active",
       href: "/round-2",
       img: "/assets/vault-medallion-02-ultra.png",
       alt: "Vault 02 Bronze Gear Medallion",
     },
     {
       sequence: 3,
-      title: "Sealed",
-      status: "locked",
-      href: undefined,
+      title: "The Living Vault",
+      status: "active",
+      href: "/round-3",
       img: "/assets/vault-medallion-03-ultra.png",
       alt: "Vault 03 Chained Iron Medallion",
     },
@@ -54,6 +54,7 @@ export function VaultMission({
   const missionDesc = isAwaiting
     ? "*Competition organizers have not released another investigation."
     : (activeRound.objective ?? "Analyze the ledger and file your findings.");
+  const missionHref = roundNum === 1 ? "/round-1" : roundNum === 2 ? "/round-2" : "/round-3";
 
   return (
     <section className="desk-mission-frame" aria-labelledby="active-mission-title">
@@ -85,7 +86,7 @@ export function VaultMission({
         {!isAwaiting ? (
           <Link
             className="desk-mission-action"
-            href={`/rounds/${activeRound?.id}/cinematic`}
+            href={missionHref}
             aria-label={`Enter Round ${roundNum}`}
           >
             <span>ENTER ROUND {roundNum}</span>
