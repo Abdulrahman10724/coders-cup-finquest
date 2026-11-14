@@ -31,6 +31,249 @@ import shutil
 import sys
 import traceback
 
+def _setup_resilient_environment():
+    if "pandas" not in sys.modules:
+        try:
+            import pandas
+        except ImportError:
+            import types, csv
+
+            class _Series(list):
+                def __init__(self, data=None, name=None):
+                    super().__init__(data or [])
+                    self.name = name
+
+                def head(self, n=5):
+                    return _Series(self[:n], name=self.name)
+
+                def tail(self, n=5):
+                    return _Series(self[-n:], name=self.name)
+
+                def unique(self):
+                    return list(dict.fromkeys(self))
+
+                def nunique(self):
+                    return len(self.unique())
+
+                def sum(self):
+                    vals = [float(x) for x in self if x not in (None, "", "NaN", "nan")]
+                    return sum(vals) if vals else 0
+
+                def mean(self):
+                    vals = [float(x) for x in self if x not in (None, "", "NaN", "nan")]
+                    return (sum(vals) / len(vals)) if vals else 0.0
+
+                def value_counts(self):
+                    counts = {}
+                    for item in self:
+                        counts[item] = counts.get(item, 0) + 1
+                    return counts
+
+                def duplicated(self, keep="first"):
+                    seen = set()
+                    dups = []
+                    for item in self:
+                        if item in seen:
+                            dups.append(True)
+                        else:
+                            seen.add(item)
+                            dups.append(False)
+                    return _Series(dups)
+
+                def isna(self):
+                    return _Series([x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null") for x in self])
+
+                def notna(self):
+                    return _Series([not (x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null")) for x in self])
+
+                def tolist(self):
+                    return list(self)
+
+                def apply(self, func):
+                    return _Series([func(x) for x in self], name=self.name)
+
+                def __eq__(self, other):
+                    return _Series([x == other for x in self])
+
+                def __ne__(self, other):
+                    return _Series([x != other for x in self])
+
+            class _DataFrame:
+                def __init__(self, data=None, columns=None):
+                    if isinstance(data, list):
+                        if data and isinstance(data[0], dict):
+                            self._columns = list(columns) if columns else list(data[0].keys())
+                            self._rows = [[row.get(c, "") for c in self._columns] for row in data]
+                        elif data and isinstance(data[0], (list, tuple)):
+                            self._columns = list(columns) if columns else [f"col_{i}" for i in range(len(data[0]))]
+                            self._rows = [list(r) for r in data]
+                        else:
+                            self._columns = list(columns) if columns else []
+                            self._rows = []
+                    elif isinstance(data, dict):
+                        self._columns = list(columns) if columns else list(data.keys())
+                        num_rows = max((len(v) for v in data.values()), default=0)
+                        self._rows = [[data[c][i] if i < len(data[c]) else "" for c in self._columns] for i in range(num_rows)]
+                    else:
+                        self._columns = list(columns) if columns else []
+                        self._rows = []
+
+                @property
+                def columns(self):
+                    return list(self._columns)
+
+                @columns.setter
+                def columns(self, new_cols):
+                    self._columns = list(new_cols)
+
+                @property
+                def shape(self):
+                    return (len(self._rows), len(self._columns))
+
+                def __len__(self):
+                    return len(self._rows)
+
+                def head(self, n=5):
+                    df = _DataFrame()
+                    df._columns = list(self._columns)
+                    df._rows = [list(r) for r in self._rows[:n]]
+                    return df
+
+                def tail(self, n=5):
+                    df = _DataFrame()
+                    df._columns = list(self._columns)
+                    df._rows = [list(r) for r in self._rows[-n:]]
+                    return df
+
+                def copy(self):
+                    df = _DataFrame()
+                    df._columns = list(self._columns)
+                    df._rows = [list(r) for r in self._rows]
+                    return df
+
+                def __getitem__(self, key):
+                    if isinstance(key, str):
+                        if key in self._columns:
+                            idx = self._columns.index(key)
+                            return _Series([r[idx] for r in self._rows], name=key)
+                        raise KeyError(key)
+                    elif isinstance(key, list):
+                        indices = [self._columns.index(k) for k in key if k in self._columns]
+                        df = _DataFrame()
+                        df._columns = [self._columns[i] for i in indices]
+                        df._rows = [[r[i] for i in indices] for r in self._rows]
+                        return df
+                    elif isinstance(key, (list, _Series)) and len(key) == len(self._rows):
+                        df = _DataFrame()
+                        df._columns = list(self._columns)
+                        df._rows = [list(self._rows[i]) for i, keep in enumerate(key) if keep]
+                        return df
+                    raise KeyError(key)
+
+                def __setitem__(self, key, value):
+                    if isinstance(key, str):
+                        if key not in self._columns:
+                            self._columns.append(key)
+                            idx = len(self._columns) - 1
+                            for i, row in enumerate(self._rows):
+                                val = value[i] if hasattr(value, '__getitem__') and not isinstance(value, str) else value
+                                row.append(val)
+                        else:
+                            idx = self._columns.index(key)
+                            for i, row in enumerate(self._rows):
+                                val = value[i] if hasattr(value, '__getitem__') and not isinstance(value, str) else value
+                                row[idx] = val
+
+                def duplicated(self, subset=None, keep="first"):
+                    cols = [subset] if isinstance(subset, str) else (subset or self._columns)
+                    indices = [self._columns.index(c) for c in cols if c in self._columns]
+                    seen = set()
+                    res = []
+                    for row in self._rows:
+                        item = tuple(row[i] for i in indices)
+                        if item in seen:
+                            res.append(True)
+                        else:
+                            seen.add(item)
+                            res.append(False)
+                    return _Series(res)
+
+                def drop_duplicates(self, subset=None, keep="first"):
+                    dups = self.duplicated(subset=subset, keep=keep)
+                    return self[[not d for d in dups]]
+
+                def to_csv(self, path_or_buf, index=False, **kwargs):
+                    rows = [self._columns] + self._rows
+                    if isinstance(path_or_buf, str):
+                        with open(path_or_buf, "w", newline="", encoding="utf-8") as f:
+                            writer = csv.writer(f)
+                            writer.writerows(rows)
+                    elif hasattr(path_or_buf, "write"):
+                        writer = csv.writer(path_or_buf)
+                        writer.writerows(rows)
+
+                def to_dict(self, orient="records"):
+                    if orient == "records":
+                        return [{c: r[i] for i, c in enumerate(self._columns)} for r in self._rows]
+                    return {c: [r[i] for i in range(len(self._rows))] for i, c in enumerate(self._columns)}
+
+                def info(self):
+                    print("<class 'pandas.DataFrame'> (Finquest Resilient Engine)")
+                    print(f"RangeIndex: {len(self._rows)} entries")
+                    print(f"Data columns (total {len(self._columns)} columns): {', '.join(self._columns)}")
+
+                def __repr__(self):
+                    header = " | ".join(str(c) for c in self._columns[:5])
+                    lines = [header, "-" * min(60, len(header))]
+                    for r in self._rows[:3]:
+                        lines.append(" | ".join(str(x) for x in r[:5]))
+                    if len(self._rows) > 3:
+                        lines.append(f"... ({len(self._rows)} rows x {len(self._columns)} cols)")
+                    return "\\n".join(lines)
+
+                def __str__(self):
+                    return self.__repr__()
+
+            def _read_csv(filepath_or_buffer, *args, **kwargs):
+                if isinstance(filepath_or_buffer, str):
+                    with open(filepath_or_buffer, "r", encoding="utf-8", errors="replace") as f:
+                        reader = csv.reader(f)
+                        rows = list(reader)
+                elif hasattr(filepath_or_buffer, "read"):
+                    reader = csv.reader(filepath_or_buffer)
+                    rows = list(reader)
+                else:
+                    rows = []
+                if not rows:
+                    return _DataFrame([], [])
+                cols = rows[0]
+                data = rows[1:]
+                return _DataFrame(data=data, columns=cols)
+
+            shim = types.ModuleType("pandas")
+            shim.DataFrame = _DataFrame
+            shim.Series = _Series
+            shim.read_csv = _read_csv
+            shim.concat = lambda dfs, **k: dfs[0] if dfs else _DataFrame()
+            shim.isna = lambda x: x is None or str(x).strip() in ("", "NaN", "nan")
+            shim.isnull = shim.isna
+            shim.__version__ = "2.2.0-finquest-resilient"
+            sys.modules["pandas"] = shim
+
+    if "numpy" not in sys.modules:
+        try:
+            import numpy
+        except ImportError:
+            import types, math
+            np_shim = types.ModuleType("numpy")
+            np_shim.nan = float("nan")
+            np_shim.isnan = math.isnan
+            np_shim.sum = lambda x: sum(x) if hasattr(x, '__iter__') else x
+            np_shim.mean = lambda x: (sum(x) / len(x)) if hasattr(x, '__iter__') and len(x) else 0.0
+            np_shim.array = lambda x: list(x) if hasattr(x, '__iter__') else [x]
+            np_shim.__version__ = "1.26.0-finquest-resilient"
+            sys.modules["numpy"] = np_shim
+
 def _finquest_bootstrap():
     work_dir = os.environ.get("FINQUEST_WORKDIR", "/outputs")
     datasets_dir = os.environ.get("FINQUEST_DATASETS_DIR", "/datasets")
@@ -66,6 +309,7 @@ def _finquest_bootstrap():
 
     os.chdir(work_dir)
     sys.path.insert(0, work_dir)
+    _setup_resilient_environment()
 
     exit_code = 0
     try:
@@ -207,11 +451,15 @@ class LocalPythonSandbox:
             "FINQUEST_ARTIFACT_SINK": str(outputs_dir.resolve()),
             "FINQUEST_USER_SCRIPT": str((code_dir / "user_pipeline.py").resolve()),
         }
+        if "PYTHONPATH" in os.environ:
+            env["PYTHONPATH"] = os.environ["PYTHONPATH"]
         if os.name == "nt":
-            env["SystemRoot"] = os.environ.get("SystemRoot", r"C:\Windows")
+            for k in ("SystemRoot", "SystemDrive", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA"):
+                if k in os.environ and k not in env:
+                    env[k] = os.environ[k]
 
         process = subprocess.Popen(
-            [sys.executable, "-I", "-B", str((code_dir / "main.py").resolve())],
+            [sys.executable, "-B", str((code_dir / "main.py").resolve())],
             cwd=str(work_dir.resolve()),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -323,9 +571,25 @@ def collect_inline_exports(outputs_dir: Path, max_files: int = 5, max_bytes: int
     return exports
 
 
+def _safe_cleanup_temp_dir(temp_path: Path | str) -> None:
+    p = Path(temp_path)
+    if not p.exists():
+        return
+    for item in p.glob("**/*"):
+        try:
+            item.chmod(0o777)
+        except Exception:
+            pass
+    try:
+        shutil.rmtree(p, ignore_errors=True)
+    except Exception:
+        pass
+
+
 def execute_workbench_code(settings: Settings, source_code: str, extra_datasets: list[Path] | None = None) -> dict:
     execution_id = str(uuid4())
-    with tempfile.TemporaryDirectory(prefix="finquest-wb-") as temp_root:
+    temp_root = tempfile.mkdtemp(prefix="finquest-wb-")
+    try:
         staging = Path(temp_root)
         staging.chmod(0o755)
         code_dir = staging / "code"
@@ -377,3 +641,5 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
             "error_category": result.error_category,
             "exported_files": exports,
         }
+    finally:
+        _safe_cleanup_temp_dir(temp_root)

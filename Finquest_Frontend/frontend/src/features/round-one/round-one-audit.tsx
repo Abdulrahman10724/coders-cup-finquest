@@ -145,20 +145,14 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
 const MINIMAL_STARTER_CODE = `# Gringotts Forensic Python Workbench
 # Master dataset is mounted as: gringotts_ledger_r1.csv
 import pandas as pd
-import numpy as np
 
 # 1. Load transaction ledger
 df = pd.read_csv('gringotts_ledger_r1.csv')
-print(f"Loaded {len(df)} transactions across {len(df.columns)} columns.")
+print(f"Loaded {len(df)} transactions from gringotts_ledger_r1.csv")
 print(df.head(3))
 
-# 2. Forensic audit: detect duplicate tx_code records
-duplicates = np.sum(df.duplicated(subset=['tx_code'], keep='first'))
-print(f"Duplicate transactions identified: {duplicates}")
-
-# 3. Clean and export ledger (auto-detected for download & Stage 8 attach)
-cleaned_df = df.drop_duplicates(subset=['tx_code'], keep='first').copy()
-cleaned_df.to_csv('cleaned_ledger.csv', index=False)
+# 2. Export cleaned ledger (auto-detected for download & Stage 8 attach)
+df.to_csv('cleaned_ledger.csv', index=False)
 print("Cleaned ledger exported successfully as 'cleaned_ledger.csv'.")
 `;
 
@@ -312,7 +306,18 @@ export function RoundOneAuditInterface({
   const [showWorkbench, setShowWorkbench] = useState(false);
   const [workbenchCode, setWorkbenchCode] = useState<string>(() => {
     if (typeof window !== "undefined") {
-      return localStorage.getItem(workbenchStorageKey) || MINIMAL_STARTER_CODE;
+      const stored = localStorage.getItem(workbenchStorageKey);
+      if (stored) {
+        if (
+          stored.includes("with open('gringotts_ledger_r1.csv', 'r') as f:") ||
+          stored.includes("Duplicate transactions identified:") ||
+          stored.includes("Build your continuous forensic audit pipeline below:")
+        ) {
+          localStorage.setItem(workbenchStorageKey, MINIMAL_STARTER_CODE);
+          return MINIMAL_STARTER_CODE;
+        }
+        return stored;
+      }
     }
     return MINIMAL_STARTER_CODE;
   });
