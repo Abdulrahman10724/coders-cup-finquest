@@ -2,7 +2,6 @@
 
 import { getPublicConfig } from "@/lib/env";
 import { createClient } from "@/lib/supabase/client";
-import type { ApiErrorResponse } from "@/types/api";
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public code = "request_failed") { super(message); }
@@ -21,9 +20,29 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   const execute = async () => {
     const response = await fetch(`${getPublicConfig().apiBaseUrl}${path}`, { ...init, headers, cache: "no-store" });
     if (!response.ok) {
-      let payload: ApiErrorResponse | undefined;
-      try { payload = await response.json() as ApiErrorResponse; } catch { /* non-JSON upstream */ }
-      throw new ApiError(payload?.error.message ?? "The request could not be completed.", response.status, payload?.error.code);
+      let message = "The request could not be completed.";
+      let code = "request_failed";
+      try {
+        const payload = (await response.json()) as Record<string, unknown>;
+        if (typeof payload?.detail === "string") {
+          message = payload.detail;
+        } else if (
+          typeof payload?.error === "object" &&
+          payload.error !== null &&
+          "message" in payload.error &&
+          typeof (payload.error as { message: unknown }).message === "string"
+        ) {
+          message = (payload.error as { message: string }).message;
+          if ("code" in payload.error && typeof (payload.error as { code: unknown }).code === "string") {
+            code = (payload.error as { code: string }).code;
+          }
+        } else if (typeof payload?.message === "string") {
+          message = payload.message;
+        }
+      } catch {
+        /* non-JSON upstream */
+      }
+      throw new ApiError(message, response.status, code);
     }
     return response.json() as Promise<T>;
   };

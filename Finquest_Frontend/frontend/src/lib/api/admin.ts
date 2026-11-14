@@ -5,7 +5,7 @@ export interface AdminIdentity { user_id: string; email: string | null; role: Ad
 export interface AdminTeam {
   id: string; name: string; status: string; login_id: string | null; login_status: string | null;
   captain: string | null; captain_email?: string | null; member_count: number; created_at?: string; round_1_status: string; round_2_status: string;
-  round_3_status: string; last_activity_at: string | null;
+  round_3_status: string; round_1_score?: number | null; last_activity_at: string | null;
 }
 export interface CredentialIssue { team_id: string; team_name: string; login_id: string; temporary_password: string; login_url: string }
 export interface RoundControl {

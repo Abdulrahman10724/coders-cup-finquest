@@ -1,0 +1,8 @@
+Question,Answer,Explanation
+Q1: Duplicate tx_code rows,45,Count of rows sharing a tx_code with an earlier entry.
+Q2: Missing (NULL) amount rows,30,Rows where amount_galleons is NaN / blank.
+Q3: Invalid amount <= 0 rows,22,Rows where amount_galleons <= 0.
+Q4: Total Missing Gold (Discrepancies),"4,500 G",Sum of absolute discrepancies where expected balance_after != actual balance_after.
+Q5: Rogue Shell Entity & Volume,"MORSMORDRE HOLDINGS (3,100 G)",Standardized counterparty receiving coordinated transfers.
+Q6: Distinct Feeder Vaults & Top Feeder,"5 vaults | VLT-711 (1,600 G)",Lestrange vault is the largest feeder into Morsmordre Holdings.
+Q7: Round 2 Trojan Applicant & Max TX,"AETHELGARD ARCANE RESEARCH (TX-992, 850 G)",Outbound gold from Morsmordre Holdings funded this Round 2 borrower.

@@ -307,7 +307,60 @@ class CompetitionRepository:
         )
         submission["challenge_title"] = challenge["title"]
         submission["files"] = submitted_files
+
+        # Evaluate Round 1 automated grading immediately
+        round_info = self.connection.execute(
+            "select r.sequence from public.challenges c join public.rounds r on r.id=c.round_id where c.id=%s",
+            (challenge_id,),
+        ).fetchone()
+        if round_info and round_info["sequence"] == 1:
+            try:
+                self._evaluate_round_1_submission(
+                    submission["id"],
+                    draft.get("structured_answer") or {},
+                    draft.get("code"),
+                    submitted_files,
+                )
+            except Exception:
+                pass
+
         return submission
+
+    def _evaluate_round_1_submission(
+        self, submission_id: UUID, structured: dict, code: str | None, files: list[dict]
+    ) -> None:
+        from app.services.evaluator import compute_round1_evaluation
+        total_score, details = compute_round1_evaluation(structured, code, files)
+
+        # Persist to evaluation_results and evaluation_jobs
+        self.connection.execute(
+            """insert into public.evaluation_results(submission_id, automated_score, evaluation_details)
+               values(%s, %s, %s)
+               on conflict(submission_id) do update set automated_score=excluded.automated_score, evaluation_details=excluded.evaluation_details""",
+            (submission_id, total_score, Jsonb(details)),
+        )
+        self.connection.execute(
+            """insert into public.evaluation_jobs(submission_id, status, completed_at)
+               values(%s, 'completed', now())
+               on conflict(submission_id) do update set status='completed', completed_at=now()""",
+            (submission_id,),
+        )
+
+        # Also update public.scores for leaderboard and admin results
+        sub_info = self.connection.execute(
+            """select s.team_id, c.round_id from public.submissions s
+               join public.challenges c on c.id=s.challenge_id where s.id=%s""",
+            (submission_id,),
+        ).fetchone()
+        if sub_info:
+            self.connection.execute(
+                """insert into public.scores(team_id, round_id, automated_score, updated_at)
+                   values(%s, %s, %s, now())
+                   on conflict(team_id, round_id) do update set
+                       automated_score=excluded.automated_score,
+                       updated_at=now()""",
+                (sub_info["team_id"], sub_info["round_id"], total_score),
+            )
 
     def story_events(self) -> list[dict]:
         self.participant()
