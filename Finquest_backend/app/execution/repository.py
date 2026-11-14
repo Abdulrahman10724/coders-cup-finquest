@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.core.security import AuthenticatedUser
 from app.execution.schemas import ExecutionCreate, TERMINAL_STATUSES
 from app.execution.artifacts import signed_artifact_download
+from app.execution.workbench import execute_workbench_code
 from app.repositories.competition import CompetitionRepository
 
 
@@ -34,7 +35,24 @@ class ExecutionRepository:
         ).fetchall()
         return [{**row, "path": f"/datasets/{row['alias']}"} for row in rows]
 
-    def _record(self, row: dict) -> dict:
+    def _datasets_batch(self, execution_ids: list[UUID]) -> dict[UUID, list[dict]]:
+        if not execution_ids:
+            return {}
+        rows = self.connection.execute(
+            """select execution_id, dataset_id id, alias from public.execution_job_datasets
+               where execution_id = any(%s) order by execution_id, alias""",
+            (execution_ids,),
+        ).fetchall()
+        grouped: dict[UUID, list[dict]] = {eid: [] for eid in execution_ids}
+        for row in rows:
+            grouped.setdefault(row["execution_id"], []).append({
+                "id": row["id"],
+                "alias": row["alias"],
+                "path": f"/datasets/{row['alias']}",
+            })
+        return grouped
+
+    def _record(self, row: dict, datasets: list[dict] | None = None) -> dict:
         return {
             "execution_id": row["id"], "challenge_id": row["challenge_id"],
             "round_id": row["round_id"], "status": row["status"], "runtime": row["language"],
@@ -42,7 +60,8 @@ class ExecutionRepository:
             "claimed_at": row["claimed_at"], "started_at": row["started_at"],
             "finished_at": row["finished_at"],
             "cancel_requested": row["cancel_requested_at"] is not None,
-            "error_category": row["error_category"], "datasets": self._datasets(row["id"]),
+            "error_category": row["error_category"],
+            "datasets": datasets if datasets is not None else self._datasets(row["id"]),
         }
 
     def create(self, payload: ExecutionCreate) -> dict:
@@ -129,7 +148,13 @@ class ExecutionRepository:
                 order by created_at desc,id desc limit %s offset %s""",
             [*params, limit, offset],
         ).fetchall()
-        return {"items": [self._record(row) for row in rows], "limit": limit, "offset": offset, "total": total}
+        datasets_map = self._datasets_batch([row["id"] for row in rows])
+        return {
+            "items": [self._record(row, datasets_map.get(row["id"], [])) for row in rows],
+            "limit": limit,
+            "offset": offset,
+            "total": total,
+        }
 
     def result(self, execution_id: UUID) -> dict:
         status = self.get(execution_id)
@@ -208,6 +233,20 @@ class ExecutionRepository:
                from private.execution_workers"""
         ).fetchone()
         return {
-            "available": row["ready"] > 0, "runtime_identifier": self.settings.execution_runtime_identifier,
+            "available": row["ready"] > 0 or self.settings.sandbox_engine in {"local", "auto"},
+            "runtime_identifier": self.settings.execution_runtime_identifier,
             "ready_workers": row["ready"], "last_heartbeat_at": row["last_seen"],
         }
+
+    def workbench_run(self, source_code: str, challenge_id: UUID | None = None) -> dict:
+        source_bytes = len(source_code.encode("utf-8"))
+        if source_bytes > self.settings.execution_max_source_bytes:
+            raise HTTPException(413, f"Python source exceeds the {self.settings.execution_max_source_bytes}-byte limit.")
+        self._team_id()
+        if challenge_id is not None:
+            row = self.connection.execute(
+                "select id from public.challenges where id=%s", (challenge_id,)
+            ).fetchone()
+            if row:
+                self.competition._ensure_open_challenge(challenge_id)
+        return execute_workbench_code(self.settings, source_code)

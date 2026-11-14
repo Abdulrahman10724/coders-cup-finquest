@@ -9,8 +9,11 @@ from app.core.config import Settings
 from app.core.security import AuthenticatedUser
 from app.main import create_app
 from app.repositories.admin import AdminRepository
-from app.schemas.admin import RoundControlCommand, ScheduleWrite, TeamCreate
+from app.schemas.admin import (
+    CompetitionTimerCommand, RoundControlCommand, RoundSwitchCommand, ScheduleWrite, TeamCreate,
+)
 from app.services.credentials import generate_temporary_password, team_auth_email
+from app.services.evaluator import compute_round2_evaluation
 
 
 class NoopConnection:
@@ -97,3 +100,37 @@ def test_rubric_scores_are_server_validated():
     with pytest.raises(HTTPException) as caught:
         AdminRepository._validate_scores(categories, {"analysis": "11", "evidence": "5"})
     assert caught.value.status_code == 422
+
+
+def test_unified_competition_timer_and_round_switch_commands():
+    start_cmd = CompetitionTimerCommand(action="start")
+    assert start_cmd.action == "start"
+    extend_cmd = CompetitionTimerCommand(action="extend", extension_minutes=15, reason="Venue Wi-Fi delay")
+    assert extend_cmd.extension_minutes == 15
+    lock_cmd = CompetitionTimerCommand(action="lock", reason="Temporary lock")
+    unlock_cmd = CompetitionTimerCommand(action="unlock", reason="Reopen global timer")
+    assert lock_cmd.action == "lock" and unlock_cmd.action == "unlock"
+    with pytest.raises(ValidationError):
+        CompetitionTimerCommand(action="extend", reason="Missing minutes")
+    switch_cmd = RoundSwitchCommand(round_sequence=2)
+    assert switch_cmd.round_sequence == 2
+
+
+def test_round2_evaluation_produces_clean_numeric_points_without_currency_suffix():
+    pts, details = compute_round2_evaluation(
+        portfolio_evaluation={
+            "total_allocated": "320",
+            "remaining_treasury": "80",
+            "total_expected_net_profit": "48",
+            "total_ecl": "8",
+        },
+        compliance_evaluation={
+            "portfolio_compliance_valid": True,
+            "prohibited_financing_violations": 0,
+            "borrowers": [{"assessment_correct": True} for _ in range(6)],
+        },
+        treasury_amount="400",
+    )
+    assert isinstance(pts, float)
+    assert 80.0 <= pts <= 100.0
+    assert details["compliance_points"] == 40.0

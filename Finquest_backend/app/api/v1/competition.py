@@ -111,6 +111,8 @@ def submissions(repo: CompetitionRepository = Depends(repository)):
 @router.put("/submissions/{challenge_id}/draft", response_model=SubmissionDraft)
 def save_draft(challenge_id: UUID, payload: DraftUpdate, repo: CompetitionRepository = Depends(repository)):
     draft = repo.save_draft(challenge_id, payload.structured_answer, payload.code, payload.expected_revision)
+    if "challenge_title" in draft and "files" in draft:
+        return draft
     state = repo.submissions()
     matching = next((item for item in state["drafts"] if item["id"] == draft["id"]), None)
     return matching or {**draft, "challenge_title": repo.challenge(challenge_id)["title"], "files": []}

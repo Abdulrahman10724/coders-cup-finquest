@@ -8,6 +8,7 @@ from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
 from app.core.security import AuthenticatedUser
+from app.services.evaluator import compute_round1_evaluation, compute_round2_evaluation
 
 ROLE_PERMISSIONS = {
     "super_admin": {"teams.write", "credentials.write", "rounds.write", "schedule.write", "content.write", "submissions.read", "judging.write", "results.write", "announcements.write", "audit.read"},
@@ -77,6 +78,7 @@ class AdminRepository:
                 completion_dict[str(row[0])] = row[1]
         return {**counts_dict, **roster_dict, "rounds": rounds,
                 "round_completion": completion_dict,
+                "competition_timer": self.competition_timer(),
                 "recent_submissions": recent, "server_time": datetime.now(timezone.utc)}
 
     def teams(self, search: str | None = None, status: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
@@ -422,6 +424,619 @@ class AdminRepository:
         self.audit(f"admin.round.{action}", "round", round_id, {"reason": reason, "revision": updated["revision"], "extension_minutes": extension_minutes})
         return next(item for item in self.round_controls() if item["round_id"] == round_id)
 
+    def _compute_global_deadline(
+        self,
+        started_at: datetime | None,
+        duration_minutes: int,
+        accumulated_pause_seconds: int,
+        extension_seconds: int,
+    ) -> datetime | None:
+        if started_at is None:
+            return None
+        total_secs = (duration_minutes * 60) + int(accumulated_pause_seconds or 0) + int(extension_seconds or 0)
+        return started_at + timedelta(seconds=total_secs)
+
+    def competition_timer(self, duration_minutes: int = 120) -> dict:
+        now = datetime.now(timezone.utc)
+        rows = self.connection.execute(
+            """select r.id as round_id, r.sequence, r.slug, r.title, r.status as round_status,
+                      r.starts_at, r.ends_at,
+                      c.state, c.revision, c.started_at, c.paused_at,
+                      c.accumulated_pause_seconds, c.extension_seconds, c.updated_at
+               from public.rounds r
+               join public.round_runtime_controls c on c.round_id = r.id
+               order by r.sequence"""
+        ).fetchall()
+        if not rows:
+            return {
+                "state": "locked",
+                "total_duration_minutes": duration_minutes,
+                "started_at": None,
+                "paused_at": None,
+                "accumulated_pause_seconds": 0,
+                "extension_seconds": 0,
+                "effective_deadline": None,
+                "remaining_seconds": duration_minutes * 60,
+                "active_round_sequence": 1,
+                "active_round_id": None,
+                "active_round_title": "Round 1",
+                "revision": 1,
+                "server_time": now,
+                "rounds": [],
+            }
+
+        open_row = next((r for r in rows if r["state"] == "open"), None)
+        paused_row = next((r for r in rows if r["state"] == "paused"), None)
+        locked_active = next((r for r in rows if r["state"] == "locked" and r["paused_at"] is not None), None)
+        started_any = next((r for r in rows if r["started_at"] is not None), None)
+
+        anchor = open_row or paused_row or locked_active or started_any or rows[0]
+        if open_row:
+            global_state = "open"
+        elif paused_row:
+            global_state = "paused"
+        elif all(r["state"] == "closed" for r in rows):
+            global_state = "closed"
+        else:
+            global_state = "locked"
+
+        started_at = anchor["started_at"]
+        paused_at = anchor["paused_at"]
+        accumulated = int(anchor["accumulated_pause_seconds"] or 0)
+        extension = int(anchor["extension_seconds"] or 0)
+        effective_deadline = self._compute_global_deadline(started_at, duration_minutes, accumulated, extension)
+
+        if started_at is None:
+            remaining_seconds = (duration_minutes * 60) + extension
+        elif global_state in {"paused", "locked"} and paused_at is not None and effective_deadline is not None:
+            remaining_seconds = max(0, int((effective_deadline - paused_at).total_seconds()))
+        elif effective_deadline is not None:
+            remaining_seconds = max(0, int((effective_deadline - now).total_seconds()))
+            if global_state == "open" and remaining_seconds == 0:
+                global_state = "closed"
+        else:
+            remaining_seconds = duration_minutes * 60
+
+        revision = max(int(r["revision"] or 1) for r in rows)
+        return {
+            "state": global_state,
+            "total_duration_minutes": duration_minutes,
+            "started_at": started_at,
+            "paused_at": paused_at,
+            "accumulated_pause_seconds": accumulated,
+            "extension_seconds": extension,
+            "effective_deadline": effective_deadline,
+            "remaining_seconds": remaining_seconds,
+            "active_round_sequence": int(anchor["sequence"]),
+            "active_round_id": anchor["round_id"],
+            "active_round_title": anchor["title"],
+            "revision": revision,
+            "server_time": now,
+            "rounds": [
+                {
+                    "round_id": r["round_id"],
+                    "sequence": r["sequence"],
+                    "slug": r["slug"],
+                    "title": r["title"],
+                    "state": r["state"],
+                    "is_active": r["round_id"] == anchor["round_id"] and global_state in {"open", "paused"},
+                    "revision": r["revision"],
+                    "effective_deadline": effective_deadline if r["state"] in {"open", "paused"} else None,
+                }
+                for r in rows
+            ],
+        }
+
+    def _sync_round2_session_deadlines(self, effective_deadline: datetime | None) -> None:
+        if effective_deadline is None:
+            return
+        try:
+            has_r2 = self.connection.execute("select to_regclass('public.round2_team_sessions') as tbl").fetchone()
+            if has_r2 and has_r2["tbl"]:
+                self.connection.execute(
+                    """update public.round2_team_sessions
+                       set ends_at = %s,
+                           status = case when status = 'expired' and %s > now() then 'active' else status end
+                       where status in ('active', 'expired')""",
+                    (effective_deadline, effective_deadline),
+                )
+        except Exception:
+            pass
+
+    def control_competition_timer(
+        self,
+        action: str,
+        reason: str,
+        expected_revision: int | None = None,
+        extension_minutes: int | None = None,
+        duration_minutes: int = 120,
+    ) -> dict:
+        self.require("rounds.write")
+        rows = self.connection.execute(
+            """select r.id as round_id, r.sequence, r.title, c.*
+               from public.rounds r
+               join public.round_runtime_controls c on c.round_id = r.id
+               order by r.sequence
+               for update of c"""
+        ).fetchall()
+        if not rows:
+            raise HTTPException(404, "Competition rounds are not configured.")
+
+        current = self.competition_timer(duration_minutes=duration_minutes)
+        if expected_revision is not None and expected_revision > 0 and expected_revision != current["revision"]:
+            raise HTTPException(409, "Competition timer changed in another admin session. Refresh and retry.")
+
+        now = datetime.now(timezone.utc)
+        active_seq = current["active_round_sequence"] or 1
+        started_at: datetime | None = current["started_at"]
+        paused_at: datetime | None = current["paused_at"]
+        accumulated = int(current["accumulated_pause_seconds"] or 0)
+        extension = int(current["extension_seconds"] or 0)
+        current_state = current["state"]
+
+        if action == "start":
+            deadline = self._compute_global_deadline(started_at, duration_minutes, accumulated, extension)
+            is_expired = bool(deadline and deadline <= now)
+            if started_at is None or is_expired or current_state == "closed":
+                started_at = now
+                paused_at = None
+                accumulated = 0
+                extension = 0
+            elif paused_at is not None:
+                accumulated += max(0, int((now - paused_at).total_seconds()))
+                paused_at = None
+            next_global_state = "open"
+        elif action == "pause":
+            if current_state != "open":
+                raise HTTPException(409, f"Cannot pause timer while competition is {current_state}.")
+            paused_at = now
+            next_global_state = "paused"
+        elif action == "resume":
+            if current_state not in {"paused", "locked"}:
+                raise HTTPException(409, f"Cannot resume timer while competition is {current_state}.")
+            if started_at is None:
+                started_at = now
+                paused_at = None
+            elif paused_at is not None:
+                accumulated += max(0, int((now - paused_at).total_seconds()))
+                paused_at = None
+            next_global_state = "open"
+        elif action == "extend":
+            if extension_minutes is None or extension_minutes <= 0:
+                raise HTTPException(422, "extension_minutes must be positive.")
+            if started_at is None:
+                extension += extension_minutes * 60
+                next_global_state = current_state
+            else:
+                deadline = self._compute_global_deadline(started_at, duration_minutes, accumulated, extension)
+                if deadline and deadline < now and paused_at is None:
+                    deficit = int((now - deadline).total_seconds())
+                    extension += deficit + (extension_minutes * 60)
+                else:
+                    extension += extension_minutes * 60
+                next_global_state = "open" if current_state == "closed" else current_state
+        elif action == "lock":
+            if current_state == "open":
+                paused_at = now
+            next_global_state = "locked"
+        elif action == "unlock":
+            if current_state == "closed":
+                started_at = now
+                paused_at = None
+                accumulated = 0
+                extension = 0
+                next_global_state = "open"
+            else:
+                if started_at is None:
+                    started_at = now
+                    paused_at = None
+                elif paused_at is not None:
+                    accumulated += max(0, int((now - paused_at).total_seconds()))
+                    paused_at = None
+                next_global_state = "open"
+        elif action == "close":
+            paused_at = None
+            next_global_state = "closed"
+        else:
+            raise HTTPException(422, f"Unsupported timer action: {action}")
+
+        effective_deadline = self._compute_global_deadline(started_at, duration_minutes, accumulated, extension)
+        event_map = {
+            "start": "started",
+            "pause": "paused",
+            "resume": "resumed",
+            "extend": "extended",
+            "lock": "locked",
+            "unlock": "unlocked",
+            "close": "closed",
+        }
+
+        target_round = next((r for r in rows if r["sequence"] == active_seq), rows[0])
+        for row in rows:
+            is_active_round = row["round_id"] == target_round["round_id"]
+            if next_global_state == "closed":
+                row_state = "closed"
+                legacy_status = "closed"
+                row_paused = None
+                row_deadline = effective_deadline
+            elif next_global_state == "locked":
+                row_state = "locked"
+                legacy_status = "locked"
+                row_paused = paused_at if is_active_round else None
+                row_deadline = None
+            elif is_active_round:
+                row_state = next_global_state
+                legacy_status = "open"
+                row_paused = paused_at if next_global_state == "paused" else None
+                row_deadline = None if next_global_state == "paused" else effective_deadline
+            else:
+                row_state = "locked"
+                legacy_status = "locked"
+                row_paused = None
+                row_deadline = None
+
+            updated_ctrl = self.connection.execute(
+                """update public.round_runtime_controls
+                   set state = %s,
+                       started_at = %s,
+                       paused_at = %s,
+                       accumulated_pause_seconds = %s,
+                       extension_seconds = %s,
+                       revision = revision + 1,
+                       updated_by = %s,
+                       updated_at = now()
+                   where round_id = %s
+                   returning revision""",
+                (row_state, started_at, row_paused, accumulated, extension, self.user.id, row["round_id"]),
+            ).fetchone()
+            self.connection.execute(
+                "update public.rounds set status = %s, starts_at = %s, ends_at = %s where id = %s",
+                (legacy_status, started_at if is_active_round else None, row_deadline, row["round_id"]),
+            )
+            if is_active_round:
+                self.connection.execute(
+                    """insert into public.round_timer_events
+                       (round_id, event_type, previous_revision, new_revision, extension_seconds, actor_user_id, reason, metadata)
+                       values (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (
+                        row["round_id"],
+                        event_map[action],
+                        row["revision"],
+                        updated_ctrl["revision"],
+                        extension_minutes * 60 if extension_minutes else None,
+                        self.user.id,
+                        reason,
+                        Jsonb({"global_timer": True, "active_round_sequence": active_seq, "duration_minutes": duration_minutes}),
+                    ),
+                )
+
+        self._sync_round2_session_deadlines(effective_deadline)
+        self.audit(
+            f"admin.competition_timer.{action}",
+            "competition_timer",
+            target_round["round_id"],
+            {
+                "reason": reason,
+                "active_round_sequence": active_seq,
+                "extension_minutes": extension_minutes,
+                "effective_deadline": effective_deadline.isoformat() if effective_deadline else None,
+            },
+        )
+        return self.competition_timer(duration_minutes=duration_minutes)
+
+    def switch_active_round(
+        self,
+        round_sequence: int,
+        reason: str = "Quick round switch by administrator",
+        duration_minutes: int = 120,
+    ) -> dict:
+        self.require("rounds.write")
+        rows = self.connection.execute(
+            """select r.id as round_id, r.sequence, r.title, c.*
+               from public.rounds r
+               join public.round_runtime_controls c on c.round_id = r.id
+               order by r.sequence
+               for update of c"""
+        ).fetchall()
+        target = next((r for r in rows if r["sequence"] == round_sequence), None)
+        if not target:
+            raise HTTPException(404, f"Round {round_sequence} not found.")
+
+        current = self.competition_timer(duration_minutes=duration_minutes)
+        now = datetime.now(timezone.utc)
+        started_at: datetime | None = current["started_at"]
+        paused_at: datetime | None = current["paused_at"]
+        accumulated = int(current["accumulated_pause_seconds"] or 0)
+        extension = int(current["extension_seconds"] or 0)
+        global_state = current["state"]
+
+        if started_at is None or global_state == "closed":
+            started_at = now
+            paused_at = None
+            accumulated = 0 if global_state == "closed" else accumulated
+            extension = 0 if global_state == "closed" else extension
+            target_state = "open"
+        elif global_state == "paused":
+            target_state = "paused"
+        elif global_state == "locked":
+            target_state = "locked"
+            paused_at = paused_at or now
+        else:
+            target_state = "open"
+
+        effective_deadline = self._compute_global_deadline(started_at, duration_minutes, accumulated, extension)
+
+        for row in rows:
+            is_target = row["round_id"] == target["round_id"]
+            if is_target:
+                row_state = target_state
+                legacy_status = "open" if target_state in {"open", "paused"} else "locked"
+                row_paused = paused_at if target_state in {"paused", "locked"} else None
+                row_deadline = effective_deadline if target_state == "open" else None
+            else:
+                row_state = "locked"
+                legacy_status = "locked"
+                row_paused = None
+                row_deadline = None
+
+            updated_ctrl = self.connection.execute(
+                """update public.round_runtime_controls
+                   set state = %s,
+                       started_at = %s,
+                       paused_at = %s,
+                       accumulated_pause_seconds = %s,
+                       extension_seconds = %s,
+                       revision = revision + 1,
+                       updated_by = %s,
+                       updated_at = now()
+                   where round_id = %s
+                   returning revision""",
+                (row_state, started_at, row_paused, accumulated, extension, self.user.id, row["round_id"]),
+            ).fetchone()
+            self.connection.execute(
+                "update public.rounds set status = %s, starts_at = %s, ends_at = %s where id = %s",
+                (legacy_status, started_at if is_target else None, row_deadline, row["round_id"]),
+            )
+            if is_target:
+                event_type = "opened" if target_state == "open" else "paused" if target_state == "paused" else "locked"
+                self.connection.execute(
+                    """insert into public.round_timer_events
+                       (round_id, event_type, previous_revision, new_revision, extension_seconds, actor_user_id, reason, metadata)
+                       values (%s, %s, %s, %s, null, %s, %s, %s)""",
+                    (
+                        row["round_id"],
+                        event_type,
+                        row["revision"],
+                        updated_ctrl["revision"],
+                        self.user.id,
+                        reason,
+                        Jsonb({"global_timer": True, "switched_to_round": round_sequence}),
+                    ),
+                )
+
+        if round_sequence == 2:
+            self._sync_round2_session_deadlines(effective_deadline)
+
+        self.audit(
+            "admin.round.quick_switched",
+            "round",
+            target["round_id"],
+            {
+                "round_sequence": round_sequence,
+                "reason": reason,
+                "effective_deadline": effective_deadline.isoformat() if effective_deadline else None,
+            },
+        )
+        return self.competition_timer(duration_minutes=duration_minutes)
+
+    def leaderboard(self) -> dict:
+        if self.role == "support":
+            self.require("monitor.read")
+        else:
+            self.require("submissions.read")
+
+        reg = self.connection.execute(
+            """select to_regclass('public.round3_team_scores') as r3_scores,
+                      to_regclass('public.competition_round_scores') as comp_scores,
+                      to_regclass('private.round2_contract_evaluations') as r2_evals"""
+        ).fetchone() or {}
+        has_r3_scores = bool(reg.get("r3_scores"))
+        has_comp_scores = bool(reg.get("comp_scores"))
+        has_r2_evals = bool(reg.get("r2_evals"))
+
+        r3_cte = (
+            "select team_id, round3_score::numeric as r3_pts, round3_complete from public.round3_team_scores"
+            if has_r3_scores
+            else "select null::uuid as team_id, null::numeric as r3_pts, false as round3_complete where false"
+        )
+        comp_cte = (
+            "select team_id, round_number, points::numeric as pts, is_placeholder from public.competition_round_scores"
+            if has_comp_scores
+            else "select null::uuid as team_id, null::int as round_number, null::numeric as pts, true as is_placeholder where false"
+        )
+        r2_eval_join = (
+            "left join private.round2_contract_evaluations r2e on r2e.contract_id = lc.id"
+            if has_r2_evals
+            else "left join (select null::uuid as contract_id, null::jsonb as compliance_evaluation) r2e on false"
+        )
+
+        rows = self.connection.execute(
+            f"""with r3_unified as ({r3_cte}),
+                comp_pts as ({comp_cte}),
+                official_scores as (
+                    select sc.team_id, r.sequence,
+                           coalesce(sc.total_score, sc.automated_score)::numeric as score_val
+                    from public.scores sc
+                    join public.rounds r on r.id = sc.round_id
+                ),
+                r1_latest as (
+                    select distinct on (s.team_id)
+                           s.team_id, s.id as submission_id, s.structured_answer, s.code,
+                           er.automated_score::numeric as eval_score,
+                           coalesce((select jsonb_agg(jsonb_build_object('original_filename', sf.original_filename))
+                                     from public.submission_files sf where sf.submission_id = s.id), '[]'::jsonb) as files
+                    from public.submissions s
+                    join public.challenges c on c.id = s.challenge_id
+                    join public.rounds r on r.id = c.round_id and r.sequence = 1
+                    left join public.evaluation_results er on er.submission_id = s.id
+                    order by s.team_id, s.version desc
+                ),
+                r1_draft as (
+                    select distinct sd.team_id
+                    from public.submission_drafts sd
+                    join public.challenges c on c.id = sd.challenge_id
+                    join public.rounds r on r.id = c.round_id and r.sequence = 1
+                ),
+                r2_latest as (
+                    select distinct on (lc.team_id)
+                           lc.team_id, lc.id as contract_id, lc.treasury_amount, lc.total_allocated,
+                           lc.remaining_treasury, lc.portfolio_evaluation,
+                           r2e.compliance_evaluation
+                    from public.loan_contracts lc
+                    {r2_eval_join}
+                    order by lc.team_id, lc.finalized_at desc
+                ),
+                r3_session as (
+                    select gs.team_id,
+                           max(case when gs.turn_status = 'finalized' then 1 else 0 end) as is_finalized
+                    from public.round3_game_sessions gs
+                    group by gs.team_id
+                )
+                select t.id as team_id,
+                       t.name as team_name,
+                       t.status,
+                       a.login_id,
+                       sc1.score_val as r1_official_score,
+                       c1.pts as r1_comp_score,
+                       c1.is_placeholder as r1_is_placeholder,
+                       r1.eval_score as r1_eval_score,
+                       r1.structured_answer as r1_structured,
+                       r1.code as r1_code,
+                       r1.files as r1_files,
+                       r1.submission_id as r1_sub_id,
+                       (r1d.team_id is not null) as r1_has_draft,
+                       sc2.score_val as r2_official_score,
+                       c2.pts as r2_comp_score,
+                       c2.is_placeholder as r2_is_placeholder,
+                       r2.contract_id as r2_contract_id,
+                       r2.treasury_amount as r2_treasury,
+                       r2.total_allocated as r2_allocated,
+                       r2.remaining_treasury as r2_remaining,
+                       r2.portfolio_evaluation as r2_portfolio,
+                       r2.compliance_evaluation as r2_compliance,
+                       sc3.score_val as r3_official_score,
+                       r3u.r3_pts as r3_unified_score,
+                       r3u.round3_complete as r3_unified_complete,
+                       r3s.is_finalized as r3_is_finalized,
+                       (r3s.team_id is not null) as r3_has_session
+                from public.teams t
+                left join private.team_login_accounts a on a.team_id = t.id
+                left join official_scores sc1 on sc1.team_id = t.id and sc1.sequence = 1
+                left join comp_pts c1 on c1.team_id = t.id and c1.round_number = 1
+                left join r1_latest r1 on r1.team_id = t.id
+                left join r1_draft r1d on r1d.team_id = t.id
+                left join official_scores sc2 on sc2.team_id = t.id and sc2.sequence = 2
+                left join comp_pts c2 on c2.team_id = t.id and c2.round_number = 2
+                left join r2_latest r2 on r2.team_id = t.id
+                left join official_scores sc3 on sc3.team_id = t.id and sc3.sequence = 3
+                left join r3_unified r3u on r3u.team_id = t.id
+                left join r3_session r3s on r3s.team_id = t.id
+                where t.status <> 'archived'"""
+        ).fetchall()
+
+        entries: list[dict] = []
+        for row in rows:
+            r1_score: float | None = None
+            if row["r1_official_score"] is not None:
+                r1_score = round(float(row["r1_official_score"]), 2)
+            elif row["r1_eval_score"] is not None:
+                r1_score = round(float(row["r1_eval_score"]), 2)
+            elif row["r1_sub_id"] is not None:
+                computed_r1, _ = compute_round1_evaluation(
+                    row["r1_structured"] or {}, row["r1_code"], row["r1_files"] or []
+                )
+                r1_score = round(float(computed_r1), 2)
+            elif row["r1_comp_score"] is not None and not row["r1_is_placeholder"]:
+                r1_score = round(float(row["r1_comp_score"]), 2)
+
+            r1_status = (
+                "submitted"
+                if row["r1_sub_id"] is not None or r1_score is not None
+                else "in_progress"
+                if row["r1_has_draft"]
+                else "not_started"
+            )
+
+            r2_score: float | None = None
+            if row["r2_official_score"] is not None:
+                r2_score = round(float(row["r2_official_score"]), 2)
+            elif row["r2_comp_score"] is not None and not row["r2_is_placeholder"]:
+                r2_score = round(float(row["r2_comp_score"]), 2)
+            elif row["r2_contract_id"] is not None:
+                computed_r2, _ = compute_round2_evaluation(
+                    portfolio_evaluation=row["r2_portfolio"] if isinstance(row["r2_portfolio"], dict) else None,
+                    compliance_evaluation=row["r2_compliance"] if isinstance(row["r2_compliance"], dict) else None,
+                    treasury_amount=row["r2_treasury"],
+                    total_allocated=row["r2_allocated"],
+                    remaining_treasury=row["r2_remaining"],
+                )
+                r2_score = round(float(computed_r2), 2)
+
+            r2_status = "finalized" if row["r2_contract_id"] is not None or r2_score is not None else "not_started"
+
+            r3_score: float | None = None
+            if row["r3_official_score"] is not None:
+                r3_score = round(float(row["r3_official_score"]), 2)
+            elif row["r3_unified_score"] is not None:
+                r3_score = round(float(row["r3_unified_score"]), 2)
+
+            r3_status = (
+                "completed"
+                if row["r3_is_finalized"] == 1 or row["r3_unified_complete"]
+                else "in_progress"
+                if row["r3_has_session"] or r3_score is not None
+                else "not_started"
+            )
+
+            scored_values = [val for val in (r1_score, r2_score, r3_score) if val is not None]
+            total_score = round(sum(scored_values), 2)
+            entries.append({
+                "team_id": row["team_id"],
+                "team_name": row["team_name"],
+                "login_id": row["login_id"],
+                "status": row["status"],
+                "round_1_score": r1_score,
+                "round_2_score": r2_score,
+                "round_3_score": r3_score,
+                "round_1_status": r1_status,
+                "round_2_status": r2_status,
+                "round_3_status": r3_status,
+                "total_score": total_score,
+                "completed_rounds": len(scored_values),
+            })
+
+        entries.sort(
+            key=lambda item: (
+                -item["total_score"],
+                -item["completed_rounds"],
+                -(item["round_3_score"] if item["round_3_score"] is not None else -1.0),
+                -(item["round_2_score"] if item["round_2_score"] is not None else -1.0),
+                -(item["round_1_score"] if item["round_1_score"] is not None else -1.0),
+                str(item["team_name"]).lower(),
+            )
+        )
+        for idx, item in enumerate(entries, start=1):
+            item["rank"] = idx
+
+        latest = self.connection.execute(
+            "select id,status,created_at,published_at from public.results_publications order by created_at desc limit 1"
+        ).fetchone()
+        return {
+            "leaderboard": entries,
+            "latest_publication": latest,
+            "server_time": datetime.now(timezone.utc),
+        }
+
     def team_submission_review(self, team_id: UUID) -> dict:
         self.require("submissions.read")
         if self.role == "judge":
@@ -602,30 +1217,31 @@ class AdminRepository:
 
     def results(self) -> dict:
         self.require("submissions.read")
-        rows = self.connection.execute(
-            """select t.id team_id,t.name team_name,r.id round_id,r.sequence,r.title,
-                      coalesce(s.automated_score, (
-                        select er.automated_score from public.submissions sub
-                        join public.challenges c on c.id=sub.challenge_id
-                        left join public.evaluation_results er on er.submission_id=sub.id
-                        where sub.team_id=t.id and c.round_id=r.id order by sub.version desc limit 1
-                      )) automated_score,
-                      s.manual_score,
-                      coalesce(s.total_score, s.automated_score, (
-                        select er.automated_score from public.submissions sub
-                        join public.challenges c on c.id=sub.challenge_id
-                        left join public.evaluation_results er on er.submission_id=sub.id
-                        where sub.team_id=t.id and c.round_id=r.id order by sub.version desc limit 1
-                      )) total_score,
-                      s.released_at,s.updated_at
-               from public.teams t cross join public.rounds r
-               left join public.scores s on s.team_id=t.id and s.round_id=r.id
-               order by t.name,r.sequence"""
-        ).fetchall()
-        latest = self.connection.execute(
-            "select id,status,created_at,published_at from public.results_publications order by created_at desc limit 1"
-        ).fetchone()
-        return {"rows": rows, "latest_publication": latest}
+        board = self.leaderboard()
+        rounds_meta = self.connection.execute("select id, sequence, title from public.rounds order by sequence").fetchall()
+        flat_rows: list[dict] = []
+        for team in board["leaderboard"]:
+            for r in rounds_meta:
+                seq = int(r["sequence"])
+                score_val = team.get(f"round_{seq}_score")
+                flat_rows.append({
+                    "team_id": team["team_id"],
+                    "team_name": team["team_name"],
+                    "round_id": r["id"],
+                    "sequence": seq,
+                    "title": r["title"],
+                    "automated_score": score_val,
+                    "manual_score": None,
+                    "total_score": score_val,
+                    "released_at": None,
+                    "updated_at": board["server_time"],
+                })
+        return {
+            "rows": flat_rows,
+            "leaderboard": board["leaderboard"],
+            "latest_publication": board["latest_publication"],
+            "server_time": board["server_time"],
+        }
 
     def settings_summary(self) -> dict:
         self.require("rounds.write")

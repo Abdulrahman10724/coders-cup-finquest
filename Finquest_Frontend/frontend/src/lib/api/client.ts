@@ -8,18 +8,75 @@ export class ApiError extends Error {
 }
 
 const inFlightReads = new Map<string, Promise<unknown>>();
+const shortReadCache = new Map<string, { value: unknown; expiresAt: number }>();
+const READ_CACHE_TTL_MS = 2_000;
+
+let cachedAuth: { accessToken: string; userId: string; expiresAt: number } | null = null;
+let authListenerBound = false;
+
+async function resolveSessionFast(): Promise<{ accessToken: string; userId: string }> {
+  const now = Date.now();
+  if (cachedAuth && now < cachedAuth.expiresAt) {
+    return cachedAuth;
+  }
+  const supabase = createClient();
+  if (!authListenerBound && supabase?.auth && "onAuthStateChange" in supabase.auth) {
+    authListenerBound = true;
+    supabase.auth.onAuthStateChange((_event: unknown, session: any) => {
+      if (session?.access_token && session.user?.id) {
+        const jwtExpMs = session.expires_at ? session.expires_at * 1000 - 5_000 : Date.now() + 15_000;
+        cachedAuth = {
+          accessToken: session.access_token,
+          userId: session.user.id,
+          expiresAt: Math.min(Date.now() + 15_000, jwtExpMs),
+        };
+      } else {
+        cachedAuth = null;
+        shortReadCache.clear();
+      }
+    });
+  }
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    cachedAuth = null;
+    throw new ApiError("Your session has expired. Sign in again.", 401, "session_expired");
+  }
+  const jwtExpMs = session.expires_at ? session.expires_at * 1000 - 5_000 : now + 15_000;
+  cachedAuth = {
+    accessToken: session.access_token,
+    userId: session.user.id,
+    expiresAt: Math.min(now + 15_000, jwtExpMs),
+  };
+  return cachedAuth;
+}
+
+export function invalidateApiCache() {
+  shortReadCache.clear();
+}
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const { data: { session } } = await createClient().auth.getSession();
-  if (!session?.access_token) throw new ApiError("Your session has expired. Sign in again.", 401, "session_expired");
+  const { accessToken, userId } = await resolveSessionFast();
   const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${session.access_token}`);
+  headers.set("Authorization", `Bearer ${accessToken}`);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const method = (init.method ?? "GET").toUpperCase();
-  const key = method === "GET" && !init.signal ? `${session.user.id}:${path}` : "";
+  if (method !== "GET") {
+    shortReadCache.clear();
+  }
+  const key = method === "GET" && !init.signal ? `${userId}:${path}` : "";
+  if (key) {
+    const hit = shortReadCache.get(key);
+    if (hit && Date.now() < hit.expiresAt) {
+      return hit.value as T;
+    }
+  }
   const execute = async () => {
     const response = await fetch(`${getPublicConfig().apiBaseUrl}${path}`, { ...init, headers, cache: "no-store" });
     if (!response.ok) {
+      if (response.status === 401) {
+        cachedAuth = null;
+        shortReadCache.clear();
+      }
       let message = "The request could not be completed.";
       let code = "request_failed";
       try {
@@ -44,7 +101,11 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       }
       throw new ApiError(message, response.status, code);
     }
-    return response.json() as Promise<T>;
+    const parsed = (await response.json()) as T;
+    if (key && !path.startsWith("/executions/")) {
+      shortReadCache.set(key, { value: parsed, expiresAt: Date.now() + READ_CACHE_TTL_MS });
+    }
+    return parsed;
   };
   if (!key) return execute();
   const existing = inFlightReads.get(key) as Promise<T> | undefined;
@@ -58,6 +119,7 @@ export const competitionApi = {
   me: () => apiRequest<import("@/types/api").MeResponse>("/me"),
   bootstrap: () => apiRequest<{ me: import("@/types/api").MeResponse; rounds: import("@/types/api").RoundSummary[]; story_events: import("@/types/api").StoryEvent[] }>("/bootstrap"),
   rounds: () => apiRequest<import("@/types/api").RoundSummary[]>("/rounds"),
+  officialTimers: () => apiRequest<import("@/types/api").OfficialTimersResponse>("/rounds/official-timers"),
   round: (id: string) => apiRequest<import("@/types/api").RoundDetail>(`/rounds/${id}`),
   challenges: () => apiRequest<import("@/types/api").Challenge[]>("/challenges"),
   challenge: (id: string) => apiRequest<import("@/types/api").Challenge>(`/challenges/${id}`),
@@ -81,6 +143,12 @@ export const executionApi = {
   create: (payload: import("@/types/api").ExecutionCreate, signal?: AbortSignal) =>
     apiRequest<import("@/types/api").ExecutionRecord>("/executions", {
       method: "POST", body: JSON.stringify(payload), signal,
+    }),
+  workbenchRun: (payload: { challenge_id?: string; source_code: string; dataset_ids?: string[] }, signal?: AbortSignal) =>
+    apiRequest<import("@/types/api").WorkbenchRunResponse>("/executions/workbench-run", {
+      method: "POST",
+      body: JSON.stringify({ language: "python", ...payload }),
+      signal,
     }),
   history: (challengeId: string, limit = 20, offset = 0, signal?: AbortSignal) => {
     const query = new URLSearchParams({ challenge_id: challengeId, limit: String(limit), offset: String(offset) });

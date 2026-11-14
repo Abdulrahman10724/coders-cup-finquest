@@ -14,6 +14,54 @@ export interface RoundControl {
   effective_deadline: string | null; extension_seconds: number;
 }
 
+export interface CompetitionTimerState {
+  state: "locked" | "open" | "paused" | "closed";
+  total_duration_minutes: number;
+  started_at: string | null;
+  paused_at: string | null;
+  accumulated_pause_seconds: number;
+  extension_seconds: number;
+  effective_deadline: string | null;
+  remaining_seconds: number;
+  active_round_sequence: number;
+  active_round_id: string | null;
+  active_round_title: string;
+  revision: number;
+  server_time: string;
+  rounds: Array<{
+    round_id: string;
+    sequence: number;
+    slug: string;
+    title: string;
+    state: string;
+    is_active: boolean;
+    revision: number;
+    effective_deadline: string | null;
+  }>;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  team_id: string;
+  team_name: string;
+  login_id: string | null;
+  status: string;
+  round_1_score: number | null;
+  round_2_score: number | null;
+  round_3_score: number | null;
+  round_1_status: string;
+  round_2_status: string;
+  round_3_status: string;
+  total_score: number;
+  completed_rounds: number;
+}
+
+export interface LeaderboardResponse {
+  leaderboard: LeaderboardEntry[];
+  latest_publication: Record<string, unknown> | null;
+  server_time: string;
+}
+
 export const adminApi = {
   me: () => apiRequest<AdminIdentity>("/admin/me"),
   dashboard: () => apiRequest<Record<string, unknown>>("/admin/dashboard"),
@@ -29,6 +77,19 @@ export const adminApi = {
     apiRequest<Record<string, unknown>>("/admin/schedule", { method: "PUT", body: JSON.stringify({ rounds, expected_revision }) }),
   publishSchedule: (id: string, revision: number) => apiRequest<Record<string, unknown>>(`/admin/schedule/${id}/publish?expected_revision=${revision}`, { method: "POST" }),
   controls: () => apiRequest<RoundControl[]>("/admin/round-control"),
+  competitionTimer: () => apiRequest<CompetitionTimerState>("/admin/competition-timer"),
+  controlCompetitionTimer: (payload: {
+    action: "start" | "pause" | "resume" | "lock" | "unlock" | "close" | "extend";
+    expected_revision?: number;
+    reason?: string;
+    extension_minutes?: number;
+  }) => apiRequest<CompetitionTimerState>("/admin/competition-timer", { method: "POST", body: JSON.stringify(payload) }),
+  switchRound: (roundSequence: 1 | 2 | 3, reason = "Quick round switch by administrator") =>
+    apiRequest<CompetitionTimerState>("/admin/round-switch", {
+      method: "POST",
+      body: JSON.stringify({ round_sequence: roundSequence, reason }),
+    }),
+  leaderboard: () => apiRequest<LeaderboardResponse>("/admin/leaderboard"),
   content: () => apiRequest<{ source: { key: string; version: number; type: string; state: string; action: string }[]; database: Record<string, unknown>[] }>("/admin/content"),
   publishApprovedContent: () => apiRequest<{ published: { key: string; version: number }[] }>("/admin/content/publish-approved", { method: "POST" }),
   control: (roundId: string, payload: { action: string; expected_revision: number; reason: string; extension_minutes?: number }) =>

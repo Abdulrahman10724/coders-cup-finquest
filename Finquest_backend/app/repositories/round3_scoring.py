@@ -99,6 +99,25 @@ class Round3ScoringRepository:
                 return None
             raise
         if row is None:
+            try:
+                fallback = self.connection.execute(
+                    """select coalesce(sc.total_score, sc.automated_score) as pts
+                       from public.scores sc
+                       join public.rounds r on r.id = sc.round_id
+                       where sc.team_id = %s and r.sequence = %s
+                       limit 1""",
+                    (team_id, round_number),
+                ).fetchone()
+                if fallback and fallback["pts"] is not None:
+                    return PreviousRoundPoints(
+                        round_number=round_number,
+                        points=quantize(Decimal(str(fallback["pts"]))),
+                        is_placeholder=False,
+                        source="official_round_scores",
+                        notes=None,
+                    )
+            except Exception:
+                pass
             return None
         return PreviousRoundPoints(
             round_number=int(row["round_number"]),
@@ -304,6 +323,19 @@ class Round3ScoringRepository:
                 round3.complete,
             ),
         )
+        if round3.round3_score is not None:
+            r3_round = self.connection.execute(
+                "select id from public.rounds where sequence = 3 limit 1"
+            ).fetchone()
+            if r3_round:
+                self.connection.execute(
+                    """insert into public.scores(team_id, round_id, automated_score, updated_at)
+                       values (%s, %s, %s, now())
+                       on conflict (team_id, round_id) do update set
+                         automated_score = excluded.automated_score,
+                         updated_at = now()""",
+                    (team_id, r3_round["id"], round3.round3_score),
+                )
 
     def refresh_and_persist(self, team_id: UUID | None = None) -> ScoreSummary:
         tid = team_id or self.team_id()

@@ -128,10 +128,21 @@ class CompetitionRepository:
         ).fetchall()
 
     def challenge(self, challenge_id: UUID) -> dict:
-        rows = [row for row in self.challenges() if row["id"] == challenge_id]
-        if not rows:
+        team_id = self.participant()["team_id"]
+        row = self.connection.execute(
+            """select c.id, coalesce(c.slug,c.id::text) slug, c.round_id, c.title, c.description,
+                      c.provider, c.briefing, c.deliverables, c.evaluation_criteria,
+                      c.configuration, c.dataset_id, r.ends_at as deadline,
+                      (select s.status from public.submissions s where s.team_id=%s and s.challenge_id=c.id
+                         order by s.version desc limit 1) submission_status
+               from public.challenges c join public.rounds r on r.id=c.round_id
+               where c.id=%s and c.published_at<=now() and r.status in ('open','closed')
+                 and (r.starts_at is null or r.starts_at<=now())""",
+            (team_id, challenge_id),
+        ).fetchone()
+        if not row:
             raise HTTPException(404, "Challenge not found or not released.")
-        return rows[0]
+        return row
 
     def _ensure_open_challenge(self, challenge_id: UUID) -> dict:
         challenge = self.connection.execute(
@@ -155,24 +166,38 @@ class CompetitionRepository:
     def official_timers(self) -> dict:
         self.participant()
         rows = self.connection.execute(
-            """select r.id round_id,r.sequence,r.title,rc.state,rc.revision,rc.started_at,rc.paused_at,
+            """select r.id round_id,r.sequence,r.title,r.ends_at,rc.state,rc.revision,rc.started_at,rc.paused_at,
                       sr.allocated_minutes,rc.extension_seconds,rc.accumulated_pause_seconds,
-                      case when rc.started_at is null or sr.allocated_minutes is null then null
-                           else rc.started_at + make_interval(mins=>sr.allocated_minutes)
-                             + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds) end effective_deadline,
-                      case when rc.state='paused' then greatest(0,extract(epoch from
-                           (rc.started_at + make_interval(mins=>sr.allocated_minutes)
+                      case when rc.started_at is null then r.ends_at
+                           else coalesce(
+                             r.ends_at,
+                             rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
+                               + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds)
+                           ) end effective_deadline,
+                      case when rc.state='paused' and rc.started_at is not null and rc.paused_at is not null then greatest(0,extract(epoch from
+                           (rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
                             + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds)-rc.paused_at)))::bigint
                            when rc.state='open' then greatest(0,extract(epoch from
-                           (rc.started_at + make_interval(mins=>sr.allocated_minutes)
-                            + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds)-now())))::bigint
+                           (coalesce(
+                             r.ends_at,
+                             rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
+                               + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds)
+                           )-now())))::bigint
                            else null end remaining_seconds
                from public.rounds r join public.round_runtime_controls rc on rc.round_id=r.id
                left join public.competition_schedules s on s.status='published'
                left join public.competition_schedule_rounds sr on sr.schedule_id=s.id and sr.round_id=r.id
                order by r.sequence"""
         ).fetchall()
-        return {"server_time": datetime.now(timezone.utc), "rounds": rows}
+        active = next((r for r in rows if r["state"] in {"open", "paused"}), None)
+        return {
+            "server_time": datetime.now(timezone.utc),
+            "active_round_sequence": active["sequence"] if active else None,
+            "effective_deadline": active["effective_deadline"] if active else None,
+            "remaining_seconds": active["remaining_seconds"] if active else None,
+            "state": active["state"] if active else "locked",
+            "rounds": rows,
+        }
 
     def datasets(self) -> list[dict]:
         self.participant()
@@ -187,19 +212,23 @@ class CompetitionRepository:
         ).fetchall()
 
     def dataset(self, dataset_id: UUID) -> dict:
-        rows = [row for row in self.datasets() if row["id"] == dataset_id]
-        if not rows:
-            raise HTTPException(404, "Dataset not found or not released.")
-        row = rows[0]
-        storage = self.connection.execute(
-            "select storage_path from public.datasets where id=%s", (dataset_id,)
+        self.participant()
+        row = self.connection.execute(
+            """select d.id,d.name,d.round_id,r.title round_title,c.id challenge_id,d.description,
+                      d.original_filename,d.media_type,d.size_bytes,d.row_count,d.column_count,d.storage_path
+               from public.datasets d join public.rounds r on r.id=d.round_id
+               left join public.challenges c on c.dataset_id=d.id and c.published_at<=now()
+               where d.id=%s and d.visibility='released' and r.status in ('open','closed')
+                 and (r.starts_at is null or r.starts_at<=now())""",
+            (dataset_id,),
         ).fetchone()
-        row["storage_path"] = storage["storage_path"]
+        if not row:
+            raise HTTPException(404, "Dataset not found or not released.")
         return row
 
     def save_draft(self, challenge_id: UUID, answer: dict, code: str | None,
                    expected_revision: int | None) -> dict:
-        self._ensure_open_challenge(challenge_id)
+        challenge = self._ensure_open_challenge(challenge_id)
         team_id = self.participant()["team_id"]
         current = self.connection.execute(
             "select revision from public.submission_drafts where team_id=%s and challenge_id=%s for update",
@@ -207,13 +236,19 @@ class CompetitionRepository:
         ).fetchone()
         if expected_revision is not None and (not current or current["revision"] != expected_revision):
             raise HTTPException(409, "The draft changed in another session. Reload before saving again.")
-        return self.connection.execute(
+        saved = self.connection.execute(
             """insert into public.submission_drafts(team_id,challenge_id,structured_answer,code)
                values(%s,%s,%s,%s) on conflict(team_id,challenge_id) do update set
                  structured_answer=excluded.structured_answer, code=excluded.code,
                  revision=submission_drafts.revision+1, updated_at=now()
                returning *""", (team_id, challenge_id, Jsonb(answer), code),
         ).fetchone()
+        files = self.connection.execute(
+            """select id,original_filename,media_type,size_bytes,created_at
+               from public.submission_draft_files where draft_id=%s order by created_at""",
+            (saved["id"],),
+        ).fetchall()
+        return {**saved, "challenge_title": challenge["title"], "files": files}
 
     def ensure_draft(self, challenge_id: UUID) -> dict:
         self._ensure_open_challenge(challenge_id)
@@ -236,22 +271,33 @@ class CompetitionRepository:
     def submissions(self) -> dict:
         team_id = self.participant()["team_id"]
         drafts = self.connection.execute(
-            """select d.*,c.title challenge_title from public.submission_drafts d
-               join public.challenges c on c.id=d.challenge_id where d.team_id=%s order by d.updated_at desc""",
+            """select d.*, c.title challenge_title,
+                      coalesce((
+                        select jsonb_agg(jsonb_build_object(
+                          'id', sf.id, 'original_filename', sf.original_filename,
+                          'media_type', sf.media_type, 'size_bytes', sf.size_bytes, 'created_at', sf.created_at
+                        ) order by sf.created_at)
+                        from public.submission_draft_files sf where sf.draft_id = d.id
+                      ), '[]'::jsonb) as files
+               from public.submission_drafts d
+               join public.challenges c on c.id=d.challenge_id
+               where d.team_id=%s order by d.updated_at desc""",
             (team_id,),
         ).fetchall()
         finals = self.connection.execute(
-            """select s.*,c.title challenge_title from public.submissions s
-               join public.challenges c on c.id=s.challenge_id where s.team_id=%s
+            """select s.*, c.title challenge_title,
+                      coalesce((
+                        select jsonb_agg(jsonb_build_object(
+                          'id', sf.id, 'original_filename', sf.original_filename,
+                          'media_type', sf.media_type, 'size_bytes', sf.size_bytes, 'created_at', sf.created_at
+                        ) order by sf.created_at)
+                        from public.submission_files sf where sf.submission_id = s.id
+                      ), '[]'::jsonb) as files
+               from public.submissions s
+               join public.challenges c on c.id=s.challenge_id
+               where s.team_id=%s
                order by s.submitted_at desc""", (team_id,),
         ).fetchall()
-        for record, draft in [(row, True) for row in drafts] + [(row, False) for row in finals]:
-            table = "submission_draft_files" if draft else "submission_files"
-            key = "draft_id" if draft else "submission_id"
-            record["files"] = self.connection.execute(
-                f"select id,original_filename,media_type,size_bytes,created_at from public.{table} where {key}=%s order by created_at",
-                (record["id"],),
-            ).fetchall()
         return {"drafts": drafts, "submissions": finals}
 
     def finalize(self, challenge_id: UUID, idempotency_key: UUID) -> dict:

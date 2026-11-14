@@ -21,8 +21,8 @@ import {
 } from "lucide-react";
 import { PythonCodeEditor } from "@/features/execution/python-code-editor";
 import { useExecutionSession } from "@/features/execution/use-execution-session";
-import { apiRequest, executionApi } from "@/lib/api/client";
-import type { Challenge, RoundSummary } from "@/types/api";
+import { ApiError, apiRequest, competitionApi, executionApi } from "@/lib/api/client";
+import type { Challenge, RoundSummary, WorkbenchExportedFile } from "@/types/api";
 
 interface ExecutionOutput {
   stdout: string;
@@ -143,31 +143,81 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
 
 const MINIMAL_STARTER_CODE = `# Gringotts Forensic Python Workbench
 # Master dataset is mounted as: gringotts_ledger_r1.csv
-import csv
+import pandas as pd
+import numpy as np
 
-with open('gringotts_ledger_r1.csv', 'r') as f:
-    reader = list(csv.DictReader(f))
+# 1. Load transaction ledger
+df = pd.read_csv('gringotts_ledger_r1.csv')
+print(f"Loaded {len(df)} transactions across {len(df.columns)} columns.")
+print(df.head(3))
 
-print(f"Loaded {len(reader)} rows from gringotts_ledger_r1.csv")
+# 2. Forensic audit: detect duplicate tx_code records
+duplicates = np.sum(df.duplicated(subset=['tx_code'], keep='first'))
+print(f"Duplicate transactions identified: {duplicates}")
 
-# Build your continuous forensic audit pipeline below:
-# All operations (Q1 to Q7 cleaning and exports) can be scripted here.
+# 3. Clean and export ledger (auto-detected for download & Stage 8 attach)
+cleaned_df = df.drop_duplicates(subset=['tx_code'], keep='first').copy()
+cleaned_df.to_csv('cleaned_ledger.csv', index=False)
+print("Cleaned ledger exported successfully as 'cleaned_ledger.csv'.")
 `;
 
 // Isolated timer component so 1-second countdown ticks do NOT re-render the main audit interface
-const HeaderTimer = memo(function HeaderTimer() {
-  const [seconds, setSeconds] = useState(24 * 60 + 15);
+const HeaderTimer = memo(function HeaderTimer({ endsAt }: { endsAt?: string | null }) {
+  const [seconds, setSeconds] = useState<number>(() => {
+    if (endsAt) {
+      const diff = Math.floor((new Date(endsAt).getTime() - Date.now()) / 1000);
+      if (diff > 0) return diff;
+    }
+    return 120 * 60;
+  });
+  const [timerPaused, setTimerPaused] = useState(false);
+
   useEffect(() => {
+    if (!endsAt) return;
+    const diff = Math.max(0, Math.floor((new Date(endsAt).getTime() - Date.now()) / 1000));
+    setSeconds(diff);
+  }, [endsAt]);
+
+  useEffect(() => {
+    let active = true;
+    const syncOfficial = () => {
+      if (document.visibilityState !== "visible") return;
+      competitionApi.officialTimers?.()
+        .then((res) => {
+          if (!active) return;
+          if (typeof res.remaining_seconds === "number") {
+            setSeconds(Math.max(0, res.remaining_seconds));
+          } else if (res.effective_deadline) {
+            const offset = new Date(res.server_time).getTime() - Date.now();
+            setSeconds(Math.max(0, Math.floor((new Date(res.effective_deadline).getTime() - (Date.now() + offset)) / 1000)));
+          }
+          setTimerPaused(res.state === "paused" || res.state === "locked");
+        })
+        .catch(() => undefined);
+    };
+    syncOfficial();
+    const poll = setInterval(syncOfficial, 12_000);
+    return () => {
+      active = false;
+      clearInterval(poll);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (timerPaused) return;
     const t = setInterval(() => setSeconds((s) => (s > 0 ? s - 1 : 0)), 1000);
     return () => clearInterval(t);
-  }, []);
-  const mins = String(Math.floor(seconds / 60)).padStart(2, "0");
+  }, [timerPaused]);
+
+  const hrs = Math.floor(seconds / 3600);
+  const mins = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
   const secs = String(seconds % 60).padStart(2, "0");
+  const formatted = hrs > 0 ? `${String(hrs).padStart(2, "0")}:${mins}:${secs}` : `${mins}:${secs}`;
   return (
     <div className="r1-timer-text-block">
-      <span className="r1-timer-label">TIME REMAINING:</span>
+      <span className="r1-timer-label">{timerPaused ? "TIMER PAUSED:" : "TIME REMAINING:"}</span>
       <span className="r1-timer-digits" id="countdownDisplay">
-        {mins}:{secs}
+        {formatted}
       </span>
     </div>
   );
@@ -280,6 +330,7 @@ export function RoundOneAuditInterface({
     rowCount: number;
     content: string;
   } | null>(null);
+  const [exportedCsvFiles, setExportedCsvFiles] = useState<WorkbenchExportedFile[]>([]);
   const processedExecutionRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -314,7 +365,7 @@ export function RoundOneAuditInterface({
     }, 0);
 
     const cleaned = executionResult.artifacts.find(
-      (artifact) => artifact.filename.toLowerCase() === "cleaned_ledger.csv",
+      (artifact) => artifact.filename.toLowerCase() === "cleaned_ledger.csv" || artifact.filename.toLowerCase().endsWith(".csv"),
     );
     if (!cleaned || !executionRecord) return () => window.clearTimeout(timer);
 
@@ -327,7 +378,17 @@ export function RoundOneAuditInterface({
       .then((content) => {
         const rowCount = Math.max(0, content.trim().split("\n").length - 1);
         setGeneratedEvidenceCsv({ filename: cleaned.filename, rowCount, content });
-        setWorkbenchNotice(`Export detected: cleaned_ledger.csv (${rowCount} rows).`);
+        setExportedCsvFiles([
+          {
+            filename: cleaned.filename,
+            media_type: "text/csv",
+            size_bytes: cleaned.size_bytes,
+            sha256: cleaned.sha256,
+            row_count: rowCount,
+            content,
+          },
+        ]);
+        setWorkbenchNotice(`CSV Export Ready: ${cleaned.filename} (${rowCount} rows). Download or attach to Stage 8.`);
       })
       .catch((reason: unknown) => {
         setWorkbenchNotice(
@@ -453,13 +514,16 @@ export function RoundOneAuditInterface({
     }
   }, [questions, answersStorageKey]);
 
-  // Persist workbench code to team-scoped local storage
+  // Persist workbench code to team-scoped local storage (debounced to eliminate typing lag)
   useEffect(() => {
-    try {
-      localStorage.setItem(workbenchStorageKey, workbenchCode);
-    } catch {
-      // ignore
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(workbenchStorageKey, workbenchCode);
+      } catch {
+        // ignore
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [workbenchCode, workbenchStorageKey]);
 
   // Sync active question input value when switching steps
@@ -830,12 +894,63 @@ export function RoundOneAuditInterface({
   }
 
   async function handleRunCode() {
-    if (executionIsActive) return;
+    if (workbenchIsRunning || executionIsActive) return;
+    if (!workbenchCode.trim()) {
+      setWorkbenchNotice("Enter Python code before executing.");
+      return;
+    }
     setWorkbenchIsRunning(true);
+    setWorkbenchNotice("");
     playSound("validate");
     try {
-      await runExecution(workbenchCode, challenge?.dataset_id ? [challenge.dataset_id] : []);
+      const inline = await executionApi.workbenchRun({
+        challenge_id: challengeId,
+        source_code: workbenchCode,
+        dataset_ids: challenge?.dataset_id ? [challenge.dataset_id] : [],
+      });
+      setWorkbenchOutput({
+        stdout: inline.stdout || (inline.exit_code === 0 ? "(Script executed with exit code 0 and no stdout output)" : ""),
+        stderr: inline.stderr,
+        exitCode: inline.exit_code ?? (inline.status === "succeeded" ? 0 : 1),
+        durationMs: inline.duration_ms,
+        linesPrinted: inline.stdout ? inline.stdout.split("\n").length : 0,
+      });
+      setWorkbenchTab("console");
+      const csvExports = (inline.exported_files ?? []).filter(
+        (f) => f.filename.toLowerCase().endsWith(".csv") || f.media_type === "text/csv",
+      );
+      if (csvExports.length > 0) {
+        setExportedCsvFiles(csvExports);
+        const preferred =
+          csvExports.find((f) => f.filename.toLowerCase() === "cleaned_ledger.csv") ?? csvExports[0];
+        setGeneratedEvidenceCsv({
+          filename: preferred.filename,
+          rowCount: preferred.row_count,
+          content: preferred.content,
+        });
+        setWorkbenchNotice(
+          `CSV Export Ready: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). Click Download CSV or Attach to Stage 8!`,
+        );
+      }
+      setWorkbenchIsRunning(false);
     } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 404) {
+        try {
+          await runExecution(workbenchCode, challenge?.dataset_id ? [challenge.dataset_id] : []);
+          return;
+        } catch (fallbackErr: unknown) {
+          const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+          setWorkbenchOutput({
+            stdout: "",
+            stderr: `Execution error: ${fallbackMsg}`,
+            exitCode: 1,
+            durationMs: 0,
+            linesPrinted: 0,
+          });
+          setWorkbenchIsRunning(false);
+          return;
+        }
+      }
       const msg = err instanceof Error ? err.message : String(err);
       setWorkbenchOutput({
         stdout: "",
@@ -844,7 +959,23 @@ export function RoundOneAuditInterface({
         durationMs: 0,
         linesPrinted: 0,
       });
+      setWorkbenchIsRunning(false);
     }
+  }
+
+  function handleDownloadExportedCsv(file?: { filename: string; content: string }) {
+    const target = file ?? generatedEvidenceCsv;
+    if (!target) return;
+    playSound("validate");
+    const blob = new Blob([target.content], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = target.filename || "cleaned_ledger.csv";
+    document.body.appendChild(a);
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setWorkbenchNotice(`Downloaded ${target.filename} to your computer.`);
   }
 
   function handleResetStarter() {
@@ -921,7 +1052,7 @@ export function RoundOneAuditInterface({
         <div className="r1-header-right-cluster">
           {/* Live Countdown Timer (Isolated to avoid re-rendering entire page) */}
           <div className="r1-timer-cluster">
-            <HeaderTimer />
+            <HeaderTimer endsAt={round?.ends_at} />
 
             <div className="r1-hourglass-badge" title="Gringotts Audit Sandglass">
               <svg viewBox="0 0 64 68" width="100%" height="100%" style={{ transform: "rotate(14deg)" }} aria-hidden="true">
@@ -1508,6 +1639,19 @@ export function RoundOneAuditInterface({
                 </button>
 
                 {/* One-Click Attach Generated cleaned_ledger.csv */}
+                {generatedEvidenceCsv ? (
+                  <button
+                    type="button"
+                    className="r1-wb-btn-attach"
+                    style={{ background: "#1e3a5f", borderColor: "#60a5fa" }}
+                    onClick={() => handleDownloadExportedCsv()}
+                    title={`Download exported ${generatedEvidenceCsv.filename}`}
+                  >
+                    <Download size={13} />
+                    <span>Download {generatedEvidenceCsv.filename} ({generatedEvidenceCsv.rowCount} rows)</span>
+                  </button>
+                ) : null}
+
                 {generatedEvidenceCsv && !isSubmitted ? (
                   <button
                     type="button"
@@ -1516,7 +1660,7 @@ export function RoundOneAuditInterface({
                     onClick={() => void handleAttachGeneratedCsv()}
                     title="Attach generated cleaned_ledger.csv to Stage 8 Evidence"
                   >
-                    <span>Attach cleaned_ledger.csv ({generatedEvidenceCsv.rowCount} rows)</span>
+                    <span>Attach {generatedEvidenceCsv.filename} to Stage 8</span>
                   </button>
                 ) : null}
 
@@ -1556,9 +1700,9 @@ export function RoundOneAuditInterface({
                 <div className="r1-wb-editor-content">
                   <PythonCodeEditor
                     value={workbenchCode}
+                    onRunShortcut={() => void handleRunCode()}
                     onChange={(val) => {
                       setWorkbenchCode(val);
-                      setWorkbenchNotice("");
                     }}
                   />
                 </div>
@@ -1588,7 +1732,7 @@ export function RoundOneAuditInterface({
                     <div className="r1-wb-terminal">
                       <div className="r1-terminal-meta">
                         <span>
-                          <strong>Runtime:</strong> CPython 3.14 (Gringotts Engine)
+                          <strong>Runtime:</strong> Isolated CPython 3.12+ (Gringotts Workbench)
                         </span>
                         {workbenchOutput ? (
                           <span
@@ -1607,6 +1751,70 @@ export function RoundOneAuditInterface({
 
                       {workbenchOutput?.stderr ? (
                         <div className="r1-terminal-stderr">{workbenchOutput.stderr}</div>
+                      ) : null}
+
+                      {exportedCsvFiles.length > 0 ? (
+                        <div
+                          style={{
+                            marginTop: "0.9rem",
+                            padding: "0.75rem 0.9rem",
+                            background: "rgba(20, 73, 68, 0.35)",
+                            border: "1px solid #38b2a3",
+                            borderRadius: "6px",
+                            display: "grid",
+                            gap: "0.5rem",
+                          }}
+                        >
+                          <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "#9ffcf0", letterSpacing: "0.05em" }}>
+                            EXPORTED CSV ARTIFACTS ({exportedCsvFiles.length})
+                          </div>
+                          {exportedCsvFiles.map((file) => (
+                            <div
+                              key={file.filename}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                flexWrap: "wrap",
+                                gap: "0.5rem",
+                                fontSize: "0.78rem",
+                                color: "#e2f8f3",
+                              }}
+                            >
+                              <span>
+                                <strong>{file.filename}</strong> · {file.row_count} rows ·{" "}
+                                {Math.max(1, Math.round(file.size_bytes / 1024))} KB
+                              </span>
+                              <div style={{ display: "flex", gap: "0.45rem" }}>
+                                <button
+                                  type="button"
+                                  className="r1-btn-view-code"
+                                  onClick={() => handleDownloadExportedCsv(file)}
+                                >
+                                  <Download size={11} style={{ display: "inline", marginRight: "4px" }} />
+                                  Download CSV
+                                </button>
+                                {!isSubmitted ? (
+                                  <button
+                                    type="button"
+                                    className="r1-btn-view-code"
+                                    onClick={() => {
+                                      setGeneratedEvidenceCsv({
+                                        filename: file.filename,
+                                        rowCount: file.row_count,
+                                        content: file.content,
+                                      });
+                                      void handleAttachGeneratedCsv();
+                                    }}
+                                  >
+                                    <Check size={11} style={{ display: "inline", marginRight: "4px" }} />
+                                    Attach to Stage 8
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       ) : null}
                     </div>
                   ) : (

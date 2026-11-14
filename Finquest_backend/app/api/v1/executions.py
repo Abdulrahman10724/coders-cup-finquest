@@ -9,6 +9,7 @@ from app.core.security import AuthenticatedUser, get_current_user
 from app.execution.repository import ExecutionRepository
 from app.execution.schemas import (
     ArtifactDownload, ExecutionCreate, ExecutionHistory, ExecutionReadiness, ExecutionRecord, ExecutionResult,
+    WorkbenchRunRequest, WorkbenchRunResponse,
 )
 
 router = APIRouter(prefix="/executions", tags=["executions"])
@@ -26,6 +27,15 @@ def execution_repository(
 def create_execution(payload: ExecutionCreate, repo: ExecutionRepository = Depends(execution_repository)):
     """Validate authority and enqueue Python; no participant code runs in FastAPI."""
     return repo.create(payload)
+
+
+@router.post("/workbench-run", response_model=WorkbenchRunResponse)
+def run_workbench_execution(
+    payload: WorkbenchRunRequest,
+    repo: ExecutionRepository = Depends(execution_repository),
+):
+    """Execute Round 1 Python Workbench script inside isolated sandbox and return stdout + CSV exports."""
+    return repo.workbench_run(payload.source_code, payload.challenge_id)
 
 
 @router.get("", response_model=ExecutionHistory)

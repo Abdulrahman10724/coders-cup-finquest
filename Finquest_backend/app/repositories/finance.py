@@ -71,16 +71,22 @@ class FinanceRepository:
             (team_id, scenario["id"]),
         ).fetchone()
         if not row:
+            effective_end = scenario.get("ends_at")
             row = self.connection.execute(
                 """insert into public.round2_team_sessions
                    (team_id,scenario_id,content_version_id,ends_at)
                    values(%s,%s,%s,case when %s::timestamptz is null then now()+(%s*interval '1 second')
-                     else least(%s::timestamptz,now()+(%s*interval '1 second')) end)
+                     else %s::timestamptz end)
                    on conflict(team_id,scenario_id) do update set team_id=excluded.team_id returning *""",
-                (team_id, scenario["id"], scenario["content_version_id"], scenario.get("ends_at"), duration,
-                 scenario.get("ends_at"), duration),
+                (team_id, scenario["id"], scenario["content_version_id"], effective_end, duration, effective_end),
             ).fetchone()
         now = self.connection.execute("select now() server_now").fetchone()["server_now"]
+        if scenario.get("ends_at") and row["status"] in {"active", "expired"} and scenario["ends_at"] > now:
+            if row["ends_at"] != scenario["ends_at"] or row["status"] == "expired":
+                row = self.connection.execute(
+                    "update public.round2_team_sessions set ends_at=%s, status='active' where id=%s returning *",
+                    (scenario["ends_at"], row["id"]),
+                ).fetchone()
         status = row["status"]
         if status == "active" and now >= row["ends_at"]:
             status = "expired"
@@ -336,9 +342,66 @@ class FinanceRepository:
                values(%s,'round2_contract_finalized','loan_contract',%s,%s)""",
             (self.user.id, contract["id"], Jsonb({"scenario_id": str(scenario["id"]), "content_version_id": str(scenario["content_version_id"]), "evaluation_status": "pending"})),
         )
+        self._persist_round2_score(
+            team_id=team_id,
+            round_id=scenario["round_id"],
+            portfolio_evaluation=None,
+            compliance_evaluation=None,
+            treasury_amount=scenario["treasury_amount"],
+            total_allocated=calculation["total_allocated"],
+            remaining_treasury=calculation["remaining_treasury"],
+        )
         return {**contract, "baseline_id": baseline["id"], "lines": [
             {"borrower_id": borrowers[line["borrower_key"]]["id"], **line} for line in calculation["lines"]
         ]}
+
+    def _persist_round2_score(
+        self,
+        *,
+        team_id: UUID,
+        round_id: UUID,
+        portfolio_evaluation: dict | None,
+        compliance_evaluation: dict | None,
+        treasury_amount,
+        total_allocated,
+        remaining_treasury,
+    ) -> None:
+        try:
+            from app.services.evaluator import compute_round2_evaluation
+
+            r2_points, _ = compute_round2_evaluation(
+                portfolio_evaluation=portfolio_evaluation,
+                compliance_evaluation=compliance_evaluation,
+                treasury_amount=treasury_amount,
+                total_allocated=total_allocated,
+                remaining_treasury=remaining_treasury,
+            )
+            self.connection.execute(
+                """insert into public.scores(team_id, round_id, automated_score, updated_at)
+                   values(%s, %s, %s, now())
+                   on conflict(team_id, round_id) do update set
+                     automated_score = excluded.automated_score,
+                     updated_at = now()""",
+                (team_id, round_id, r2_points),
+            )
+            has_comp_scores = self.connection.execute(
+                "select to_regclass('public.competition_round_scores') as tbl"
+            ).fetchone()
+            if has_comp_scores and has_comp_scores["tbl"]:
+                self.connection.execute(
+                    """insert into public.competition_round_scores
+                       (team_id, round_number, points, is_placeholder, source, notes, updated_at)
+                       values (%s, 2, %s, false, 'round2_automated_evaluator', 'Finalized Round 2 Credit Council score', now())
+                       on conflict (team_id, round_number) do update set
+                         points = excluded.points,
+                         is_placeholder = false,
+                         source = excluded.source,
+                         notes = excluded.notes,
+                         updated_at = now()""",
+                    (team_id, r2_points),
+                )
+        except Exception:
+            pass
 
     def _finalize_credit_council(self, payload, scenario: dict, draft: dict) -> dict:
         team_id = self.team_id()
@@ -438,6 +501,15 @@ class FinanceRepository:
                values(%s,'round2_contract_finalized','loan_contract',%s,%s)""",
             (self.user.id, contract_id, Jsonb({"scenario_id": str(scenario["id"]),
              "content_version_id": str(scenario["content_version_id"]), "ruleset_version": scenario["ruleset_version"]})),
+        )
+        self._persist_round2_score(
+            team_id=team_id,
+            round_id=scenario["round_id"],
+            portfolio_evaluation=self._json_safe(portfolio),
+            compliance_evaluation=compliance,
+            treasury_amount=treasury,
+            total_allocated=total,
+            remaining_treasury=portfolio["remaining_treasury"],
         )
         return {**contract, "baseline_id": baseline["id"], "lines": response_lines}
 

@@ -121,6 +121,44 @@ export interface SignedArtifactDownload {
   filename: string;
 }
 
+export interface WorkbenchExportedFile {
+  filename: string;
+  media_type: string;
+  size_bytes: number;
+  sha256: string;
+  row_count: number;
+  content: string;
+}
+
+export interface WorkbenchRunResponse {
+  execution_id: string;
+  status: ExecutionStatus;
+  stdout: string;
+  stderr: string;
+  exit_code: number | null;
+  duration_ms: number;
+  runtime_identifier: string;
+  output_truncated: boolean;
+  error_category: string | null;
+  exported_files: WorkbenchExportedFile[];
+}
+
+export interface OfficialTimersResponse {
+  server_time: string;
+  active_round_sequence?: number | null;
+  effective_deadline?: string | null;
+  remaining_seconds?: number | null;
+  state?: string;
+  rounds: Array<{
+    round_id: string;
+    sequence: number;
+    title: string;
+    state: string;
+    effective_deadline: string | null;
+    remaining_seconds: number | null;
+  }>;
+}
+
 export interface RoundTwoBorrower {
   id: string; key: string; name: string; requested_amount: string;
   minimum_loan: string; maximum_loan: string | null; dataset_id: string | null;

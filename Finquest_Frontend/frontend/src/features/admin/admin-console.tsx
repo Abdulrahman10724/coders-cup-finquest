@@ -1,8 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Clipboard, KeyRound, Plus, Printer, RefreshCw, Search, ShieldAlert, UserRoundCheck } from "lucide-react";
-import { adminApi, type AdminTeam, type CredentialIssue, type RoundControl } from "@/lib/api/admin";
+import {
+  ArrowRightLeft, Clipboard, Clock3, Download, KeyRound, Lock, Pause, Play, Plus,
+  Printer, RefreshCw, Search, ShieldAlert, Square, Unlock, UserRoundCheck,
+} from "lucide-react";
+import {
+  adminApi, type AdminTeam, type CompetitionTimerState, type CredentialIssue,
+  type LeaderboardEntry, type RoundControl,
+} from "@/lib/api/admin";
 
 const record = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const rows = (value: unknown) => Array.isArray(value) ? value.map(record) : [];
@@ -14,14 +20,47 @@ function Header({ eyebrow, title, copy }: { eyebrow: string; title: string; copy
 }
 function ErrorNotice({ value }: { value: string }) { return value ? <p className="admin-error" role="alert"><ShieldAlert />{value}</p> : null; }
 
+function formatClockDigits(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function formatScoreCell(score: number | null | undefined): string {
+  if (score === null || score === undefined || Number.isNaN(Number(score))) {
+    return "--";
+  }
+  const num = Number(score);
+  return Number.isInteger(num) ? `${num}` : num.toFixed(2);
+}
+
 export function AdminOverview() {
   const [data, setData] = useState<Record<string, unknown> | null>(null); const [error, setError] = useState("");
   useEffect(() => { adminApi.dashboard().then(setData).catch(e => setError(e.message)); }, []);
   const completion = record(data?.round_completion);
+  const compTimer = record(data?.competition_timer);
   const metrics: [string, unknown][] = [["Registered teams",data?.total_teams],["Active teams",data?.active_teams],["Inactive teams",data?.inactive_teams],["Participants",data?.total_participants],["Round 1 complete",completion["1"]],["Round 2 complete",completion["2"]],["Round 3 complete",completion["3"]]];
-  return <><Header eyebrow="Operational command" title="Competition overview" copy="Authoritative team, submission and round state."/><ErrorNotice value={error}/>
+  return <><Header eyebrow="Operational command" title="Competition overview" copy="Unified 2-hour competition clock, instant round switching, and live Sovereign Scoreboard."/><ErrorNotice value={error}/>
     <section className="admin-kpis">{metrics.map(([label,value])=><article key={label}><span>{label}</span><strong>{data ? text(value,"0") : "—"}</strong></article>)}</section>
-    <section className="admin-panel"><h2>Round state</h2><div className="round-control-grid">{rows(data?.rounds).map(round=><article key={text(round.id)}><p>Round {text(round.sequence)}</p><h2>{text(round.title)}</h2><span className={`state state-${text(round.state)}`}>{text(round.state)}</span></article>)}</div></section>
+    <section className="admin-panel" style={{ marginBottom: "22px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+        <div>
+          <p style={{ color: "#d4af37", fontSize: "10px", letterSpacing: "0.14em", textTransform: "uppercase", margin: 0 }}>Unified 2-Hour Window</p>
+          <h2 style={{ margin: "4px 0 0" }}>
+            Active Round: Round {text(compTimer.active_round_sequence, "1")} — {text(compTimer.active_round_title, "The Cursed Ledger")}
+          </h2>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <strong style={{ fontSize: "1.45rem", fontFamily: "ui-monospace, monospace", color: "#fbe094" }}>
+            {compTimer.remaining_seconds !== undefined ? formatClockDigits(Number(compTimer.remaining_seconds)) : "02:00:00"}
+          </strong>
+          <span className={`state state-${text(compTimer.state, "locked")}`}>{text(compTimer.state, "locked").toUpperCase()}</span>
+        </div>
+      </div>
+    </section>
+    <SovereignScoreboardSection embedded />
   </>;
 }
 
@@ -72,17 +111,299 @@ export function TeamsConsole() {
 }
 
 export function RoundControlConsole({ timerOnly=false }: { timerOnly?: boolean }) {
-  const [rounds,setRounds]=useState<RoundControl[]>([]); const [error,setError]=useState(""); const [notice,setNotice]=useState("");
-  const [reason,setReason]=useState("Authorized competition operation"); const [schedule,setSchedule]=useState<Record<string, unknown>|null>(null);
-  const [durations,setDurations]=useState<Record<string,number>>({}); const [pending,setPending]=useState("");
-  const load=useCallback(async()=>{try{const [controls,currentSchedule]=await Promise.all([adminApi.controls(),adminApi.schedule()]);setRounds(controls);setSchedule(currentSchedule);const configured=rows(currentSchedule.rounds);setDurations(Object.fromEntries(controls.map(round=>{const saved=configured.find(item=>item.round_id===round.round_id);return [round.round_id,Number(saved?.allocated_minutes??round.allocated_minutes??0)];})));}catch(e){setError(e instanceof Error?e.message:"Could not load round controls.");}},[]);
-  useEffect(()=>{let active=true;Promise.all([adminApi.controls(),adminApi.schedule()]).then(([controls,currentSchedule])=>{if(!active)return;setRounds(controls);setSchedule(currentSchedule);const configured=rows(currentSchedule.rounds);setDurations(Object.fromEntries(controls.map(round=>{const saved=configured.find(item=>item.round_id===round.round_id);return [round.round_id,Number(saved?.allocated_minutes??round.allocated_minutes??0)];})));}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[]); const total=rounds.reduce((sum,round)=>sum+(durations[round.round_id]||0),0);
-  async function act(round:RoundControl,action:string){let extension:number|undefined;if(["close","lock","unlock"].includes(action)&&!confirm(`${action.toUpperCase()} Round ${round.sequence}? Immutable submissions and audit history will be preserved.`))return;if(action==="extend"){const entered=prompt(`How many minutes should Round ${round.sequence} be extended?`,"5");if(entered===null)return;extension=Number(entered);if(!Number.isInteger(extension)||extension<=0){setError("Enter a positive whole number of extension minutes.");return;}}setError("");setNotice("");setPending(`${round.round_id}:${action}`);try{const updated=await adminApi.control(round.round_id,{action,expected_revision:round.revision,reason,extension_minutes:extension});setRounds(current=>current.map(item=>item.round_id===updated.round_id?updated:item));setNotice(action==="extend"?`Round ${round.sequence} extended by ${extension} minutes.`:`Round ${round.sequence} is now ${updated.state.toUpperCase()}.`);}catch(e){setError(e instanceof Error?e.message:"Command failed.");}finally{setPending("");}}
-  async function saveSchedule(){if(total!==120){setError(`Allocate exactly 120 minutes. Currently allocated: ${total}.`);return;}setPending("schedule:save");try{const revision=schedule?.status==="draft"?Number(schedule.revision):null;const saved=await adminApi.saveSchedule(rounds.map(round=>({round_id:round.round_id,allocated_minutes:durations[round.round_id]})),revision);setSchedule(saved);setNotice("Schedule draft saved. Publish it to activate these durations.");}catch(e){setError(e instanceof Error?e.message:"Schedule failed.");}finally{setPending("");}}
-  async function publish(){if(!schedule?.id||typeof schedule.revision!=="number")return;setPending("schedule:publish");try{const published=await adminApi.publishSchedule(String(schedule.id),schedule.revision);setSchedule(published);setNotice("Competition schedule published.");await load();}catch(e){setError(e instanceof Error?e.message:"Schedule publication failed.");}finally{setPending("");}}
-  return <><Header eyebrow="Server-authoritative timing" title={timerOnly?"Competition timer":"Round Control Center"} copy="Revision-safe commands persist after refresh and every mutation is audited."/><ErrorNotice value={error}/>{notice?<p className="admin-success" role="status">{notice}</p>:null}<section className="admin-panel"><div className="admin-toolbar"><label>Operation reason<input value={reason} minLength={3} onChange={e=>setReason(e.target.value)}/></label></div>
-    {timerOnly?<div className="schedule-editor"><div className="schedule-duration-grid">{rounds.map(round=><label key={round.round_id}>Round {round.sequence}: {round.title}<span><input type="number" min={1} max={118} value={durations[round.round_id]||""} onChange={event=>setDurations(current=>({...current,[round.round_id]:Number(event.target.value)}))}/> minutes</span></label>)}</div><div className={`schedule-total ${total===120?"is-valid":"is-invalid"}`}><strong>{total} / 120 minutes allocated</strong><span>{total===120?"Ready to save":`${120-total} minutes remaining`}</span></div><div className="schedule-actions"><button className="button button-gold" onClick={saveSchedule} disabled={Boolean(pending)}>Save schedule draft</button>{schedule?.status==="draft"?<button className="button button-outline" onClick={publish} disabled={Boolean(pending)}>Publish schedule</button>:null}<span>Current status: {text(schedule?.status,"unconfigured")}</span></div></div>:null}
-    <div className="round-control-grid">{rounds.map(round=>{const busy=pending.startsWith(`${round.round_id}:`);const options=round.state==="closed"?["unlock"]:round.state==="locked"||round.state==="scheduled"?["open"]:round.state==="open"?["pause","close","lock","extend"]:round.state==="paused"?["resume","close","lock","extend"]:[];return <article key={round.round_id}><p>Round {round.sequence}</p><h2>{round.title}</h2><span className={`state state-${round.state}`}>{round.state}</span><dl><dt>Allocation</dt><dd>{round.allocated_minutes??"Not published"} min</dd><dt>Extension</dt><dd>{round.extension_seconds/60} min</dd><dt>Deadline</dt><dd>{date(round.effective_deadline)}</dd></dl><div>{!timerOnly?options.filter(a=>a!=="extend").map(action=><button key={action} disabled={busy||reason.trim().length<3} onClick={()=>void act(round,action)}>{pending===`${round.round_id}:${action}`?`${action}…`:action}</button>):null}<button disabled={busy||!options.includes("extend")} title={!options.includes("extend")?"A round can be extended only while open or paused.":undefined} onClick={()=>void act(round,"extend")}>Extend</button></div>{round.state==="closed"?<small>Unlock preserves evidence and resets only the next timer window. Open it in a separate confirmed action.</small>:null}</article>;})}</div></section></>;
+  void timerOnly;
+  const [timer, setTimer] = useState<CompetitionTimerState | null>(null);
+  const [displaySeconds, setDisplaySeconds] = useState<number>(7200);
+  const [customExtMinutes, setCustomExtMinutes] = useState<string>("10");
+  const [reason, setReason] = useState("Authorized competition timer operation");
+  const [pending, setPending] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const current = await adminApi.competitionTimer();
+      setTimer(current);
+      setDisplaySeconds(current.remaining_seconds);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load competition timer.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 8_000);
+    const onSync = (ev: Event) => {
+      const custom = ev as CustomEvent<CompetitionTimerState>;
+      if (custom.detail) {
+        setTimer(custom.detail);
+        setDisplaySeconds(custom.detail.remaining_seconds);
+      }
+    };
+    window.addEventListener("finquest:timer-updated", onSync);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("finquest:timer-updated", onSync);
+    };
+  }, [load]);
+
+  useEffect(() => {
+    if (!timer || timer.state !== "open" || !timer.effective_deadline) return;
+    const offset = new Date(timer.server_time).getTime() - Date.now();
+    const deadlineMs = new Date(timer.effective_deadline).getTime();
+    const tick = () => {
+      setDisplaySeconds(Math.max(0, Math.floor((deadlineMs - (Date.now() + offset)) / 1000)));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [timer]);
+
+  async function executeTimerAction(
+    action: "start" | "pause" | "resume" | "lock" | "unlock" | "close" | "extend",
+    extensionMinutes?: number,
+  ) {
+    if (action === "close" && !confirm("Close the 2-hour competition timer? All submissions remain preserved.")) {
+      return;
+    }
+    setError("");
+    setNotice("");
+    setPending(action + (extensionMinutes ? `:${extensionMinutes}` : ""));
+    try {
+      const updated = await adminApi.controlCompetitionTimer({
+        action,
+        expected_revision: timer?.revision,
+        reason: reason.trim().length >= 3 ? reason.trim() : "Authorized competition timer operation",
+        extension_minutes: extensionMinutes,
+      });
+      setTimer(updated);
+      setDisplaySeconds(updated.remaining_seconds);
+      window.dispatchEvent(new CustomEvent("finquest:timer-updated", { detail: updated }));
+      setNotice(
+        action === "extend"
+          ? `Global 2-hour competition timer extended by +${extensionMinutes} minutes.`
+          : action === "start"
+          ? "2-hour competition timer started across the venue."
+          : `Competition timer is now ${updated.state.toUpperCase()}.`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Timer command failed.");
+    } finally {
+      setPending("");
+    }
+  }
+
+  async function handleSwitchRound(seq: 1 | 2 | 3) {
+    setError("");
+    setNotice("");
+    setPending(`switch:${seq}`);
+    try {
+      const updated = await adminApi.switchRound(
+        seq,
+        reason.trim().length >= 3 ? reason.trim() : `Quick switch to Round ${seq}`,
+      );
+      setTimer(updated);
+      setDisplaySeconds(updated.remaining_seconds);
+      window.dispatchEvent(new CustomEvent("finquest:timer-updated", { detail: updated }));
+      setNotice(`Switched active round to Round ${seq} (${updated.active_round_title}) while preserving the 2-hour clock.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Round switch failed.");
+    } finally {
+      setPending("");
+    }
+  }
+
+  const activeSeq = (timer?.active_round_sequence ?? 1) as 1 | 2 | 3;
+  const nextSeq = ((activeSeq % 3) + 1) as 1 | 2 | 3;
+  const roundLabels: Record<1 | 2 | 3, { title: string; subtitle: string }> = {
+    1: { title: "ROUND 1 // THE CURSED LEDGER", subtitle: "Forensic Ledger Audit & Python Workbench" },
+    2: { title: "ROUND 2 // LENDING CHALLENGE", subtitle: "Gringotts Credit Council & Compliance" },
+    3: { title: "ROUND 3 // THE LIVING VAULT", subtitle: "Asset Liquidation & Borrower Recovery" },
+  };
+
+  return (
+    <>
+      <Header
+        eyebrow="Unified server-authoritative timing"
+        title="2-Hour Competition Timer & Quick Round Switcher"
+        copy="One master 120-minute competition clock with lock, unlock, pause, and time extensions, plus one-click round switching."
+      />
+      <ErrorNotice value={error} />
+      {notice ? <p className="admin-success" role="status">{notice}</p> : null}
+
+      <section className="admin-panel unified-timer-hero">
+        <div className="unified-timer-top">
+          <div>
+            <span className="unified-timer-eyebrow"><Clock3 size={14} /> MASTER 2-HOUR COMPETITION CLOCK</span>
+            <div className="unified-timer-digits" data-testid="master-timer-digits">
+              {formatClockDigits(displaySeconds)}
+            </div>
+            <p className="unified-timer-meta">
+              Base Allocation: <strong>120 min</strong> · Extensions Added:{" "}
+              <strong>+{Math.round((timer?.extension_seconds ?? 0) / 60)} min</strong> · Effective Deadline:{" "}
+              <strong>{date(timer?.effective_deadline)}</strong>
+            </p>
+          </div>
+          <div className="unified-timer-status-box">
+            <span className={`state state-${timer?.state ?? "locked"}`}>{(timer?.state ?? "locked").toUpperCase()}</span>
+            <small>Active Stage: Round {activeSeq}</small>
+          </div>
+        </div>
+
+        <div className="unified-timer-controls">
+          {timer?.state !== "open" ? (
+            <button
+              type="button"
+              className="button button-gold"
+              disabled={Boolean(pending)}
+              onClick={() => void executeTimerAction(timer?.state === "paused" ? "resume" : "start")}
+            >
+              <Play size={15} />
+              {timer?.state === "paused"
+                ? "Resume 2-Hour Timer"
+                : timer?.started_at && timer.state !== "closed"
+                ? "Reopen 2-Hour Timer"
+                : "Start 2-Hour Timer"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button button-outline"
+              disabled={Boolean(pending)}
+              onClick={() => void executeTimerAction("pause")}
+            >
+              <Pause size={15} />
+              Pause 2-Hour Timer
+            </button>
+          )}
+
+          {timer?.state === "locked" || timer?.state === "closed" ? (
+            <button
+              type="button"
+              className="button button-outline"
+              disabled={Boolean(pending)}
+              onClick={() => void executeTimerAction("unlock")}
+            >
+              <Unlock size={15} />
+              Unlock Timer
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button button-outline"
+              disabled={Boolean(pending)}
+              onClick={() => void executeTimerAction("lock")}
+            >
+              <Lock size={15} />
+              Lock Timer
+            </button>
+          )}
+
+          {timer?.state !== "closed" ? (
+            <button
+              type="button"
+              className="button button-ghost"
+              disabled={Boolean(pending)}
+              onClick={() => void executeTimerAction("close")}
+            >
+              <Square size={14} />
+              End 2-Hour Window
+            </button>
+          ) : null}
+        </div>
+
+        <div className="unified-extension-bar">
+          <span>Extend Whole 2-Hour Timer:</span>
+          {[5, 10, 15, 30].map((mins) => (
+            <button
+              key={mins}
+              type="button"
+              disabled={Boolean(pending)}
+              onClick={() => void executeTimerAction("extend", mins)}
+            >
+              +{mins} min
+            </button>
+          ))}
+          <div className="unified-custom-extend">
+            <input
+              type="number"
+              min={1}
+              max={180}
+              value={customExtMinutes}
+              onChange={(e) => setCustomExtMinutes(e.target.value)}
+              aria-label="Custom extension minutes"
+            />
+            <button
+              type="button"
+              disabled={Boolean(pending) || !Number.isInteger(Number(customExtMinutes)) || Number(customExtMinutes) <= 0}
+              onClick={() => void executeTimerAction("extend", Number(customExtMinutes))}
+            >
+              Extend Custom
+            </button>
+          </div>
+          <label className="unified-reason-inline">
+            Audit Note:
+            <input value={reason} minLength={3} onChange={(e) => setReason(e.target.value)} />
+          </label>
+        </div>
+      </section>
+
+      <section className="admin-panel" style={{ marginTop: "20px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+          <div>
+            <p style={{ color: "#d4af37", fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.14em", margin: 0 }}>
+              Temporary Operator Override · Keyboard: Alt+1 / Alt+2 / Alt+3
+            </p>
+            <h2 style={{ margin: "4px 0 0" }}>Quick Round Switcher (Preserves Running 2-Hour Clock)</h2>
+          </div>
+          <button
+            type="button"
+            className="button button-gold"
+            disabled={Boolean(pending)}
+            onClick={() => void handleSwitchRound(nextSeq)}
+          >
+            <ArrowRightLeft size={15} />
+            Switch to Next Round (Round {nextSeq})
+          </button>
+        </div>
+
+        <div className="round-control-grid">
+          {([1, 2, 3] as const).map((seq) => {
+            const isCurrent = activeSeq === seq && timer?.state !== "locked" && timer?.state !== "closed";
+            return (
+              <article
+                key={seq}
+                className={`quick-round-card ${isCurrent ? "is-current" : ""}`}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <p style={{ margin: 0, color: "#d4af37", fontWeight: 700 }}>STAGE 0{seq}</p>
+                  <span className={`state state-${isCurrent ? "open" : "locked"}`}>
+                    {isCurrent ? "ACTIVE NOW" : "STANDBY"}
+                  </span>
+                </div>
+                <h2 style={{ margin: "8px 0 4px", fontSize: "1.02rem" }}>{roundLabels[seq].title}</h2>
+                <p style={{ margin: "0 0 14px", color: "#9ca3af", fontSize: "0.78rem" }}>{roundLabels[seq].subtitle}</p>
+                <button
+                  type="button"
+                  className={isCurrent ? "button button-outline" : "button button-gold"}
+                  disabled={Boolean(pending)}
+                  onClick={() => void handleSwitchRound(seq)}
+                >
+                  {pending === `switch:${seq}`
+                    ? `Switching to Round ${seq}…`
+                    : isCurrent
+                    ? `Active · Round ${seq}`
+                    : `Activate Round ${seq}`}
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+    </>
+  );
 }
 
 function RoundOneReview({ value }: { value: unknown }) {
@@ -494,114 +815,178 @@ export function JudgingConsole() {
   return <><Header eyebrow="Authorized scoring" title="Judging" copy="Judging records scores without changing original submissions, contracts or action receipts."/><ErrorNotice value={error}/>{notice?<p className="admin-success">{notice}</p>:null}<section className="admin-panel"><div className="admin-toolbar"><label>Team<select value={team} onChange={e=>setTeam(e.target.value)}><option value="">Select team</option>{teams.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Round<select value={round} onChange={e=>setRound(e.target.value)}><option value="">Select round</option>{rounds.map(item=><option key={item.round_id} value={item.round_id}>Round {item.sequence}</option>)}</select></label><button onClick={()=>void load()} disabled={!team||!round}>Load review</button></div>{context&&!rubric.id?<p className="admin-empty">No published rubric exists for this round. Scores cannot be invented; publish an approved rubric through the governed database workflow.</p>:null}{rubric.id&&!assignment.id?<p className="admin-empty">No judge assignment exists for this team and rubric.</p>:null}{assignment.id?<form className="judging-form" onSubmit={save}><h2>{text(rubric.title)}</h2>{categories.map(category=>{const key=text(category.key??category.id);return <label key={key}>{text(category.label??category.title,key)} <span>Maximum {text(category.max_score)}</span><input name={`score:${key}`} type="number" min="0" max={text(category.max_score)} step="0.01" defaultValue={text(record(evaluation.scores)[key],"0")} required/></label>;})}<label>Comments<textarea name="comments" rows={6} defaultValue={text(evaluation.comments,"")}/></label><label><input type="checkbox" name="submit"/> Submit evaluation (otherwise save draft)</label><button className="button button-gold">Save judging decision</button></form>:null}</section></>;
 }
 
-export function ResultsConsole() {
-  const [data, setData] = useState<{ rows: Record<string, unknown>[]; latest_publication: Record<string, unknown> | null } | null>(null);
+function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }) {
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [search, setSearch] = useState("");
   const [error, setError] = useState("");
-  const [lastRefreshed, setLastRefreshed] = useState<string>("");
+  const [lastRefreshed, setLastRefreshed] = useState("");
+  const [loading, setLoading] = useState(true);
 
-  // Live Auto-Refresh Results every 20 seconds with visibility & inFlight guards
-  useEffect(() => {
-    let active = true;
-    let inFlight = false;
-    const fetchResults = () => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      if (inFlight) return;
-      inFlight = true;
-      adminApi.results()
-        .then((val) => {
-          if (active) {
-            setData(val);
-            setLastRefreshed(new Date().toLocaleTimeString());
-          }
-        })
-        .catch((e) => {
-          if (active) setError(e.message);
-        })
-        .finally(() => {
-          inFlight = false;
-        });
-    };
-
-    fetchResults();
-    const interval = setInterval(fetchResults, 20000);
-    return () => {
-      active = false;
-      clearInterval(interval);
-    };
+  const fetchBoard = useCallback(() => {
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    adminApi
+      .leaderboard()
+      .then((res) => {
+        setEntries(res.leaderboard ?? []);
+        setLastRefreshed(new Date(res.server_time || Date.now()).toLocaleTimeString());
+        setError("");
+      })
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : "Scoreboard could not be loaded.");
+      })
+      .finally(() => setLoading(false));
   }, []);
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, { team: string; values: Record<number, Record<string, unknown>> }>();
-    for (const item of data?.rows ?? []) {
-      const id = text(item.team_id);
-      const current = map.get(id) ?? { team: text(item.team_name), values: {} };
-      current.values[Number(item.sequence)] = item;
-      map.set(id, current);
-    }
-    return [...map.values()];
-  }, [data]);
+  useEffect(() => {
+    fetchBoard();
+    const interval = window.setInterval(fetchBoard, 10_000);
+    return () => window.clearInterval(interval);
+  }, [fetchBoard]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter(
+      (item) =>
+        item.team_name.toLowerCase().includes(q) ||
+        (item.login_id && item.login_id.toLowerCase().includes(q)),
+    );
+  }, [entries, search]);
+
+  function exportCsv() {
+    const header = ["Rank", "Investigator Team", "Round 1 Score", "Round 2 Score", "Round 3 Score", "Total Points"];
+    const csvRows = [
+      header.join(","),
+      ...filtered.map((item) =>
+        [
+          item.rank,
+          `"${item.team_name.replace(/"/g, '""')}"`,
+          item.round_1_score ?? "",
+          item.round_2_score ?? "",
+          item.round_3_score ?? "",
+          item.total_score.toFixed(2),
+        ].join(","),
+      ),
+    ];
+    const blob = new Blob([csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "finquest_sovereign_scoreboard.csv";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  const allComplete = entries.length > 0 && entries.every((item) => item.completed_rounds === 3);
 
   return (
-    <>
-      <Header
-        eyebrow="Persisted score ledger"
-        title="Results"
-        copy="Stored automated and manual scores updated dynamically as submissions are evaluated."
-      />
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem", fontSize: "0.75rem", color: "#94a3b8" }}>
-        <span>⚡ <strong>Real-time Live Sync:</strong> Updating every 6s</span>
-        {lastRefreshed ? <span>Last updated: {lastRefreshed}</span> : null}
+    <section className="sovereign-scoreboard-shell" aria-label="The Sovereign Scoreboard">
+      {!embedded ? (
+        <div className="sovereign-title-banner">
+          <p className="sovereign-kicker">FINQUEST: THE GRINGOTTS CHRONICLES</p>
+          <h1>THE SOVEREIGN SCOREBOARD</h1>
+          <span>INVESTIGATION TEAM ROUND AUDIT · UNIFIED POINTS LEDGER</span>
+        </div>
+      ) : null}
+
+      <div className="sovereign-toolbar">
+        <label className="sovereign-search">
+          <Search size={14} />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filter investigator team…"
+          />
+        </label>
+        <div className="sovereign-toolbar-actions">
+          {lastRefreshed ? <span className="sovereign-sync-time">Synced {lastRefreshed}</span> : null}
+          <button type="button" onClick={fetchBoard}><RefreshCw size={13} /> Refresh</button>
+          <button type="button" onClick={exportCsv} disabled={!filtered.length}><Download size={13} /> Export CSV</button>
+        </div>
       </div>
+
       <ErrorNotice value={error} />
-      <section className="admin-panel">
-        <p>Publication: {text(data?.latest_publication?.status, "No result snapshot published")}</p>
-        <div className="admin-table-wrap">
-          <table>
+
+      <div className="sovereign-parchment-frame">
+        <div className="sovereign-table-scroll">
+          <table className="sovereign-table">
             <thead>
               <tr>
-                <th>Team</th>
-                <th>Round 1 (Automated + Manual)</th>
-                <th>Round 2</th>
-                <th>Round 3</th>
+                <th className="sovereign-col-team">
+                  <div className="sovereign-brass-header">INVESTIGATOR TEAM</div>
+                </th>
+                <th className="sovereign-col-score">
+                  <div className="sovereign-brass-header">
+                    ROUND 1 SCORE //
+                    <small>THE CURSED LEDGER</small>
+                  </div>
+                </th>
+                <th className="sovereign-col-score">
+                  <div className="sovereign-brass-header">
+                    ROUND 2 SCORE //
+                    <small>LENDING CHALLENGE</small>
+                  </div>
+                </th>
+                <th className="sovereign-col-score">
+                  <div className="sovereign-brass-header">
+                    ROUND 3 SCORE //
+                    <small>THE LIVING VAULT</small>
+                  </div>
+                </th>
               </tr>
             </thead>
             <tbody>
-              {grouped.map((item) => (
-                <tr key={item.team}>
-                  <td><strong>{item.team}</strong></td>
-                  {[1, 2, 3].map((sequence) => {
-                    const row = item.values[sequence];
-                    const autoScore = row?.automated_score;
-                    const manualScore = row?.manual_score;
-                    const totalScore = row?.total_score;
-
-                    return (
-                      <td key={sequence}>
-                        {totalScore === null || totalScore === undefined ? (
-                          <span style={{ color: "#94a3b8" }}>Not scored</span>
-                        ) : (
-                          <div>
-                            <strong style={{ fontSize: "1rem", color: "#fcd34d" }}>
-                              {Number(totalScore).toFixed(2)}
-                            </strong>
-                            {autoScore !== null && autoScore !== undefined ? (
-                              <div style={{ fontSize: "0.72rem", color: "#94a3b8", marginTop: "2px" }}>
-                                Auto: {Number(autoScore).toFixed(1)} {manualScore !== null && manualScore !== undefined && Number(manualScore) > 0 ? `| Judge: +${Number(manualScore).toFixed(1)}` : ""}
-                              </div>
-                            ) : null}
-                          </div>
-                        )}
-                      </td>
-                    );
-                  })}
+              {filtered.map((item) => (
+                <tr key={item.team_id}>
+                  <td className="sovereign-team-cell">
+                    <div className="sovereign-team-plaque">
+                      <span className="sovereign-rank-diamond">#{String(item.rank).padStart(2, "0")}</span>
+                      <span className="sovereign-team-name">{item.team_name.toUpperCase()}</span>
+                      <span className="sovereign-team-total" title="Cumulative Competition Points">
+                        {item.completed_rounds > 0 ? `${formatScoreCell(item.total_score)} PTS` : ""}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="sovereign-score-cell">
+                    <span className={item.round_1_score !== null ? "is-scored" : "is-pending"}>
+                      {formatScoreCell(item.round_1_score)}
+                    </span>
+                  </td>
+                  <td className="sovereign-score-cell">
+                    <span className={item.round_2_score !== null ? "is-scored" : "is-pending"}>
+                      {formatScoreCell(item.round_2_score)}
+                    </span>
+                  </td>
+                  <td className="sovereign-score-cell">
+                    <span className={item.round_3_score !== null ? "is-scored" : "is-pending"}>
+                      {formatScoreCell(item.round_3_score)}
+                    </span>
+                  </td>
                 </tr>
               ))}
+              {!loading && filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="sovereign-empty-row">
+                    No registered investigator teams match this filter.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>
-      </section>
-    </>
+        <footer className="sovereign-frame-footer">
+          <span>GRINGOTTS SPECIAL INVESTIGATIONS</span>
+          <span>FINAL STATUS: {allComplete ? "COMPLETE" : "IN PROGRESS"}</span>
+        </footer>
+      </div>
+    </section>
   );
+}
+
+export function ResultsConsole() {
+  return <SovereignScoreboardSection />;
 }
 
 export function SettingsConsole(){const[data,setData]=useState<Record<string,unknown>|null>(null);const[error,setError]=useState("");useEffect(()=>{adminApi.settings().then(setData).catch(e=>setError(e.message));},[]);return <><Header eyebrow="Safe configuration summary" title="Settings" copy="Read-only operational settings supported by the current backend; secrets and database editing are intentionally excluded."/><ErrorNotice value={error}/><section className="admin-panel"><dl className="admin-summary-grid"><div><dt>Competition</dt><dd>{text(data?.competition_name)}</dd></div><div><dt>Authentication</dt><dd>{text(data?.authentication_model).replaceAll("_"," ")}</dd></div><div><dt>Schedule</dt><dd>{text(data?.schedule_status)}</dd></div><div><dt>Allocated time</dt><dd>{text(data?.schedule_total_minutes)} minutes</dd></div><div><dt>Your role</dt><dd>{text(data?.administrator_role).replaceAll("_"," ")}</dd></div></dl><p className="admin-note">Round availability and timing remain in their dedicated control pages. No service keys, passwords or generic database controls are exposed.</p></section></>}

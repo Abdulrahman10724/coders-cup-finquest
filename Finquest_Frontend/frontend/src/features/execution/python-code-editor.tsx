@@ -37,34 +37,48 @@ export function PythonCodeEditor({
   value,
   onChange,
   onMount,
+  onRunShortcut,
 }: {
   value: string;
   onChange: (value: string) => void;
   onMount?: OnMount;
+  onRunShortcut?: () => void;
 }) {
   const [monacoLoaded, setMonacoLoaded] = useState(false);
   const [fallbackMode, setFallbackMode] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const runRef = useRef(onRunShortcut);
+  useEffect(() => {
+    runRef.current = onRunShortcut;
+  }, [onRunShortcut]);
 
-  // If Monaco CDN does not respond within 4.5 seconds, smoothly activate resilient fallback editor
+  // If Monaco CDN does not respond within 2.5 seconds, smoothly activate resilient fallback editor
   useEffect(() => {
     if (monacoLoaded) return;
     const timer = setTimeout(() => {
       if (!monacoLoaded) {
         setFallbackMode(true);
       }
-    }, 4500);
+    }, 2500);
     return () => clearTimeout(timer);
   }, [monacoLoaded]);
 
   const handleEditorMount: OnMount = (editor, monaco) => {
     setMonacoLoaded(true);
     setFallbackMode(false);
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+      runRef.current?.();
+    });
     if (onMount) onMount(editor, monaco);
   };
 
   // Keyboard tab indentation handling for fallback editor
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      runRef.current?.();
+      return;
+    }
     if (e.key === "Tab") {
       e.preventDefault();
       const target = e.currentTarget;

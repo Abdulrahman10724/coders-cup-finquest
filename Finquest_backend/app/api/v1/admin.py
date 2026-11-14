@@ -10,7 +10,8 @@ from app.core.database import get_database
 from app.core.security import AuthenticatedUser, get_current_user
 from app.repositories.admin import AdminRepository
 from app.schemas.admin import (
-    AdminIdentity, AnnouncementCreate, CredentialIssue, EvaluationWrite, RoundControlCommand,
+    AdminIdentity, AnnouncementCreate, CompetitionTimerCommand, CredentialIssue, EvaluationWrite,
+    RoundControlCommand, RoundSwitchCommand,
     ScheduleWrite, TeamAdminSummary, TeamCreate, TeamStatusWrite,
 )
 from app.services.credentials import CredentialService, generate_temporary_password
@@ -118,6 +119,47 @@ def publish_schedule(schedule_id: UUID, expected_revision: int,
 @router.get("/round-control")
 def round_controls(repo: AdminRepository = Depends(admin_repository)):
     return repo.round_controls()
+
+
+@router.get("/competition-timer")
+def get_competition_timer(
+    repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    return repo.competition_timer(duration_minutes=settings.competition_total_minutes)
+
+
+@router.post("/competition-timer")
+def control_competition_timer(
+    payload: CompetitionTimerCommand,
+    repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    return repo.control_competition_timer(
+        action=payload.action,
+        reason=payload.reason,
+        expected_revision=payload.expected_revision,
+        extension_minutes=payload.extension_minutes,
+        duration_minutes=payload.duration_minutes or settings.competition_total_minutes,
+    )
+
+
+@router.post("/round-switch")
+def switch_active_round(
+    payload: RoundSwitchCommand,
+    repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    return repo.switch_active_round(
+        round_sequence=payload.round_sequence,
+        reason=payload.reason,
+        duration_minutes=settings.competition_total_minutes,
+    )
+
+
+@router.get("/leaderboard")
+def leaderboard(repo: AdminRepository = Depends(admin_repository)):
+    return repo.leaderboard()
 
 
 @router.get("/content")

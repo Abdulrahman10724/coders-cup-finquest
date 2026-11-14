@@ -46,11 +46,25 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
   }, [router, signOut]);
 
   useEffect(() => {
+    let inFlight = false;
+    const sync = () => {
+      if (document.visibilityState !== "visible" || inFlight) return;
+      inFlight = true;
+      void Promise.all([refreshMessages(), refreshRounds()])
+        .catch(() => undefined)
+        .finally(() => { inFlight = false; });
+    };
     const timer = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      void Promise.all([refreshMessages(), refreshRounds()]).catch(() => undefined);
-    }, 30_000);
-    return () => window.clearInterval(timer);
+      sync();
+    }, 10_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refreshMessages, refreshRounds]);
 
   const value = useMemo(() => me ? ({ me, rounds, messages, activeRound: rounds.find(round => round.state === "active"), refreshMessages, refreshRounds }) : null,

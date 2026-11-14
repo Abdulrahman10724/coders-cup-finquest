@@ -57,6 +57,9 @@ class TeamAdminSummary(BaseModel):
     round_2_status: str
     round_3_status: str
     round_1_score: float | None = None
+    round_2_score: float | None = None
+    round_3_score: float | None = None
+    total_score: float | None = None
     last_activity_at: datetime | None = None
 
 
@@ -93,6 +96,43 @@ class RoundControlCommand(BaseModel):
         return self
 
 
+class CompetitionTimerCommand(BaseModel):
+    action: Literal["start", "pause", "resume", "lock", "unlock", "close", "extend"]
+    expected_revision: int | None = Field(default=None, ge=0)
+    reason: str = Field(default="Authorized competition timer operation", min_length=3, max_length=500)
+    extension_minutes: int | None = Field(default=None, gt=0, le=180)
+    duration_minutes: int | None = Field(default=None, ge=15, le=720)
+
+    @model_validator(mode="after")
+    def validate_extension(self):
+        if self.action == "extend" and self.extension_minutes is None:
+            raise ValueError("extension_minutes is required for an extension.")
+        if self.action != "extend" and self.extension_minutes is not None:
+            raise ValueError("extension_minutes is only valid for an extension.")
+        return self
+
+
+class RoundSwitchCommand(BaseModel):
+    round_sequence: Literal[1, 2, 3]
+    reason: str = Field(default="Quick round switch by administrator", min_length=3, max_length=500)
+
+
+class LeaderboardTeamRow(BaseModel):
+    rank: int
+    team_id: UUID
+    team_name: str
+    login_id: str | None = None
+    status: str
+    round_1_score: float | None = None
+    round_2_score: float | None = None
+    round_3_score: float | None = None
+    round_1_status: str = "not_started"
+    round_2_status: str = "not_started"
+    round_3_status: str = "not_started"
+    total_score: float = 0.0
+    completed_rounds: int = 0
+
+
 class AnnouncementCreate(BaseModel):
     title: str = Field(min_length=3, max_length=200)
     content: str = Field(min_length=3, max_length=5000)
@@ -109,4 +149,3 @@ class EvaluationWrite(BaseModel):
 class TeamStatusWrite(BaseModel):
     status: Literal["active", "suspended"]
     reason: str = Field(min_length=3, max_length=500)
-

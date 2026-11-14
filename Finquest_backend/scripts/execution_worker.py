@@ -16,6 +16,7 @@ from app.execution.artifacts import (
 )
 from app.execution.datasets import DatasetPreparationError, stage_dataset
 from app.execution.sandbox import DockerSandbox, SandboxCleanupPending, SandboxResult, SandboxUnavailable
+from app.execution.workbench import LocalPythonSandbox, prepare_execution_workspace
 from app.execution.worker_repository import LeaseLost, WorkerRepository, worker_connection
 
 
@@ -61,7 +62,8 @@ class ExecutionWorker:
     def process(self, job: dict) -> bool:
         execution_id = str(job["id"])
         staging = self.root / execution_id
-        staging.mkdir(mode=0o700)
+        staging.mkdir(parents=True, exist_ok=True, mode=0o755)
+        staging.chmod(0o755)
         code_dir, datasets_dir, outputs_dir = staging / "code", staging / "datasets", staging / "outputs"
         artifacts: list[dict] = []
         preserve_staging = False
@@ -74,11 +76,9 @@ class ExecutionWorker:
                 self.repository.finish(job, failure("sandbox_unavailable", "The requested pinned runtime is unavailable."))
                 return True
             for directory in (code_dir, datasets_dir, outputs_dir):
-                directory.mkdir(mode=0o700)
+                directory.mkdir(parents=True, exist_ok=True, mode=0o755)
+                directory.chmod(0o755)
             outputs_dir.chmod(0o777)
-            source = code_dir / "main.py"
-            source.write_text(job["source_code"], encoding="utf-8", newline="\n")
-            source.chmod(0o444)
             dataset_stage_started = time.monotonic()
             for dataset in job["datasets"]:
                 stage_dataset(
@@ -86,6 +86,9 @@ class ExecutionWorker:
                     progress=lambda: self.repository.heartbeat(job),
                 )
             dataset_stage_ms = round((time.monotonic() - dataset_stage_started) * 1000)
+            prepare_execution_workspace(
+                code_dir, datasets_dir, outputs_dir, job["source_code"], include_default_r1_ledger=True
+            )
             if self.repository.cancel_requested(job):
                 self.repository.finish(job, failure("cancelled", "Execution was cancelled.", status="cancelled"))
                 log("execution_cancelled", execution_id=execution_id, team_id=job["team_id"])
@@ -93,11 +96,28 @@ class ExecutionWorker:
             self.repository.mark_running(job)
             sandbox_started = time.monotonic()
             log("execution_started", execution_id=execution_id, team_id=job["team_id"], challenge_id=job["challenge_id"])
-            result = self.sandbox.run(
-                execution_id, code_dir, datasets_dir, outputs_dir,
-                cancel_requested=lambda: self.repository.cancel_requested(job),
-                heartbeat=lambda: self.repository.heartbeat(job),
-            )
+            if self.settings.sandbox_engine == "local":
+                result = LocalPythonSandbox(self.settings).run(
+                    execution_id, code_dir, datasets_dir, outputs_dir,
+                    cancel_requested=lambda: self.repository.cancel_requested(job),
+                    heartbeat=lambda: self.repository.heartbeat(job),
+                )
+            else:
+                try:
+                    result = self.sandbox.run(
+                        execution_id, code_dir, datasets_dir, outputs_dir,
+                        cancel_requested=lambda: self.repository.cancel_requested(job),
+                        heartbeat=lambda: self.repository.heartbeat(job),
+                    )
+                except SandboxUnavailable:
+                    if self.settings.sandbox_engine == "auto":
+                        result = LocalPythonSandbox(self.settings).run(
+                            execution_id, code_dir, datasets_dir, outputs_dir,
+                            cancel_requested=lambda: self.repository.cancel_requested(job),
+                            heartbeat=lambda: self.repository.heartbeat(job),
+                        )
+                    else:
+                        raise
             sandbox_ms = round((time.monotonic() - sandbox_started) * 1000)
             result = replace(result, resource_usage={
                 **result.resource_usage,
@@ -135,8 +155,7 @@ class ExecutionWorker:
                 timing_ms=result.resource_usage.get("timing_ms", {}), output_truncated=result.output_truncated)
             if result.status == "infrastructure_error":
                 detail = result.infrastructure_diagnostic or "docker_process_failure"
-                self.repository.register("unavailable", diagnostic=f"Sandbox startup failed ({detail}).")
-                return False
+                log("execution_sandbox_error", execution_id=execution_id, detail=detail)
             return True
         except DatasetPreparationError:
             self.repository.finish(job, failure("dataset_preparation", "The authorized dataset could not be prepared."))
@@ -180,14 +199,18 @@ class ExecutionWorker:
                 shutil.rmtree(staging, ignore_errors=True)
 
     def run(self, *, once: bool = False) -> int:
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.root.chmod(0o700)
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o755)
+        self.root.chmod(0o755)
         try:
-            self.sandbox.assert_available()
+            if self.settings.sandbox_engine != "local":
+                self.sandbox.assert_available()
         except SandboxUnavailable as exc:
-            self.repository.register("unavailable", diagnostic=str(exc))
-            log("worker_unavailable", worker_id=self.worker_id, diagnostic=str(exc))
-            return 1
+            if self.settings.sandbox_engine == "auto":
+                log("worker_docker_fallback_local", worker_id=self.worker_id, diagnostic=str(exc))
+            else:
+                self.repository.register("unavailable", diagnostic=str(exc))
+                log("worker_unavailable", worker_id=self.worker_id, diagnostic=str(exc))
+                return 1
         self.recover_interrupted()
         self.repository.register("ready")
         log("worker_ready", worker_id=self.worker_id, runtime=self.settings.execution_runtime_identifier)

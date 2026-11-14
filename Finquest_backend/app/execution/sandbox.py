@@ -91,7 +91,25 @@ class DockerSandbox:
 
     @property
     def clean_environment(self) -> dict[str, str]:
-        allowed = {"PATH": os.environ.get("PATH", "")}
+        allowed: dict[str, str] = {"PATH": os.environ.get("PATH", "")}
+        for key in (
+            "DOCKER_HOST",
+            "DOCKER_CONTEXT",
+            "DOCKER_CONFIG",
+            "DOCKER_TLS_VERIFY",
+            "DOCKER_CERT_PATH",
+            "HOME",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "PROGRAMDATA",
+            "XDG_RUNTIME_DIR",
+            "TEMP",
+            "TMP",
+        ):
+            val = os.environ.get(key)
+            if val:
+                allowed[key] = val
         if os.name == "nt":
             allowed["SystemRoot"] = os.environ.get("SystemRoot", r"C:\Windows")
         return allowed
@@ -126,12 +144,17 @@ class DockerSandbox:
             "--security-opt", "no-new-privileges", "--pids-limit", str(self.limits.pid_limit),
             "--memory", memory, "--memory-swap", memory, "--cpus", str(self.limits.cpu_cores),
             "--user", "65532:65532", "--workdir", "/workspace", "--ipc", "none",
-            "--ulimit", "nofile=64:64", "--ulimit", "core=0:0", "--ulimit", f"nproc={self.limits.pid_limit}:{self.limits.pid_limit}",
+            "--ulimit", "nofile=512:512", "--ulimit", "core=0:0", "--ulimit", f"nproc={self.limits.pid_limit}:{self.limits.pid_limit}",
             "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777",
             "--mount", f"type=bind,source={code_dir.resolve()},target=/workspace,readonly",
             "--mount", f"type=bind,source={datasets_dir.resolve()},target=/datasets,readonly",
             "--tmpfs", f"/outputs:rw,noexec,nosuid,nodev,size={self.limits.artifact_bytes},mode=0770,uid=65532,gid=65532",
+            "--mount", f"type=bind,source={outputs_dir.resolve()},target=/artifact_sink",
             "--env", "HOME=/tmp", "--env", "PYTHONHASHSEED=0", "--env", "MPLCONFIGDIR=/tmp/matplotlib",
+            "--env", "OPENBLAS_NUM_THREADS=1", "--env", "OMP_NUM_THREADS=1",
+            "--env", "MKL_NUM_THREADS=1", "--env", "NUMEXPR_NUM_THREADS=1",
+            "--env", "FINQUEST_WORKDIR=/outputs", "--env", "FINQUEST_DATASETS_DIR=/datasets",
+            "--env", "FINQUEST_ARTIFACT_SINK=/artifact_sink", "--env", "FINQUEST_USER_SCRIPT=/workspace/user_pipeline.py",
             "--label", f"finquest.execution_id={execution_id}",
         ]
         if self.settings.sandbox_docker_runtime:
@@ -236,9 +259,9 @@ class DockerSandbox:
                     exit_code = state.get("ExitCode")
             except (ValueError, KeyError, IndexError, TypeError):
                 pass
-        if forced_status is None and exit_code == 0:
+        if forced_status is None and exit_code == 0 and not any(outputs_dir.iterdir()):
             copied = self._docker("cp", f"{self.container_name(execution_id)}:/outputs/.", str(outputs_dir.resolve()))
-            if copied.returncode != 0:
+            if copied.returncode != 0 and b"no such container:path" not in copied.stderr.lower():
                 forced_status = "infrastructure_error"
         if not self.remove_container(execution_id):
             raise SandboxCleanupPending("Sandbox cleanup could not be verified; the job remains leased for recovery.")

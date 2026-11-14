@@ -43,13 +43,16 @@ class Settings(BaseSettings):
     execution_global_concurrency: int = Field(default=4, ge=1, le=64)
     execution_lease_seconds: int = Field(default=45, ge=15, le=300)
     execution_heartbeat_seconds: int = Field(default=5, ge=1, le=30)
-    execution_poll_seconds: float = Field(default=0.25, ge=0.1, le=30)
-    sandbox_engine: Literal["docker"] = "docker"
+    execution_poll_seconds: float = Field(default=0.15, ge=0.05, le=30)
+    sandbox_engine: Literal["docker", "local", "auto"] = "docker"
     sandbox_docker_binary: str = "docker"
     sandbox_image: str = "finquest-python-runtime:3.12.8-v1"
     sandbox_docker_runtime: str | None = None
     sandbox_seccomp_profile: str | None = None
     sandbox_staging_root: Path = ROOT / "Finquest_backend" / ".execution-work"
+    competition_total_minutes: int = Field(default=120, ge=15, le=720)
+    auth_token_cache_ttl_seconds: int = Field(default=45, ge=0, le=300)
+    db_pool_max_size: int = Field(default=20, ge=2, le=100)
 
     @field_validator("allowed_origins")
     @classmethod

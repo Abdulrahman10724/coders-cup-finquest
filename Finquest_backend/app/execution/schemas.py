@@ -106,3 +106,39 @@ class ExecutionReadiness(BaseModel):
     runtime_identifier: str
     ready_workers: int
     last_heartbeat_at: datetime | None = None
+
+
+class WorkbenchExportedFile(BaseModel):
+    filename: str
+    media_type: str
+    size_bytes: int
+    sha256: str
+    row_count: int = 0
+    content: str
+
+
+class WorkbenchRunRequest(BaseModel):
+    challenge_id: UUID | None = None
+    language: Literal["python"] = "python"
+    source_code: str = Field(min_length=1, max_length=65536)
+    dataset_ids: list[UUID] = Field(default_factory=list, max_length=10)
+
+    @field_validator("source_code")
+    @classmethod
+    def source_is_utf8_and_bounded(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 65536:
+            raise ValueError("Source code exceeds 64 KB")
+        return value
+
+
+class WorkbenchRunResponse(BaseModel):
+    execution_id: UUID
+    status: ExecutionStatus
+    stdout: str
+    stderr: str
+    exit_code: int | None
+    duration_ms: int
+    runtime_identifier: str
+    output_truncated: bool
+    error_category: str | None = None
+    exported_files: list[WorkbenchExportedFile] = Field(default_factory=list)

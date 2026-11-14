@@ -159,3 +159,70 @@ def compute_round1_evaluation(
 
     return total_score, details
 
+
+def compute_round2_evaluation(
+    portfolio_evaluation: dict[str, Any] | None,
+    compliance_evaluation: dict[str, Any] | None = None,
+    treasury_amount: float | str | None = None,
+    total_allocated: float | str | None = None,
+    remaining_treasury: float | str | None = None,
+) -> tuple[float, dict[str, Any]]:
+    """Compute authoritative Round 2 competition points (0.00 - 100.00, unitless points)."""
+    portfolio = portfolio_evaluation or {}
+    compliance = compliance_evaluation or {}
+
+    def _num(value: Any, default: float = 0.0) -> float:
+        if value is None or value == "":
+            return default
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+
+    treasury = max(1.0, _num(treasury_amount, _num(portfolio.get("treasury_amount"), 400.0)))
+    allocated = _num(portfolio.get("total_allocated"), _num(total_allocated, 0.0))
+    remaining = _num(portfolio.get("remaining_treasury"), _num(remaining_treasury, max(0.0, treasury - allocated)))
+    net_profit = _num(portfolio.get("total_expected_net_profit"), 0.0)
+    total_ecl = _num(portfolio.get("total_ecl"), 0.0)
+
+    if compliance:
+        violations = int(_num(compliance.get("prohibited_financing_violations"), 0))
+        borrower_checks = compliance.get("borrowers") or []
+        correct_count = sum(1 for item in borrower_checks if isinstance(item, dict) and item.get("assessment_correct"))
+        total_checks = max(1, len(borrower_checks)) if borrower_checks else 6
+        violation_free_pts = max(0.0, 22.0 - (violations * 22.0))
+        classification_pts = round((correct_count / total_checks) * 18.0, 2)
+        compliance_points = min(40.0, violation_free_pts + classification_pts)
+    else:
+        compliance_points = 30.0 if allocated > 0 else 15.0
+
+    if portfolio:
+        target_profit = max(15.0, treasury * 0.12)
+        profit_ratio = max(0.0, min(1.25, net_profit / target_profit))
+        ecl_ratio = max(0.0, min(1.0, total_ecl / max(1.0, allocated or treasury)))
+        raw_return = (profit_ratio * 34.0) + max(0.0, (1.0 - ecl_ratio * 2.0) * 6.0)
+        return_points = round(max(0.0, min(40.0, raw_return)), 2)
+    else:
+        utilization = max(0.0, min(1.0, allocated / treasury))
+        return_points = round(utilization * 28.0, 2)
+
+    utilization = allocated / treasury if treasury > 0 else 0.0
+    reserve_ratio = remaining / treasury if treasury > 0 else 0.0
+    if allocated < 0 or remaining < 0:
+        discipline_points = 0.0
+    elif 0.35 <= utilization <= 0.92 and reserve_ratio >= 0.08:
+        discipline_points = 20.0
+    elif utilization > 0:
+        discipline_points = round(max(8.0, 20.0 - abs(utilization - 0.65) * 20.0), 2)
+    else:
+        discipline_points = 8.0
+
+    total = round(min(100.0, max(0.0, compliance_points + return_points + discipline_points)), 2)
+    return total, {
+        "compliance_points": round(compliance_points, 2),
+        "return_points": round(return_points, 2),
+        "discipline_points": round(discipline_points, 2),
+        "expected_net_profit": round(net_profit, 2),
+        "total_ecl": round(total_ecl, 2),
+        "treasury_utilization": round(utilization * 100.0, 2),
+    }
