@@ -528,20 +528,9 @@ class AdminRepository:
         }
 
     def _sync_round2_session_deadlines(self, effective_deadline: datetime | None) -> None:
-        if effective_deadline is None:
-            return
-        try:
-            has_r2 = self.connection.execute("select to_regclass('public.round2_team_sessions') as tbl").fetchone()
-            if has_r2 and has_r2["tbl"]:
-                self.connection.execute(
-                    """update public.round2_team_sessions
-                       set ends_at = %s,
-                           status = case when status = 'expired' and %s > now() then 'active' else status end
-                       where status in ('active', 'expired')""",
-                    (effective_deadline, effective_deadline),
-                )
-        except Exception:
-            pass
+        # Round 2 session deadlines are immutable per schema trigger
+        # (private.reject_round2_session_identity_change). Global timer governs competition state.
+        pass
 
     def control_competition_timer(
         self,

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  ArrowRightLeft, Clipboard, Clock3, Download, KeyRound, Lock, Pause, Play, Plus,
+  Clipboard, Clock3, Download, KeyRound, Lock, Pause, Play, Plus,
   Printer, RefreshCw, Search, ShieldAlert, Square, Unlock, UserRoundCheck,
 } from "lucide-react";
 import {
@@ -47,9 +47,9 @@ export function AdminOverview() {
     <section className="admin-panel" style={{ marginBottom: "22px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
         <div>
-          <p style={{ color: "#d4af37", fontSize: "10px", letterSpacing: "0.14em", textTransform: "uppercase", margin: 0 }}>Unified 2-Hour Window</p>
+          <p style={{ color: "#d4af37", fontSize: "10px", letterSpacing: "0.14em", textTransform: "uppercase", margin: 0 }}>Unified 2-Hour Competition Window</p>
           <h2 style={{ margin: "4px 0 0" }}>
-            Active Round: Round {text(compTimer.active_round_sequence, "1")} — {text(compTimer.active_round_title, "The Cursed Ledger")}
+            Master Clock Status: {text(compTimer.state, "locked").toUpperCase()}
           </h2>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -195,40 +195,12 @@ export function RoundControlConsole({ timerOnly=false }: { timerOnly?: boolean }
     }
   }
 
-  async function handleSwitchRound(seq: 1 | 2 | 3) {
-    setError("");
-    setNotice("");
-    setPending(`switch:${seq}`);
-    try {
-      const updated = await adminApi.switchRound(
-        seq,
-        reason.trim().length >= 3 ? reason.trim() : `Quick switch to Round ${seq}`,
-      );
-      setTimer(updated);
-      setDisplaySeconds(updated.remaining_seconds);
-      window.dispatchEvent(new CustomEvent("finquest:timer-updated", { detail: updated }));
-      setNotice(`Switched active round to Round ${seq} (${updated.active_round_title}) while preserving the 2-hour clock.`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Round switch failed.");
-    } finally {
-      setPending("");
-    }
-  }
-
-  const activeSeq = (timer?.active_round_sequence ?? 1) as 1 | 2 | 3;
-  const nextSeq = ((activeSeq % 3) + 1) as 1 | 2 | 3;
-  const roundLabels: Record<1 | 2 | 3, { title: string; subtitle: string }> = {
-    1: { title: "ROUND 1 // THE CURSED LEDGER", subtitle: "Forensic Ledger Audit & Python Workbench" },
-    2: { title: "ROUND 2 // LENDING CHALLENGE", subtitle: "Gringotts Credit Council & Compliance" },
-    3: { title: "ROUND 3 // THE LIVING VAULT", subtitle: "Asset Liquidation & Borrower Recovery" },
-  };
-
   return (
     <>
       <Header
-        eyebrow="Unified server-authoritative timing"
-        title="2-Hour Competition Timer & Quick Round Switcher"
-        copy="One master 120-minute competition clock with lock, unlock, pause, and time extensions, plus one-click round switching."
+        eyebrow="Master server-authoritative timing"
+        title="2-Hour Competition Timer"
+        copy="One single 120-minute competition clock for the entire competition with start, end, lock, unlock, pause, resume, and time extensions."
       />
       <ErrorNotice value={error} />
       {notice ? <p className="admin-success" role="status">{notice}</p> : null}
@@ -248,7 +220,6 @@ export function RoundControlConsole({ timerOnly=false }: { timerOnly?: boolean }
           </div>
           <div className="unified-timer-status-box">
             <span className={`state state-${timer?.state ?? "locked"}`}>{(timer?.state ?? "locked").toUpperCase()}</span>
-            <small>Active Stage: Round {activeSeq}</small>
           </div>
         </div>
 
@@ -347,59 +318,6 @@ export function RoundControlConsole({ timerOnly=false }: { timerOnly?: boolean }
             Audit Note:
             <input value={reason} minLength={3} onChange={(e) => setReason(e.target.value)} />
           </label>
-        </div>
-      </section>
-
-      <section className="admin-panel" style={{ marginTop: "20px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
-          <div>
-            <p style={{ color: "#d4af37", fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.14em", margin: 0 }}>
-              Temporary Operator Override · Keyboard: Alt+1 / Alt+2 / Alt+3
-            </p>
-            <h2 style={{ margin: "4px 0 0" }}>Quick Round Switcher (Preserves Running 2-Hour Clock)</h2>
-          </div>
-          <button
-            type="button"
-            className="button button-gold"
-            disabled={Boolean(pending)}
-            onClick={() => void handleSwitchRound(nextSeq)}
-          >
-            <ArrowRightLeft size={15} />
-            Switch to Next Round (Round {nextSeq})
-          </button>
-        </div>
-
-        <div className="round-control-grid">
-          {([1, 2, 3] as const).map((seq) => {
-            const isCurrent = activeSeq === seq && timer?.state !== "locked" && timer?.state !== "closed";
-            return (
-              <article
-                key={seq}
-                className={`quick-round-card ${isCurrent ? "is-current" : ""}`}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <p style={{ margin: 0, color: "#d4af37", fontWeight: 700 }}>STAGE 0{seq}</p>
-                  <span className={`state state-${isCurrent ? "open" : "locked"}`}>
-                    {isCurrent ? "ACTIVE NOW" : "STANDBY"}
-                  </span>
-                </div>
-                <h2 style={{ margin: "8px 0 4px", fontSize: "1.02rem" }}>{roundLabels[seq].title}</h2>
-                <p style={{ margin: "0 0 14px", color: "#9ca3af", fontSize: "0.78rem" }}>{roundLabels[seq].subtitle}</p>
-                <button
-                  type="button"
-                  className={isCurrent ? "button button-outline" : "button button-gold"}
-                  disabled={Boolean(pending)}
-                  onClick={() => void handleSwitchRound(seq)}
-                >
-                  {pending === `switch:${seq}`
-                    ? `Switching to Round ${seq}…`
-                    : isCurrent
-                    ? `Active · Round ${seq}`
-                    : `Activate Round ${seq}`}
-                </button>
-              </article>
-            );
-          })}
         </div>
       </section>
     </>
