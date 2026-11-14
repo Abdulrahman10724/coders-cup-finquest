@@ -1675,6 +1675,53 @@ export function RoundOneAuditInterface({
                     {saveStatus}
                   </div>
                 ) : null}
+
+                {/* In-Dossier Quick Seal Button so it is immediately reachable right inside the checklist */}
+                <div className="r1-dossier-seal-action-box">
+                  <div className="r1-dossier-seal-info">
+                    <strong>Stage 8 Final Certification:</strong>
+                    <span>Review findings above, verify your Python pipeline, and click below to permanently certify Round 1.</span>
+                  </div>
+                  {!isSubmitted ? (
+                    <button
+                      type="button"
+                      className="r1-submit-next-btn in-dossier"
+                      onClick={() => void handleFinalSealAndSubmit()}
+                      disabled={isSubmittingFinal}
+                    >
+                      {isSubmittingFinal ? (
+                        <>
+                          <LoaderCircle size={15} className="spin" />
+                          <span>SEALING AUDIT DOSSIER...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>SEAL &amp; SUBMIT FINAL AUDIT</span>
+                          <span style={{ fontSize: "1.15rem" }}>🔒</span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", justifyContent: "center" }}>
+                      <div className="r1-dossier-sealed-badge">
+                        ✓ AUDIT SEALED &amp; COMMITTED
+                      </div>
+                      <Link
+                        href="/round-2"
+                        className="r1-submit-next-btn in-dossier"
+                        style={{
+                          background: "linear-gradient(135deg, #d4af37, #996515)",
+                          color: "#0a0a0a",
+                          fontWeight: 800,
+                          textDecoration: "none",
+                        }}
+                      >
+                        <span>PROCEED TO ROUND 2</span>
+                        <span style={{ fontSize: "1.15rem" }}>→</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
               </div>
             ) : null}
           </div>

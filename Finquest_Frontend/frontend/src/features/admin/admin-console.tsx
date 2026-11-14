@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Clipboard, Clock3, Download, KeyRound, Lock, Pause, Play, Plus,
-  Printer, RefreshCw, Search, ShieldAlert, Square, Unlock, UserRoundCheck,
+  Clipboard, Clock3, Download, Eraser, KeyRound, Lock, Pause, Play, Plus,
+  Printer, RefreshCw, Search, ShieldAlert, Square, Trash2, Unlock, UserRoundCheck,
 } from "lucide-react";
 import {
   adminApi, type AdminTeam, type CompetitionTimerState, type CredentialIssue,
@@ -103,10 +103,205 @@ export function TeamsConsole() {
   async function reset(team:AdminTeam){if(!confirm(`Rotate ${team.name}'s login password? Existing issued credentials will stop working.`))return;try{setIssue(await adminApi.resetCredentials(team.id));}catch(e){setError(e instanceof Error?e.message:"Reset failed.");}}
   async function inspect(team:AdminTeam){setBusy(team.id);try{setDetail(await adminApi.team(team.id));}catch(e){setError(e instanceof Error?e.message:"Team details could not be loaded.");}finally{setBusy("");}}
   async function toggle(team:AdminTeam){const next=team.status==="active"?"suspended":"active";if(!confirm(`${next==="suspended"?"Suspend":"Reactivate"} ${team.name}? This changes participant access but preserves all evidence.`))return;setBusy(team.id);try{await adminApi.setTeamStatus(team.id,next,`Administrator ${next} team access`);setNotice(`${team.name} is now ${next}.`);await load();}catch(e){setError(e instanceof Error?e.message:"Team status could not be changed.");}finally{setBusy("");}}
-  return <><Header eyebrow="Team operations" title="Registered teams" copy="One shared Supabase identity per team; suspension preserves immutable competition evidence."/><ErrorNotice value={error}/>{notice?<p className="admin-success" role="status">{notice}</p>:null}{issue?<CredentialSlip issue={issue} close={()=>setIssue(null)}/>:null}
+
+  async function removeTeam(team: AdminTeam) {
+    if (
+      !confirm(
+        `⚠️ PERMANENTLY DELETE team "${team.name}"?\n\nThis will completely delete the team account, credentials, and flush ALL their submissions, draft files, evaluation scores, and round contracts.\n\nThis action cannot be undone.`
+      )
+    )
+      return;
+    setBusy(team.id);
+    setError("");
+    try {
+      const res = await adminApi.deleteTeam(team.id);
+      setNotice(res.message || `Team "${team.name}" and all associated submissions have been deleted.`);
+      if (detail && (detail.id === team.id || detail.name === team.name)) setDetail(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Team deletion failed.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function flushTeam(team: AdminTeam) {
+    if (
+      !confirm(
+        `Flush all submissions and scores for team "${team.name}"?\n\nThe team account itself will stay active, but all their submitted answers, code, and points will be reset back to Not Started.`
+      )
+    )
+      return;
+    setBusy(team.id);
+    setError("");
+    try {
+      const res = await adminApi.flushTeamSubmissions(team.id);
+      setNotice(res.message || `Submissions and data flushed for "${team.name}".`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Flush failed.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function flushAll() {
+    if (
+      !confirm(
+        `🚨 DANGER: PERMANENTLY DELETE ALL TEAMS?\n\nThis will delete every team, their login accounts, all submissions, drafts, contracts, and scores across all 3 rounds.\n\nAre you sure you want to proceed?`
+      )
+    )
+      return;
+    const confirmText = prompt("Type DELETE to confirm permanent purge of all teams:");
+    if (confirmText !== "DELETE") {
+      alert("Purge cancelled.");
+      return;
+    }
+    setBusy("all");
+    setError("");
+    try {
+      const res = await adminApi.flushAllTeams();
+      setNotice(res.message || "All teams and submissions have been purged.");
+      setDetail(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Flush all failed.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return <><Header eyebrow="Team operations" title="Registered teams" copy="Manage registered teams, reset credentials, flush submissions, or permanently delete teams."/><ErrorNotice value={error}/>{notice?<p className="admin-success" role="status">{notice}</p>:null}{issue?<CredentialSlip issue={issue} close={()=>setIssue(null)}/>:null}
     <form className="admin-create-form" onSubmit={create}><h2><Plus/>Register a team</h2><label>Team name<input name="name" required maxLength={100}/></label><label>Login ID<input name="login_id" required pattern="[a-z0-9][a-z0-9-]{2,49}" placeholder="team-phoenix"/></label><label>Captain name<input name="captain" required/></label><label>Contact email (optional)<input name="contact_email" type="email"/></label><button className="button button-gold">Create & issue credentials</button></form>
-    <section className="admin-panel"><form className="admin-toolbar" onSubmit={e=>{e.preventDefault();setQuery(search.trim());}}><label><Search/>Search teams<input value={search} onChange={e=>setSearch(e.target.value)}/></label><button><Search/>Search</button><button type="button" onClick={()=>void load()}><RefreshCw/>Refresh</button></form><div className="admin-table-wrap"><table><thead><tr><th>Team</th><th>Status</th><th>Login</th><th>Captain</th><th>Members</th><th>R1</th><th>R2</th><th>R3</th><th>Actions</th></tr></thead><tbody>{teams.map(team=><tr key={team.id}><td><strong>{team.name}</strong><small>Registered {date(team.created_at)}</small></td><td>{team.status}</td><td>{team.login_id??"Legacy account"}<small>{team.login_status}</small></td><td>{team.captain??"—"}<small>{team.captain_email}</small></td><td>{team.member_count}</td><td>{team.round_1_status}</td><td>{team.round_2_status}</td><td>{team.round_3_status}</td><td><div className="table-actions"><button onClick={()=>void inspect(team)} disabled={busy===team.id}><UserRoundCheck/>Details</button><button onClick={()=>void reset(team)} disabled={!team.login_id||busy===team.id}><KeyRound/>Reset</button><button onClick={()=>void toggle(team)} disabled={busy===team.id}>{team.status==="active"?"Suspend":"Reactivate"}</button></div></td></tr>)}</tbody></table>{!teams.length&&!error?<p className="admin-empty">No teams match this search.</p>:null}</div></section>
-    {detail?<section className="admin-panel"><div className="admin-toolbar"><h2>{text(detail.name)} details</h2><button onClick={()=>setDetail(null)}>Close</button></div><dl className="admin-summary-grid"><div><dt>Status</dt><dd>{text(detail.status)}</dd></div><div><dt>Login ID</dt><dd>{text(detail.login_id,"Legacy account")}</dd></div><div><dt>Issued</dt><dd>{date(detail.issued_at)}</dd></div><div><dt>Rotated</dt><dd>{date(detail.rotated_at)}</dd></div></dl><h3>Roster</h3><div className="admin-table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Contact</th></tr></thead><tbody>{rows(detail.members).map(member=><tr key={text(member.id)}><td>{text(member.display_name)}</td><td>{text(member.designation)}</td><td>{text(member.contact_email)}</td></tr>)}</tbody></table></div><p className="admin-note">Permanent deletion is intentionally unavailable because submissions, contracts, receipts and audit evidence must be preserved.</p></section>:null}
+    <section className="admin-panel">
+      <form className="admin-toolbar" onSubmit={e=>{e.preventDefault();setQuery(search.trim());}}>
+        <label><Search/>Search teams<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filter by name or login ID..."/></label>
+        <button><Search/>Search</button>
+        <button type="button" onClick={()=>void load()}><RefreshCw/>Refresh</button>
+        {teams.length > 0 ? (
+          <button
+            type="button"
+            onClick={()=>void flushAll()}
+            disabled={busy === "all"}
+            style={{
+              marginLeft: "auto",
+              background: "rgba(185, 28, 28, 0.2)",
+              borderColor: "#ef4444",
+              color: "#fca5a5",
+              cursor: "pointer",
+            }}
+            title="Permanently delete all teams and flush all submissions"
+          >
+            <Trash2 size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }}/>
+            Purge All Teams
+          </button>
+        ) : null}
+      </form>
+      <div className="admin-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Team</th>
+              <th>Status</th>
+              <th>Login</th>
+              <th>Captain</th>
+              <th>Members</th>
+              <th>R1</th>
+              <th>R2</th>
+              <th>R3</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {teams.map(team=>(
+              <tr key={team.id}>
+                <td><strong>{team.name}</strong><small>Registered {date(team.created_at)}</small></td>
+                <td>{team.status}</td>
+                <td>{team.login_id??"Legacy account"}<small>{team.login_status}</small></td>
+                <td>{team.captain??"—"}<small>{team.captain_email}</small></td>
+                <td>{team.member_count}</td>
+                <td>{team.round_1_status}</td>
+                <td>{team.round_2_status}</td>
+                <td>{team.round_3_status}</td>
+                <td>
+                  <div className="table-actions">
+                    <button onClick={()=>void inspect(team)} disabled={busy===team.id} title="View team details and members">
+                      <UserRoundCheck size={12}/>Details
+                    </button>
+                    <button onClick={()=>void reset(team)} disabled={!team.login_id||busy===team.id} title="Rotate team password">
+                      <KeyRound size={12}/>Reset
+                    </button>
+                    <button onClick={()=>void toggle(team)} disabled={busy===team.id} title="Suspend or reactivate team access">
+                      {team.status==="active"?"Suspend":"Reactivate"}
+                    </button>
+                    <button
+                      onClick={()=>void flushTeam(team)}
+                      disabled={busy===team.id}
+                      title="Flush submissions and reset answers to Not Started"
+                      style={{ color: "#f59e0b", borderColor: "rgba(245, 158, 11, 0.4)" }}
+                    >
+                      <Eraser size={12}/>Flush
+                    </button>
+                    <button
+                      onClick={()=>void removeTeam(team)}
+                      disabled={busy===team.id}
+                      title="Permanently delete team and all its data"
+                      style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.4)" }}
+                    >
+                      <Trash2 size={12}/>Delete
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!teams.length&&!error?<p className="admin-empty">No teams match this search.</p>:null}
+      </div>
+    </section>
+    {detail?(
+      <section className="admin-panel">
+        <div className="admin-toolbar">
+          <h2>{text(detail.name)} details</h2>
+          <div style={{ marginLeft: "auto", display: "flex", gap: "0.5rem" }}>
+            <button
+              type="button"
+              onClick={() => {
+                const teamObj = teams.find(t => t.id === detail.id) || { id: String(detail.id), name: String(detail.name) } as AdminTeam;
+                void flushTeam(teamObj);
+              }}
+              style={{ color: "#f59e0b", borderColor: "rgba(245, 158, 11, 0.4)" }}
+            >
+              <Eraser size={13}/>Flush Submissions
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const teamObj = teams.find(t => t.id === detail.id) || { id: String(detail.id), name: String(detail.name) } as AdminTeam;
+                void removeTeam(teamObj);
+              }}
+              style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.4)" }}
+            >
+              <Trash2 size={13}/>Delete Team
+            </button>
+            <button onClick={()=>setDetail(null)}>Close</button>
+          </div>
+        </div>
+        <dl className="admin-summary-grid">
+          <div><dt>Status</dt><dd>{text(detail.status)}</dd></div>
+          <div><dt>Login ID</dt><dd>{text(detail.login_id,"Legacy account")}</dd></div>
+          <div><dt>Issued</dt><dd>{date(detail.issued_at)}</dd></div>
+          <div><dt>Rotated</dt><dd>{date(detail.rotated_at)}</dd></div>
+        </dl>
+        <h3>Roster</h3>
+        <div className="admin-table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Role</th><th>Contact</th></tr></thead>
+            <tbody>{rows(detail.members).map(member=><tr key={text(member.id)}><td>{text(member.display_name)}</td><td>{text(member.designation)}</td><td>{text(member.contact_email)}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </section>
+    ):null}
   </>;
 }
 

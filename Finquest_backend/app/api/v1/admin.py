@@ -100,6 +100,58 @@ def reset_credentials(
             "temporary_password": password, "login_url": str(settings.participant_login_url)}
 
 
+@router.delete("/teams/{team_id}")
+def delete_team(
+    team_id: UUID,
+    repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    repo.require("teams.write")
+    login_acc = repo.connection.execute(
+        "select auth_user_id from private.team_login_accounts where team_id=%s", (team_id,)
+    ).fetchone()
+
+    result = repo.delete_team(team_id)
+
+    if login_acc and login_acc.get("auth_user_id"):
+        try:
+            creds = CredentialService(settings)
+            creds.remove_failed_identity(login_acc["auth_user_id"])
+        except Exception:
+            pass
+
+    return result
+
+
+@router.post("/teams/{team_id}/flush")
+def flush_team_submissions(
+    team_id: UUID,
+    repo: AdminRepository = Depends(admin_repository),
+):
+    repo.require("teams.write")
+    return repo.flush_team_submissions(team_id)
+
+
+@router.post("/teams/flush-all")
+def flush_all_teams(
+    repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    repo.require("teams.write")
+    try:
+        accs = repo.connection.execute(
+            "select auth_user_id from private.team_login_accounts"
+        ).fetchall()
+        creds = CredentialService(settings)
+        for a in accs:
+            if a.get("auth_user_id"):
+                creds.remove_failed_identity(a["auth_user_id"])
+    except Exception:
+        pass
+
+    return repo.flush_all_teams()
+
+
 @router.get("/schedule")
 def schedule(repo: AdminRepository = Depends(admin_repository)):
     return repo.schedule()
