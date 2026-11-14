@@ -5,10 +5,21 @@ import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import type { RoundSummary } from "@/types/api";
 
-function vaultState(round: RoundSummary) {
-  if (["locked", "upcoming"].includes(round.state)) return "locked";
-  if (["completed", "closed"].includes(round.state)) return "completed";
-  return "active";
+function getVaultState(
+  vaultSeq: number,
+  roundData?: RoundSummary,
+  activeRound?: RoundSummary,
+): "locked" | "active" | "completed" {
+  if (roundData) {
+    if (["locked", "upcoming"].includes(roundData.state)) return "locked";
+    if (["completed", "closed"].includes(roundData.state)) return "completed";
+    return "active";
+  }
+  if (!activeRound) return "locked";
+  const activeSeq = activeRound.sequence ?? 1;
+  if (vaultSeq < activeSeq) return "completed";
+  if (vaultSeq === activeSeq) return "active";
+  return "locked";
 }
 
 export function VaultMission({
@@ -20,31 +31,30 @@ export function VaultMission({
 }) {
   const ordered = [...rounds].sort((a, b) => a.sequence - b.sequence).slice(0, 3);
 
-  // All 3 vaults are accessible during the competition window
+  // Dynamic vault medallion configuration:
+  // - When locked: shows chained iron padlock medallion (/assets/vault-medallion-03-ultra.png)
+  // - When active or completed: shows bronze gear medallion with emerald wax seal
   const defaultVaults = [
     {
       sequence: 1,
       title: "The Cursed Ledger",
-      status: "active",
       href: "/round-1",
-      img: "/assets/vault-medallion-01-ultra.png",
-      alt: "Vault 01 Bronze Gear Medallion",
+      unlockedImg: "/assets/vault-medallion-01-ultra.png",
+      unlockedAlt: "Vault 01 Bronze Gear Medallion",
     },
     {
       sequence: 2,
       title: "Lending Challenge",
-      status: "active",
       href: "/round-2",
-      img: "/assets/vault-medallion-02-ultra.png",
-      alt: "Vault 02 Bronze Gear Medallion",
+      unlockedImg: "/assets/vault-medallion-02-ultra.png",
+      unlockedAlt: "Vault 02 Bronze Gear Medallion",
     },
     {
       sequence: 3,
       title: "The Living Vault",
-      status: "active",
       href: "/round-3",
-      img: "/assets/vault-medallion-03-ultra.png",
-      alt: "Vault 03 Chained Iron Medallion",
+      unlockedImg: "/assets/vault-medallion-01-ultra.png",
+      unlockedAlt: "Vault 03 Bronze Gear Medallion",
     },
   ];
 
@@ -95,24 +105,35 @@ export function VaultMission({
         ) : null}
       </div>
 
-      {/* Right: The 3 Vault Medallions (Touchable!) */}
+      {/* Right: The 3 Vault Medallions (Dynamic: Chained lock when locked, Bronze gear when unlocked) */}
       <div className="desk-vaults-grid" aria-label="Vault Progress Medallions">
         {defaultVaults.map((vault) => {
           const roundData = ordered.find((r) => r.sequence === vault.sequence);
-          const state = roundData ? vaultState(roundData) : vault.status;
-          const displayTitle = state === "locked" ? "Sealed" : (roundData?.title ?? vault.title);
-          const isInteractive = Boolean(vault.href) && state !== "locked";
+          const state = getVaultState(vault.sequence, roundData, activeRound);
+          const isLocked = state === "locked";
+          const displayTitle = isLocked ? "Sealed Vault" : (roundData?.title ?? vault.title);
+          const isInteractive = Boolean(vault.href) && !isLocked;
+
+          // DYNAMIC MEDALLION:
+          // When locked: shows chained iron padlock medallion (/assets/vault-medallion-03-ultra.png)
+          // When unlocked (active or completed): shows the bronze gear medallion with emerald wax seal like Round 1
+          const medallionSrc = isLocked
+            ? "/assets/vault-medallion-03-ultra.png"
+            : vault.unlockedImg;
+          const medallionAlt = isLocked
+            ? `Vault 0${vault.sequence} Sealed Under Heavy Chained Lock`
+            : vault.unlockedAlt;
 
           const content = (
             <>
-              <div className="desk-vault-medallion-wrap">
+              <div className={`desk-vault-medallion-wrap ${isLocked ? "chained-lock" : "unlocked"}`}>
                 <Image
-                  src={vault.img}
-                  alt={vault.alt}
+                  src={medallionSrc}
+                  alt={medallionAlt}
                   width={96}
                   height={96}
                   priority
-                  className="desk-vault-medallion-img"
+                  className={`desk-vault-medallion-img ${isLocked ? "medallion-chained" : "medallion-unlocked"}`}
                 />
               </div>
               <strong className="desk-vault-number">
@@ -120,7 +141,7 @@ export function VaultMission({
               </strong>
               <span className="desk-vault-name">{displayTitle}</span>
               <span className={`desk-vault-status ${state}`}>
-                {state.charAt(0).toUpperCase() + state.slice(1)}
+                {isLocked ? "Locked" : state.charAt(0).toUpperCase() + state.slice(1)}
               </span>
             </>
           );
@@ -139,7 +160,11 @@ export function VaultMission({
           }
 
           return (
-            <div key={vault.sequence} className="desk-vault-card">
+            <div
+              key={vault.sequence}
+              className="desk-vault-card locked"
+              title={`Vault 0${vault.sequence} is currently locked by the competition organizer`}
+            >
               {content}
             </div>
           );

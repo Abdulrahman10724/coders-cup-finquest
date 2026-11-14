@@ -505,6 +505,17 @@
   filter: drop-shadow(0 0 14px rgba(212, 175, 55, 0.5));
 }
 
+.desk-vault-card.locked {
+  opacity: 0.72;
+  cursor: not-allowed;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.9));
+}
+
+.desk-vault-card.locked:hover {
+  transform: none;
+  filter: drop-shadow(0 0 10px rgba(220, 38, 38, 0.35));
+}
+
 .desk-vault-medallion-wrap {
   width: 96px;
   height: 96px;

@@ -146,14 +146,14 @@ const MINIMAL_STARTER_CODE = `# Gringotts Forensic Python Workbench
 # Master dataset is mounted as: gringotts_ledger_r1.csv
 import pandas as pd
 
-# 1. Load transaction ledger
+# Load master transaction ledger
 df = pd.read_csv('gringotts_ledger_r1.csv')
 print(f"Loaded {len(df)} transactions from gringotts_ledger_r1.csv")
 print(df.head(3))
 
-# 2. Export cleaned ledger (auto-detected for download & Stage 8 attach)
-df.to_csv('cleaned_ledger.csv', index=False)
-print("Cleaned ledger exported successfully as 'cleaned_ledger.csv'.")
+# Build your forensic audit & cleaning pipeline below:
+# When ready to export your cleaned ledger, run:
+# df.to_csv('cleaned_ledger.csv', index=False)
 `;
 
 // Isolated timer component so 1-second countdown ticks do NOT re-render the main audit interface
@@ -311,7 +311,8 @@ export function RoundOneAuditInterface({
         if (
           stored.includes("with open('gringotts_ledger_r1.csv', 'r') as f:") ||
           stored.includes("Duplicate transactions identified:") ||
-          stored.includes("Build your continuous forensic audit pipeline below:")
+          stored.includes("Build your continuous forensic audit pipeline below:") ||
+          stored.includes("Cleaned ledger exported successfully as 'cleaned_ledger.csv'.")
         ) {
           localStorage.setItem(workbenchStorageKey, MINIMAL_STARTER_CODE);
           return MINIMAL_STARTER_CODE;
