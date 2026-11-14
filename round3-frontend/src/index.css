@@ -1,0 +1,1651 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-cinzel: 'Cinzel', Georgia, serif;
+    --font-serif: 'Cormorant Garamond', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #0e0b08;
+    color: #efe5d4;
+  }
+}
+
+.font-cinzel {
+  font-family: var(--font-cinzel);
+}
+
+.font-serif-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.small-caps-italic {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-variant: small-caps;
+}
+
+/* Custom subtle scrollbars for borrower correspondence panel */
+.treasury-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.treasury-scroll::-webkit-scrollbar-track {
+  background: rgba(24, 18, 13, 0.7);
+}
+.treasury-scroll::-webkit-scrollbar-thumb {
+  background: rgba(200, 162, 83, 0.35);
+  border-radius: 3px;
+}
+.treasury-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(200, 162, 83, 0.6);
+}
+
+/* ==========================================================================
+   SCOPED ROUND 3 GAME MAIN-MENU DASHBOARD (.r3-game-menu-scope)
+   Colors: near-black warm (#0e0a08), aged gold (#c9a45c), parchment cream (#f1e4c3).
+   Emerald (#10b981) ONLY for complete status; Crimson (#dc2626) ONLY for <= 2m countdown.
+   Fonts: Cinzel for titles/numbers, EB Garamond (>= 16px) for body.
+   Performance: animate ONLY opacity and transform; respect prefers-reduced-motion.
+   ========================================================================== */
+.r3-game-menu-scope {
+  --r3-bg: #0e0a08;
+  --r3-gold: #c9a45c;
+  --r3-cream: #f1e4c3;
+  --r3-emerald: #10b981;
+  --r3-crimson: #dc2626;
+  --font-eb-garamond: 'EB Garamond', Georgia, serif;
+
+  background-color: var(--r3-bg);
+  color: var(--r3-cream);
+  font-family: var(--font-eb-garamond);
+  font-size: 16px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-game-menu-scope .r3-cinzel {
+  font-family: var(--font-cinzel);
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-game-menu-scope .r3-garamond {
+  font-family: var(--font-eb-garamond);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-game-menu-scope .r3-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Distinct dark gradient fallbacks per background layer (warm near-black & gold tints only) */
+.r3-bg-fallback-hub {
+  background:
+    radial-gradient(circle at 72% 38%, rgba(201, 164, 92, 0.16) 0%, rgba(14, 10, 8, 0.92) 62%),
+    linear-gradient(135deg, #0e0a08 0%, #1a120d 55%, #0e0a08 100%);
+}
+
+.r3-bg-fallback-borrowers {
+  background:
+    radial-gradient(circle at 68% 42%, rgba(201, 164, 92, 0.22) 0%, rgba(22, 15, 10, 0.94) 60%),
+    linear-gradient(125deg, #0e0a08 0%, #21160e 50%, #0e0a08 100%);
+}
+
+.r3-bg-fallback-auction {
+  background:
+    radial-gradient(circle at 75% 32%, rgba(201, 164, 92, 0.25) 0%, rgba(18, 12, 9, 0.94) 58%),
+    linear-gradient(145deg, #0e0a08 0%, #24180f 48%, #0e0a08 100%);
+}
+
+.r3-bg-fallback-vault {
+  background:
+    radial-gradient(circle at 66% 48%, rgba(201, 164, 92, 0.28) 0%, rgba(26, 17, 11, 0.95) 56%),
+    linear-gradient(160deg, #0e0a08 0%, #291b10 52%, #0e0a08 100%);
+}
+
+/* 500ms opacity-only background crossfade */
+.r3-backdrop-layer {
+  will-change: opacity;
+  transition: opacity 500ms ease;
+}
+
+/* Menu entry slide (~8px) and opacity transitions (transform & opacity only) */
+.r3-menu-entry {
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 220ms ease;
+  outline: none;
+}
+
+.r3-menu-entry:hover,
+.r3-menu-entry[data-active="true"] {
+  transform: translate3d(8px, 0, 0);
+}
+
+.r3-menu-entry:focus-visible {
+  outline: 2px solid var(--r3-gold);
+  outline-offset: 6px;
+}
+
+/* Gold left bar indicator on active entry (opacity + scaleY transform only) */
+.r3-menu-left-bar {
+  will-change: transform, opacity;
+  transform: scaleY(0.25);
+  opacity: 0;
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 220ms ease;
+}
+
+.r3-menu-entry[data-active="true"] .r3-menu-left-bar {
+  transform: scaleY(1);
+  opacity: 1;
+}
+
+/* Subtle horizontal shake for locked entry 03 (transform only) */
+@keyframes r3-locked-shake {
+  0%, 100% {
+    transform: translate3d(8px, 0, 0);
+  }
+  20% {
+    transform: translate3d(2px, 0, 0);
+  }
+  40% {
+    transform: translate3d(14px, 0, 0);
+  }
+  60% {
+    transform: translate3d(4px, 0, 0);
+  }
+  80% {
+    transform: translate3d(11px, 0, 0);
+  }
+}
+
+.r3-menu-entry.r3-shake {
+  animation: r3-locked-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+/* Last-2-minutes crimson countdown subtle pulse (opacity + transform only) */
+@keyframes r3-crimson-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.02);
+  }
+}
+
+.r3-countdown-urgent {
+  color: var(--r3-crimson);
+  will-change: opacity, transform;
+  animation: r3-crimson-pulse 1.6s ease-in-out infinite;
+}
+
+/* Seal-breaking animation on Final Submission (transform + opacity only) */
+@keyframes r3-seal-break-left {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-28px, 14px, 0) rotate(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes r3-seal-break-right {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(28px, 14px, 0) rotate(18deg);
+    opacity: 0;
+  }
+}
+
+.r3-seal-half-left {
+  will-change: transform, opacity;
+  animation: r3-seal-break-left 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.r3-seal-half-right {
+  will-change: transform, opacity;
+  animation: r3-seal-break-right 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3-backdrop-layer,
+  .r3-menu-entry,
+  .r3-menu-left-bar {
+    transition: none !important;
+  }
+
+  .r3-menu-entry:hover,
+  .r3-menu-entry[data-active="true"] {
+    transform: none !important;
+  }
+
+  .r3-menu-entry.r3-shake,
+  .r3-countdown-urgent,
+  .r3-seal-half-left,
+  .r3-seal-half-right {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   SCOPED ROUND 3 BORROWER SELECTION DESK (.r3-borrowers-scope)
+   "Letters on the Goblin's Desk"
+   Colors: near-black warm (#0e0a08), aged gold (#c9a45c), parchment cream (#f1e4c3).
+   Emerald (#10b981) ONLY for good/settled result; Crimson (#dc2626) ONLY for <=2m countdown & bad result.
+   Fonts: Cinzel for titles/numbers, EB Garamond (>= 16px) for body, tabular-nums on all numbers.
+   Performance: animate ONLY opacity and transform; respect prefers-reduced-motion.
+   ========================================================================== */
+.r3-borrowers-scope {
+  --r3-bg: #0e0a08;
+  --r3-gold: #c9a45c;
+  --r3-cream: #f1e4c3;
+  --r3-emerald: #10b981;
+  --r3-crimson: #dc2626;
+  --font-eb-garamond: 'EB Garamond', Georgia, serif;
+
+  background-color: var(--r3-bg);
+  color: var(--r3-cream);
+  font-family: var(--font-eb-garamond);
+  font-size: 16px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-borrowers-scope .r3-cinzel {
+  font-family: var(--font-cinzel);
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-borrowers-scope .r3-garamond {
+  font-family: var(--font-eb-garamond);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-borrowers-scope .r3-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Warm dark desk gradient fallback if /images/round3/borrowers.webp is missing */
+.r3-borrowers-desk-fallback {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(201, 164, 92, 0.18) 0%, rgba(18, 12, 9, 0.94) 64%),
+    linear-gradient(160deg, #0e0a08 0%, #1d140d 50%, #0e0a08 100%);
+}
+
+/* Interactive envelope button wrapper: lifts translateY(-8px) on hover/focus/active */
+.r3-envelope-button {
+  outline: none;
+}
+
+.r3-envelope-lift {
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.r3-envelope-button:hover .r3-envelope-lift,
+.r3-envelope-button:focus-visible .r3-envelope-lift,
+.r3-envelope-button[data-selected="true"] .r3-envelope-lift {
+  transform: translate3d(0, -8px, 0);
+}
+
+.r3-envelope-button:focus-visible .r3-envelope-surface {
+  outline: 2px solid var(--r3-gold);
+  outline-offset: 5px;
+}
+
+/* Wax seal diagonal specular glint on hover/focus (transform + opacity only) */
+.r3-seal-glint {
+  will-change: transform, opacity;
+  transform: translate3d(-140%, 0, 0) rotate(25deg);
+  opacity: 0;
+  transition:
+    transform 480ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 240ms ease;
+}
+
+.r3-envelope-button:hover .r3-seal-glint,
+.r3-envelope-button:focus-visible .r3-seal-glint,
+.r3-envelope-button[data-selected="true"] .r3-seal-glint {
+  transform: translate3d(140%, 0, 0) rotate(25deg);
+  opacity: 0.75;
+}
+
+/* Opening sequence Beat 1 (~600ms): Wax seal splits into two halves that crack apart and fall */
+@keyframes r3-wax-crack-left {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  35% {
+    transform: translate3d(-10px, 4px, 0) rotate(-12deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-34px, 54px, 0) rotate(-32deg);
+    opacity: 0;
+  }
+}
+
+@keyframes r3-wax-crack-right {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  35% {
+    transform: translate3d(10px, 4px, 0) rotate(12deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(34px, 54px, 0) rotate(32deg);
+    opacity: 0;
+  }
+}
+
+.r3-wax-falling-left {
+  will-change: transform, opacity;
+  animation: r3-wax-crack-left 600ms cubic-bezier(0.32, 0, 0.67, 0) forwards;
+}
+
+.r3-wax-falling-right {
+  will-change: transform, opacity;
+  animation: r3-wax-crack-right 600ms cubic-bezier(0.32, 0, 0.67, 0) forwards;
+}
+
+/* Opening sequence Beat 2: Envelope top flap flips open (transform only) */
+.r3-envelope-flap {
+  transform-origin: top center;
+  will-change: transform;
+  transform: scaleY(1);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.r3-envelope-flap-open {
+  transform-origin: top center;
+  transform: scaleY(-0.88);
+}
+
+/* Opening sequence Beat 3 (~500ms): Letter sheet slides up and fills screen */
+@keyframes r3-letter-slide-fill {
+  0% {
+    transform: translate3d(0, 18%, 0) scale(0.35);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.r3-letter-expanding {
+  will-change: transform, opacity;
+  animation: r3-letter-slide-fill 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3-envelope-lift,
+  .r3-seal-glint,
+  .r3-envelope-flap {
+    transition: none !important;
+  }
+
+  .r3-envelope-button:hover .r3-envelope-lift,
+  .r3-envelope-button:focus-visible .r3-envelope-lift,
+  .r3-envelope-button[data-selected="true"] .r3-envelope-lift {
+    transform: none !important;
+  }
+
+  .r3-envelope-button:hover .r3-seal-glint,
+  .r3-envelope-button:focus-visible .r3-seal-glint,
+  .r3-envelope-button[data-selected="true"] .r3-seal-glint {
+    opacity: 0 !important;
+    transform: none !important;
+  }
+
+  .r3-wax-falling-left,
+  .r3-wax-falling-right {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .r3-letter-expanding {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .r3-borrowers-scope .r3-countdown-urgent {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   SCOPED ROUND 3 BORROWER EPISODE SCREEN (.r3-episode-scope)
+   Visual-Novel Interactive Story Episode (/round-3/borrowers/:slug)
+   Colors: near-black warm (#0e0a08), aged gold (#c9a45c), parchment cream (#f1e4c3).
+   Emerald (#10b981) ONLY for good ending; Crimson (#dc2626) ONLY for <=2m countdown & bad ending.
+   Fonts: Cinzel for titles/numbers, EB Garamond (>= 16px) for body, tabular-nums on all numbers.
+   Performance: animate ONLY transform and opacity; respect prefers-reduced-motion.
+   ========================================================================== */
+.r3-episode-scope {
+  --r3-bg: #0e0a08;
+  --r3-gold: #c9a45c;
+  --r3-cream: #f1e4c3;
+  --r3-emerald: #10b981;
+  --r3-crimson: #dc2626;
+  --font-eb-garamond: 'EB Garamond', Georgia, serif;
+
+  background-color: var(--r3-bg);
+  color: var(--r3-cream);
+  font-family: var(--font-eb-garamond);
+  font-size: 16px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-episode-scope .r3-cinzel {
+  font-family: var(--font-cinzel);
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-episode-scope .r3-garamond {
+  font-family: var(--font-eb-garamond);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-episode-scope .r3-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.r3-episode-scope .r3-choice-italic-caps {
+  font-family: var(--font-eb-garamond);
+  font-style: italic;
+  font-variant: small-caps;
+}
+
+/* Scene background fallback gradient */
+.r3-episode-bg-fallback {
+  background:
+    radial-gradient(circle at 68% 40%, rgba(201, 164, 92, 0.16) 0%, rgba(16, 11, 8, 0.94) 62%),
+    linear-gradient(150deg, #0e0a08 0%, #1c130d 52%, #0e0a08 100%);
+}
+
+/* Portrait mood transitions (transform, opacity, filter only) */
+.r3-portrait-stage {
+  will-change: transform, opacity;
+  transition:
+    transform 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 420ms ease;
+}
+
+.r3-portrait-stage[data-mood="neutral"] {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 0.94;
+}
+
+.r3-portrait-stage[data-mood="pleased"] {
+  transform: translate3d(0, -4px, 0) scale(1.02);
+  opacity: 1;
+}
+
+.r3-portrait-stage[data-mood="tense"] {
+  transform: translate3d(0, 3px, 0) scale(0.985);
+  opacity: 0.88;
+}
+
+/* Choice item hover/focus with gold left bar */
+.r3-episode-choice {
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease;
+  outline: none;
+}
+
+.r3-episode-choice:hover,
+.r3-episode-choice:focus-visible {
+  transform: translate3d(6px, 0, 0);
+}
+
+.r3-episode-choice:focus-visible {
+  outline: 2px solid var(--r3-gold);
+  outline-offset: 4px;
+}
+
+.r3-episode-choice-bar {
+  will-change: transform, opacity;
+  transform: scaleY(0.2);
+  opacity: 0;
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease;
+}
+
+.r3-episode-choice:hover .r3-episode-choice-bar,
+.r3-episode-choice:focus-visible .r3-episode-choice-bar {
+  transform: scaleY(1);
+  opacity: 1;
+}
+
+/*Parchment fade-in (opacity + transform only) */
+@keyframes r3-parchment-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.r3-parchment-fade {
+  will-change: opacity, transform;
+  animation: r3-parchment-enter 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Contract Quill Signature Reveal (transform + opacity only) */
+@keyframes r3-quill-sign {
+  0% {
+    opacity: 0;
+    transform: translate3d(-16px, 4px, 0) scaleX(0.2);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleX(1);
+  }
+}
+
+.r3-signature-reveal {
+  transform-origin: left center;
+  will-change: transform, opacity;
+  animation: r3-quill-sign 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Contract Stamp Slam (transform + opacity only) */
+@keyframes r3-stamp-slam {
+  0% {
+    opacity: 0;
+    transform: scale(1.85) rotate(-6deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-6deg);
+  }
+}
+
+.r3-stamp-slammed {
+  will-change: transform, opacity;
+  animation: r3-stamp-slam 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3-portrait-stage,
+  .r3-episode-choice,
+  .r3-episode-choice-bar {
+    transition: none !important;
+  }
+
+  .r3-portrait-stage[data-mood="neutral"],
+  .r3-portrait-stage[data-mood="pleased"],
+  .r3-portrait-stage[data-mood="tense"],
+  .r3-episode-choice:hover,
+  .r3-episode-choice:focus-visible {
+    transform: none !important;
+  }
+
+  .r3-parchment-fade,
+  .r3-signature-reveal {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .r3-stamp-slammed {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: rotate(-6deg) !important;
+  }
+
+  .r3-episode-scope .r3-countdown-urgent {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   SCOPED ROUND 3 ASSET SCREEN REDESIGN (.r3-auction-scope)
+   "The Auction Hall: Lots on Display"
+   Only affects /round-3/assets. All other screens remain untouched.
+   ========================================================================== */
+
+.r3-auction-scope {
+  --r3-bg: #0e0a08;
+  --r3-gold: #c9a45c;
+  --r3-gold-hairline: rgba(201, 164, 92, 0.24);
+  --r3-cream: #f1e4c3;
+  --r3-cream-muted: rgba(241, 228, 195, 0.68);
+  --r3-emerald: #10b981;
+  --r3-crimson: #dc2626;
+
+  background-color: var(--r3-bg);
+  color: var(--r3-cream);
+  font-family: "EB Garamond", Georgia, serif;
+  font-size: 16px;
+}
+
+.r3-auction-scope .r3-tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Glass display case cloche & velvet pedestal */
+.r3-pedestal-btn {
+  outline: none;
+  will-change: transform, opacity;
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 240ms ease;
+}
+
+.r3-pedestal-btn:focus-visible .r3-cloche-dome {
+  outline: 2px solid var(--r3-gold);
+  outline-offset: 4px;
+}
+
+/* Subtle glass cloche glow (via opacity on radial overlay) */
+.r3-cloche-glow {
+  will-change: opacity, transform;
+  opacity: 0.18;
+  transform: scale(0.96);
+  transition:
+    opacity 260ms ease,
+    transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.r3-pedestal-cell:hover .r3-pedestal-btn:not([aria-disabled="true"]) .r3-cloche-glow,
+.r3-pedestal-cell:focus-within .r3-pedestal-btn:not([aria-disabled="true"]) .r3-cloche-glow,
+.r3-pedestal-cell[data-active="true"] .r3-pedestal-btn:not([aria-disabled="true"]) .r3-cloche-glow {
+  opacity: 0.85;
+  transform: scale(1.04);
+}
+
+/* Glass dome lifts slightly when appraised */
+.r3-cloche-dome {
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 380ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 320ms ease;
+}
+
+.r3-cloche-dome[data-case-open="true"] {
+  transform: translate3d(0, -8px, 0);
+}
+
+/* Object inside glass case lifts slightly on hover/focus (transform only) */
+.r3-pedestal-object {
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  transition:
+    transform 300ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 300ms ease;
+}
+
+.r3-pedestal-cell:hover .r3-pedestal-btn:not([aria-disabled="true"]) .r3-pedestal-object,
+.r3-pedestal-cell:focus-within .r3-pedestal-btn:not([aria-disabled="true"]) .r3-pedestal-object,
+.r3-pedestal-cell[data-active="true"] .r3-pedestal-btn:not([aria-disabled="true"]) .r3-pedestal-object {
+  transform: translate3d(0, -5px, 0) scale(1.04);
+}
+
+/* 500ms Fly-to-slot and Return-to-pedestal animations (transform + opacity only) */
+@keyframes r3-lot-fly-to-slot {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  45% {
+    opacity: 0.92;
+    transform: translate3d(0, -14px, 0) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--fly-x, 0px), var(--fly-y, 140px), 0) scale(0.42);
+  }
+}
+
+@keyframes r3-lot-return-to-pedestal {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--fly-x, 0px), var(--fly-y, 140px), 0) scale(0.42);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.r3-pedestal-object[data-motion="flying-out"] {
+  animation: r3-lot-fly-to-slot 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.r3-pedestal-object[data-motion="returning"] {
+  animation: r3-lot-return-to-pedestal 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Slot item entry in Auction Block (~500ms synced arrival) */
+@keyframes r3-slot-item-arrive {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -24px, 0) scale(0.78);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.r3-slot-filled-item {
+  will-change: transform, opacity;
+  animation: r3-slot-item-arrive 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Floating note on hover/focus (transform + opacity only, with bridge + hover delay so VIEW RECORD > is easily clickable) */
+.r3-lot-note {
+  will-change: transform, opacity;
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+  pointer-events: none;
+  transition:
+    opacity 200ms ease 110ms,
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1) 110ms;
+}
+
+.r3-pedestal-cell:hover .r3-lot-note,
+.r3-pedestal-cell:focus-within .r3-lot-note,
+.r3-pedestal-cell[data-active="true"] .r3-lot-note {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+  transition-delay: 0ms;
+}
+
+/* Soft appraisal hint reveal over the opened case */
+@keyframes r3-hint-unveil {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.r3-hint-banner {
+  will-change: transform, opacity;
+  animation: r3-hint-unveil 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Gavel strike ceremony animation (transform + opacity only) */
+@keyframes r3-gavel-strike {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -28px, 0) rotate(-32deg) scale(0.9);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(0, -34px, 0) rotate(-38deg) scale(1.04);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, 6px, 0) rotate(6deg) scale(1.08);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) rotate(0deg) scale(0.96);
+  }
+}
+
+.r3-gavel-anim {
+  will-change: transform, opacity;
+  animation: r3-gavel-strike 820ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Emerald SOLD stamp slam on each selected Auction Block slot */
+@keyframes r3-sold-stamp-slam {
+  0% {
+    opacity: 0;
+    transform: scale(1.9) rotate(-8deg);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(0.94) rotate(-8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-8deg);
+  }
+}
+
+.r3-sold-stamp {
+  will-change: transform, opacity;
+  animation: r3-sold-stamp-slam 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3-pedestal-btn,
+  .r3-cloche-glow,
+  .r3-cloche-dome,
+  .r3-pedestal-object,
+  .r3-lot-note {
+    transition: none !important;
+  }
+
+  .r3-pedestal-cell:hover .r3-pedestal-btn:not([aria-disabled="true"]) .r3-pedestal-object,
+  .r3-pedestal-cell:focus-within .r3-pedestal-btn:not([aria-disabled="true"]) .r3-pedestal-object,
+  .r3-pedestal-cell[data-active="true"] .r3-pedestal-btn:not([aria-disabled="true"]) .r3-pedestal-object,
+  .r3-cloche-dome[data-case-open="true"] {
+    transform: none !important;
+  }
+
+  .r3-pedestal-object[data-motion="flying-out"] {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .r3-pedestal-object[data-motion="returning"],
+  .r3-slot-filled-item,
+  .r3-hint-banner {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .r3-gavel-anim {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .r3-sold-stamp {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: rotate(-8deg) !important;
+  }
+
+  .r3-auction-scope .r3-countdown-urgent {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   SCOPED ROUND 3 ASSET INVESTIGATION RECORD FIX PASS (.r3-record-scope)
+   Solid Opaque Cream Parchment Card, Fixed Grid Size Budget, Magnifier Zoom +
+   Cream Observation Modal, and Single-Page Folder Record Modal (/round-3/assets/:slug)
+   Only affects /round-3/assets/:slug. All other screens remain untouched.
+   ========================================================================== */
+
+.r3-record-scope {
+  --r3-bg: #0e0a08;
+  --r3-gold: #c9a45c;
+  --r3-cream: #f1e4c3;
+  --r3-paper: #f4ebd9;
+  --r3-paper-tile: #eee2ca;
+  --r3-ink: #1d1610;
+  --r3-sepia: #6e5d4b;
+  --r3-border-gold: #b69246;
+  --r3-emerald: #10b981;
+  --r3-crimson: #dc2626;
+
+  background-color: var(--r3-bg);
+  color: var(--r3-ink);
+  font-family: "EB Garamond", Georgia, serif;
+  font-size: 16px;
+}
+
+.r3-record-scope .r3-tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Solid, opaque cream parchment card with thin aged-gold double border
+   (outer 1px #b69246, inner 1px line 4px inside) */
+.r3-cream-double-border {
+  position: relative;
+  background-color: #f4ebd9;
+  color: #1d1610;
+  border: 1px solid #b69246;
+}
+
+.r3-cream-double-border::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid #b69246;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Page entry of dossier: fades and rises 8px over 450ms */
+@keyframes r3-dossier-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Fixed size budget:
+   Top bar = 44px
+   Paper = width min(1240px, 96vw), height calc(100vh - 44px - 20px), centered
+   Grid rows: header 76px | body 1fr | bottom bar 60px */
+.r3-dossier-sheet {
+  width: min(1240px, 96vw);
+  height: calc(100vh - 44px - 20px);
+  display: grid;
+  grid-template-rows: 76px minmax(0, 1fr) 60px;
+  will-change: transform, opacity;
+  animation: r3-dossier-enter 450ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transition:
+    opacity 300ms ease,
+    transform 300ms ease;
+}
+
+.r3-dossier-sheet > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Leaving this screen (Return to Catalogue): 300ms fade, then navigate */
+.r3-dossier-sheet[data-leaving="true"] {
+  animation: none;
+  opacity: 0;
+  transform: translate3d(0, 4px, 0);
+}
+
+/* Credits counter short transform pulse (400ms) when a credit is spent */
+@keyframes r3-credit-tick-pulse {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.r3-credit-pulse {
+  will-change: transform;
+  animation: r3-credit-tick-pulse 400ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Magnifier hotspot icon button (~30px, dark soft backing circle so visible on any photo,
+   gold #c9a45c stroke, brightens on hover/focus) */
+.r3-magnifier-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background-color: rgba(14, 10, 8, 0.72);
+  border: 1px solid #c9a45c;
+  color: #c9a45c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  will-change: transform, opacity;
+  opacity: 0.9;
+  transition:
+    transform 180ms ease,
+    opacity 180ms ease;
+}
+
+.r3-magnifier-btn:hover,
+.r3-magnifier-btn:focus-visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.12);
+  outline: 2px solid #c9a45c;
+  outline-offset: 2px;
+}
+
+/* Left-column image zoom:
+   scale 1 -> 1.18, transform-origin at hotspot, 450ms ease-out in, 350ms ease-out out */
+.r3-zoomable-image {
+  will-change: transform;
+  transform: scale(1);
+  transition: transform 350ms ease-out;
+}
+
+.r3-zoomable-image[data-zoomed="true"] {
+  transform: scale(1.18);
+  transition: transform 450ms ease-out;
+}
+
+/* Hotspot backdrop & solid cream observation modal:
+   At 250ms whole screen dims and blurs (rgba(14,10,8,0.55) + blur(6px), 250ms fade in, 200ms fade out)
+   Small centered solid cream modal (#f4ebd9, thin gold double border, max-width 440px, padding 24px, 250ms fade + 8px rise) */
+@keyframes r3-hotspot-backdrop-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes r3-hotspot-backdrop-fade-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.r3-hotspot-modal-backdrop {
+  background-color: rgba(14, 10, 8, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  will-change: opacity;
+  animation: r3-hotspot-backdrop-fade-in 250ms ease forwards;
+}
+
+.r3-hotspot-modal-backdrop[data-state="closing"] {
+  animation: r3-hotspot-backdrop-fade-out 200ms ease forwards;
+}
+
+@keyframes r3-hotspot-card-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes r3-hotspot-card-out {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
+.r3-hotspot-modal-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 24px;
+  will-change: transform, opacity;
+  animation: r3-hotspot-card-in 250ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.r3-hotspot-modal-card[data-state="closing"] {
+  animation: r3-hotspot-card-out 200ms ease forwards;
+}
+
+/* ==========================================================================
+   FOLDER UNSEAL & RECORD MODAL SEQUENCE:
+   (1) Seal cracks on tile (650ms ease-out)
+   (2) Credit counter pulses (400ms)
+   (3) Folder Record Modal opens (350ms: backdrop fade + panel scale 0.96 -> 1 with opacity)
+   ========================================================================== */
+
+@keyframes r3-seal-split-left {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(-5px, -2px, 0) rotate(-14deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-15px, 20px, 0) rotate(-30deg);
+  }
+}
+
+@keyframes r3-seal-split-right {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(5px, -2px, 0) rotate(14deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(15px, 20px, 0) rotate(30deg);
+  }
+}
+
+.r3-seal-half-left {
+  will-change: transform, opacity;
+  animation: r3-seal-split-left 650ms ease-out forwards;
+}
+
+.r3-seal-half-right {
+  will-change: transform, opacity;
+  animation: r3-seal-split-right 650ms ease-out forwards;
+}
+
+@keyframes r3-record-modal-backdrop-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes r3-record-modal-panel-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.r3-record-modal-backdrop {
+  background-color: rgba(14, 10, 8, 0.6);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  will-change: opacity;
+  animation: r3-record-modal-backdrop-in 350ms ease-out forwards;
+}
+
+/* Fixed size Folder Record Modal:
+   width min(980px, 92vw), height min(580px, 88vh), centered
+   Grid rows: header 60px | body 1fr | pager 48px */
+.r3-record-modal-panel {
+  width: min(980px, 92vw);
+  height: min(580px, 88vh);
+  display: grid;
+  grid-template-rows: 60px minmax(0, 1fr) 48px;
+  will-change: transform, opacity;
+  animation: r3-record-modal-panel-in 350ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.r3-record-modal-panel > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Single mounted page 250ms opacity fade-in */
+@keyframes r3-modal-page-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.r3-modal-single-page {
+  will-change: opacity;
+  animation: r3-modal-page-fade 250ms ease forwards;
+}
+
+/* Evidence animations when Page 1 appears:
+   - Timeline nodes: 90ms stagger
+   - Demand line chart: 700ms draw
+   - Financial vertical bars: 600ms growth */
+@keyframes r3-timeline-node-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.r3-timeline-node-anim {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: r3-timeline-node-in 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes r3-demand-line-draw {
+  0% {
+    stroke-dashoffset: 1200;
+    opacity: 0.35;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.r3-demand-line-path {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 1200;
+  animation: r3-demand-line-draw 700ms ease-out forwards;
+}
+
+@keyframes r3-vertical-bar-grow {
+  0% {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.r3-vertical-bar-fill {
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+  transform: scaleY(0);
+  animation: r3-vertical-bar-grow 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3-dossier-sheet {
+    animation: r3-modal-page-fade 200ms ease forwards !important;
+    transform: none !important;
+    transition: opacity 200ms ease !important;
+  }
+
+  .r3-dossier-sheet[data-leaving="true"] {
+    opacity: 0 !important;
+    transform: none !important;
+  }
+
+  .r3-credit-pulse {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .r3-magnifier-btn:hover,
+  .r3-magnifier-btn:focus-visible {
+    transform: translate(-50%, -50%) !important;
+  }
+
+  .r3-zoomable-image,
+  .r3-zoomable-image[data-zoomed="true"] {
+    transition: none !important;
+    transform: none !important;
+  }
+
+  .r3-hotspot-modal-backdrop,
+  .r3-hotspot-modal-card,
+  .r3-record-modal-backdrop,
+  .r3-record-modal-panel,
+  .r3-modal-single-page {
+    animation: r3-modal-page-fade 200ms ease forwards !important;
+    transform: none !important;
+  }
+
+  .r3-hotspot-modal-backdrop[data-state="closing"],
+  .r3-hotspot-modal-card[data-state="closing"] {
+    animation: r3-hotspot-backdrop-fade-out 200ms ease forwards !important;
+    transform: none !important;
+  }
+
+  .r3-seal-half-left,
+  .r3-seal-half-right {
+    animation: r3-hotspot-backdrop-fade-out 200ms ease forwards !important;
+    transform: none !important;
+  }
+
+  .r3-timeline-node-anim,
+  .r3-demand-line-path,
+  .r3-vertical-bar-fill {
+    animation: r3-modal-page-fade 200ms ease forwards !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   DASHBOARD VAULT 03 ONE-TIME CHAIN-BREAKING UNLOCK ANIMATION
+   (Scoped under .r3-game-menu-scope: transform & opacity only)
+   ========================================================================== */
+
+@keyframes r3-chain-link-drop {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) rotate(-6deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--fall-x, 12px), var(--fall-y, 40px), 0)
+      rotate(var(--fall-rot, 28deg));
+  }
+}
+
+.r3-game-menu-scope .r3-chain-link-break {
+  will-change: transform, opacity;
+  animation: r3-chain-link-drop 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: var(--link-delay, 0ms);
+}
+
+@keyframes r3-padlock-pop-fade {
+  0% {
+    opacity: 1;
+    transform: translate(235px, 50px) scale(1);
+  }
+  40% {
+    opacity: 1;
+    transform: translate(235px, 43px) scale(1.14);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(235px, 68px) scale(0.92);
+  }
+}
+
+.r3-game-menu-scope .r3-padlock-pop {
+  will-change: transform, opacity;
+  animation: r3-padlock-pop-fade 300ms ease-out 580ms forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3-game-menu-scope .r3-chain-link-break,
+  .r3-game-menu-scope .r3-padlock-pop {
+    animation: r3-hotspot-backdrop-fade-out 200ms ease forwards !important;
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   SCOPED ROUND 3 FINAL TREASURY STATEMENT ("THE LEDGER BOOK") (.r3-final-scope)
+   Only affects /round-3/final. All other screens remain untouched.
+   ========================================================================== */
+
+.r3-final-scope {
+  --r3-bg: #0e0a08;
+  --r3-gold: #c9a45c;
+  --r3-cream: #f1e4c3;
+  --r3-paper: #f4ebd9;
+  --r3-ink: #1d1610;
+  --r3-sepia: #6e5d4b;
+  --r3-border-gold: #b69246;
+  --r3-emerald: #10b981;
+  --r3-crimson: #dc2626;
+
+  background-color: var(--r3-bg);
+  color: var(--r3-cream);
+  font-family: "EB Garamond", Georgia, serif;
+  font-size: 16px;
+}
+
+.r3-final-scope .r3-tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Solid cream double-border card for confirmation modal inside .r3-final-scope */
+.r3-final-scope .r3-cream-double-border {
+  position: relative;
+  background-color: #f4ebd9;
+  color: #1d1610;
+  border: 1px solid #b69246;
+}
+
+.r3-final-scope .r3-cream-double-border::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid #b69246;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Book open animation on entry: pages fade and rise 8px, 450ms */
+@keyframes r3-ledger-book-open {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Book cover closes (two pages fold together, 600ms, transform + opacity) */
+@keyframes r3-ledger-book-close {
+  0% {
+    opacity: 1;
+    transform: scaleX(1) scaleY(1);
+  }
+  55% {
+    opacity: 0.92;
+    transform: scaleX(0.48) scaleY(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(0.18) scaleY(0.95);
+  }
+}
+
+.r3-ledger-book-shell {
+  width: min(1240px, 96vw);
+  height: calc(100vh - 44px - 90px);
+  will-change: transform, opacity;
+  animation: r3-ledger-book-open 450ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.r3-ledger-book-shell[data-closing="true"] {
+  animation: r3-ledger-book-close 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Two facing solid opaque cream pages (#f4ebd9) with thin gold double border
+   and strict 3-row CSS grid: heading auto | list 1fr | totals auto */
+.r3-ledger-page {
+  background-color: #f4ebd9;
+  color: #1d1610;
+  border: 1px solid #b69246;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.r3-ledger-page::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid #b69246;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.r3-ledger-page-left {
+  border-right-width: 0;
+}
+
+/* Entries appear like ink being written: each row fades in with a 90ms stagger,
+   starting 300ms after the book opens. Hover on a row slightly brightens it. */
+@keyframes r3-ink-row-fade-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.r3-ledger-ink-row {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: r3-ink-row-fade-in 320ms ease-out forwards;
+  transition: opacity 160ms ease;
+}
+
+.r3-ledger-ink-row:hover {
+  background-color: #f8f1e3;
+}
+
+/* Gold Ribbon Bookmark hanging below the center spine */
+.r3-ribbon-bookmark {
+  background-color: #c9a45c;
+  border-left: 1px solid #8c6d2f;
+  border-right: 1px solid #8c6d2f;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+  will-change: transform, opacity;
+  transition:
+    transform 180ms ease,
+    opacity 180ms ease;
+}
+
+.r3-ribbon-bookmark:hover:not(:disabled) {
+  transform: translate3d(0, 2px, 0);
+  opacity: 0.94;
+}
+
+.r3-ribbon-bookmark:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Confirmation Modal Backdrop & Card */
+.r3-final-confirm-backdrop {
+  background-color: rgba(14, 10, 8, 0.62);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  will-change: opacity;
+  animation: r3-modal-page-fade 220ms ease forwards;
+}
+
+.r3-final-confirm-card {
+  will-change: transform, opacity;
+  animation: r3-hotspot-card-in 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Closed Ledger Cover & Wax Seal Press (500ms scale 1.4 -> 1 with opacity) */
+@keyframes r3-wax-seal-press-down {
+  0% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.r3-cover-wax-seal-press {
+  will-change: transform, opacity;
+  animation: r3-wax-seal-press-down 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* "TREASURY SECURED" stamp lands (300ms) */
+@keyframes r3-secured-stamp-land {
+  0% {
+    opacity: 0;
+    transform: scale(1.35) rotate(-4deg);
+  }
+  75% {
+    opacity: 1;
+    transform: scale(0.96) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.r3-treasury-secured-stamp {
+  will-change: transform, opacity;
+  animation: r3-secured-stamp-land 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r3-ledger-book-shell,
+  .r3-ledger-ink-row,
+  .r3-final-confirm-backdrop,
+  .r3-final-confirm-card,
+  .r3-cover-wax-seal-press,
+  .r3-treasury-secured-stamp {
+    animation: r3-modal-page-fade 200ms ease forwards !important;
+    transform: none !important;
+  }
+
+  .r3-ledger-book-shell[data-closing="true"] {
+    animation: r3-hotspot-backdrop-fade-out 200ms ease forwards !important;
+    transform: none !important;
+  }
+
+  .r3-ribbon-bookmark:hover:not(:disabled) {
+    transform: none !important;
+  }
+}
+
+
+
+
+
+
+
+

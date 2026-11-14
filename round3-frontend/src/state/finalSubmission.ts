@@ -1,0 +1,203 @@
+import { useEffect, useState } from 'react';
+import {
+  BORROWERS,
+  REQUIRED_ASSET_SALES,
+  REQUIRED_BORROWERS,
+} from '../constants';
+import { readBorrowerResults } from './borrowerResults';
+import { readAuctionState } from './auctionStore';
+
+export { REQUIRED_BORROWERS, REQUIRED_ASSET_SALES };
+
+export const FINAL_SUBMISSION_STORAGE_KEY = 'r3_final_submission';
+export const VAULT3_UNLOCK_SEEN_KEY = 'r3_vault3_unlock_seen';
+const FINAL_SUBMISSION_CHANGE_EVENT = 'r3_final_submission_changed';
+
+export interface FinalSubmissionRecord {
+  submittedAt: string;
+  borrowerCash: number;
+  futureInstalments: number;
+  assetProceeds: number;
+  soldSlugs: string[];
+  total: number;
+}
+
+/**
+ * Single helper isFinalUnlocked():
+ * - count of borrowers with status 'finished' in localStorage "r3_borrower_results" == REQUIRED_BORROWERS (6), AND
+ * - localStorage "r3_auction_state".status == 'sold' with soldSlugs.length == REQUIRED_ASSET_SALES (5).
+ * Safe parse with try/catch; malformed or missing = locked (false).
+ */
+export function isFinalUnlocked(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const borrowerMap = readBorrowerResults();
+    const validBorrowerSlugs = new Set(BORROWERS.map((b) => b.slug));
+    let finishedCount = 0;
+    for (const [slug, entry] of Object.entries(borrowerMap)) {
+      if (validBorrowerSlugs.has(slug) && entry && entry.status === 'finished') {
+        finishedCount += 1;
+      }
+    }
+
+    if (finishedCount !== REQUIRED_BORROWERS) {
+      return false;
+    }
+
+    const auction = readAuctionState();
+    if (
+      auction.status !== 'sold' ||
+      !Array.isArray(auction.soldSlugs) ||
+      auction.soldSlugs.length !== REQUIRED_ASSET_SALES
+    ) {
+      return false;
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Checks whether the one-time Vault 03 chain-break animation has already played.
+ */
+export function hasSeenVault3Unlock(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(VAULT3_UNLOCK_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Marks the one-time Vault 03 chain-break animation as seen.
+ */
+export function markVault3UnlockSeen(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(VAULT3_UNLOCK_SEEN_KEY, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Safely reads "r3_final_submission" from localStorage.
+ * Returns null if missing or malformed.
+ */
+export function readFinalSubmission(): FinalSubmissionRecord | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(FINAL_SUBMISSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
+    }
+    const rec = parsed as Record<string, unknown>;
+    if (
+      typeof rec.submittedAt !== 'string' ||
+      typeof rec.borrowerCash !== 'number' ||
+      !Number.isFinite(rec.borrowerCash) ||
+      typeof rec.futureInstalments !== 'number' ||
+      !Number.isFinite(rec.futureInstalments) ||
+      typeof rec.assetProceeds !== 'number' ||
+      !Number.isFinite(rec.assetProceeds) ||
+      typeof rec.total !== 'number' ||
+      !Number.isFinite(rec.total) ||
+      !Array.isArray(rec.soldSlugs)
+    ) {
+      return null;
+    }
+
+    const soldSlugs = rec.soldSlugs.filter(
+      (s): s is string => typeof s === 'string'
+    );
+
+    return {
+      submittedAt: rec.submittedAt,
+      borrowerCash: rec.borrowerCash,
+      futureInstalments: rec.futureInstalments,
+      assetProceeds: rec.assetProceeds,
+      soldSlugs,
+      total: rec.total,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Writes "r3_final_submission" to localStorage.
+ * Does NOT overwrite if a valid submission already exists.
+ */
+export function writeFinalSubmission(
+  record: FinalSubmissionRecord
+): FinalSubmissionRecord {
+  const existing = readFinalSubmission();
+  if (existing) {
+    return existing;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        FINAL_SUBMISSION_STORAGE_KEY,
+        JSON.stringify(record)
+      );
+      window.dispatchEvent(new CustomEvent(FINAL_SUBMISSION_CHANGE_EVENT));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  return record;
+}
+
+/**
+ * Subscribes to changes on "r3_final_submission" (cross-tab storage events,
+ * same-tab custom events, and window focus).
+ */
+export function subscribeFinalSubmission(
+  onChange: (submission: FinalSubmissionRecord | null) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  const notify = () => {
+    onChange(readFinalSubmission());
+  };
+
+  const handleStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === FINAL_SUBMISSION_STORAGE_KEY) {
+      notify();
+    }
+  };
+
+  window.addEventListener('storage', handleStorage);
+  window.addEventListener(FINAL_SUBMISSION_CHANGE_EVENT, notify);
+  window.addEventListener('focus', notify);
+
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    window.removeEventListener(FINAL_SUBMISSION_CHANGE_EVENT, notify);
+    window.removeEventListener('focus', notify);
+  };
+}
+
+/**
+ * React hook for subscribing to the persisted final submission state.
+ */
+export function useFinalSubmission(): FinalSubmissionRecord | null {
+  const [submission, setSubmission] = useState<FinalSubmissionRecord | null>(
+    () => readFinalSubmission()
+  );
+
+  useEffect(() => {
+    setSubmission(readFinalSubmission());
+    return subscribeFinalSubmission((next) => {
+      setSubmission(next);
+    });
+  }, []);
+
+  return submission;
+}
