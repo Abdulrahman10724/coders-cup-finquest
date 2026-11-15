@@ -66,11 +66,6 @@ export function SubmissionTracker({
                 : "No active challenge is available for submission."}
         </p>
       </div>
-
-      <Link href="/submissions" className="desk-tracker-link">
-        <span>OPEN SUBMISSION LEDGER</span>
-        <ArrowRight size={13} style={{ display: "inline", marginLeft: "6px" }} aria-hidden="true" />
-      </Link>
     </section>
   );
 }

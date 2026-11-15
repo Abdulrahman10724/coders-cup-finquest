@@ -1027,6 +1027,7 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
   const [error, setError] = useState("");
   const [lastRefreshed, setLastRefreshed] = useState("");
   const [loading, setLoading] = useState(true);
+  const [sortMode, setSortMode] = useState<"score" | "number">("score");
 
   const fetchBoard = useCallback(() => {
     if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
@@ -1051,13 +1052,37 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter(
-      (item) =>
-        item.team_name.toLowerCase().includes(q) ||
-        (item.login_id && item.login_id.toLowerCase().includes(q)),
-    );
-  }, [entries, search]);
+    let list = entries;
+    if (q) {
+      list = list.filter(
+        (item) =>
+          item.team_name.toLowerCase().includes(q) ||
+          (item.login_id && item.login_id.toLowerCase().includes(q)),
+      );
+    }
+
+    const parseNum = (name: string, login?: string | null) => {
+      const match = `${name} ${login || ""}`.match(/\d+/);
+      return match ? parseInt(match[0], 10) : 999999;
+    };
+
+    return [...list].sort((a, b) => {
+      if (sortMode === "number") {
+        const numA = parseNum(a.team_name, a.login_id);
+        const numB = parseNum(b.team_name, b.login_id);
+        if (numA !== numB) return numA - numB;
+        if (b.total_score !== a.total_score) return b.total_score - a.total_score;
+        return a.team_name.localeCompare(b.team_name);
+      }
+      // sortMode === "score" (default: highest score first, ties broken by team #)
+      if (b.total_score !== a.total_score) return b.total_score - a.total_score;
+      if (b.completed_rounds !== a.completed_rounds) return b.completed_rounds - a.completed_rounds;
+      const numA = parseNum(a.team_name, a.login_id);
+      const numB = parseNum(b.team_name, b.login_id);
+      if (numA !== numB) return numA - numB;
+      return a.team_name.localeCompare(b.team_name);
+    });
+  }, [entries, search, sortMode]);
 
   function exportCsv() {
     const header = ["Rank", "Investigator Team", "Round 1 Score", "Round 2 Score", "Round 3 Score", "Total Points"];
@@ -1106,6 +1131,45 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
             placeholder="Filter investigator team…"
           />
         </label>
+        <div style={{ display: "flex", gap: "0.45rem", alignItems: "center" }}>
+          <span style={{ fontSize: "0.72rem", color: "#8a6d3b", fontWeight: 700, letterSpacing: "0.05em" }}>
+            ARRANGE:
+          </span>
+          <button
+            type="button"
+            onClick={() => setSortMode("score")}
+            style={{
+              padding: "4px 9px",
+              borderRadius: "4px",
+              fontSize: "0.75rem",
+              cursor: "pointer",
+              background: sortMode === "score" ? "rgba(212, 175, 55, 0.25)" : "rgba(255, 255, 255, 0.04)",
+              border: sortMode === "score" ? "1px solid #d4af37" : "1px solid rgba(255, 255, 255, 0.15)",
+              color: sortMode === "score" ? "#fef08a" : "#94a3b8",
+              fontWeight: sortMode === "score" ? 700 : 500,
+            }}
+            title="Arrange by total scores (highest first, ties broken by team #)"
+          >
+            🏆 Scores (Highest First)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSortMode("number")}
+            style={{
+              padding: "4px 9px",
+              borderRadius: "4px",
+              fontSize: "0.75rem",
+              cursor: "pointer",
+              background: sortMode === "number" ? "rgba(212, 175, 55, 0.25)" : "rgba(255, 255, 255, 0.04)",
+              border: sortMode === "number" ? "1px solid #d4af37" : "1px solid rgba(255, 255, 255, 0.15)",
+              color: sortMode === "number" ? "#fef08a" : "#94a3b8",
+              fontWeight: sortMode === "number" ? 700 : 500,
+            }}
+            title="Arrange sequentially by Team Numbers (1 to N)"
+          >
+            🔢 Team Numbers (1 → N)
+          </button>
+        </div>
         <div className="sovereign-toolbar-actions">
           {lastRefreshed ? <span className="sovereign-sync-time">Synced {lastRefreshed}</span> : null}
           <button type="button" onClick={fetchBoard}><RefreshCw size={13} /> Refresh</button>
@@ -1120,22 +1184,44 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
           <table className="sovereign-table">
             <thead>
               <tr>
-                <th className="sovereign-col-team">
-                  <div className="sovereign-brass-header">INVESTIGATOR TEAM</div>
+                <th
+                  className="sovereign-col-team"
+                  onClick={() => setSortMode((prev) => prev === "number" ? "score" : "number")}
+                  style={{ cursor: "pointer" }}
+                  title="Click to toggle Team Number or Score arrangement"
+                >
+                  <div className="sovereign-brass-header">
+                    INVESTIGATOR TEAM {sortMode === "number" ? "▲ (#1→N)" : ""}
+                  </div>
                 </th>
-                <th className="sovereign-col-score">
+                <th
+                  className="sovereign-col-score"
+                  onClick={() => setSortMode("score")}
+                  style={{ cursor: "pointer" }}
+                  title="Click to arrange by Scores"
+                >
                   <div className="sovereign-brass-header">
                     ROUND 1 SCORE //
                     <small>THE CURSED LEDGER</small>
                   </div>
                 </th>
-                <th className="sovereign-col-score">
+                <th
+                  className="sovereign-col-score"
+                  onClick={() => setSortMode("score")}
+                  style={{ cursor: "pointer" }}
+                  title="Click to arrange by Scores"
+                >
                   <div className="sovereign-brass-header">
                     ROUND 2 SCORE //
                     <small>LENDING CHALLENGE</small>
                   </div>
                 </th>
-                <th className="sovereign-col-score">
+                <th
+                  className="sovereign-col-score"
+                  onClick={() => setSortMode("score")}
+                  style={{ cursor: "pointer" }}
+                  title="Click to arrange by Scores"
+                >
                   <div className="sovereign-brass-header">
                     ROUND 3 SCORE //
                     <small>THE LIVING VAULT</small>

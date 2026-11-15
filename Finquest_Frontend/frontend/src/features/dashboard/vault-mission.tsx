@@ -150,7 +150,7 @@ export function VaultMission({
               </strong>
               <span className="desk-vault-name">{displayTitle}</span>
               <span className={`desk-vault-status ${state}`}>
-                {isLocked ? "Locked" : state.charAt(0).toUpperCase() + state.slice(1)}
+                {isLocked ? "Sealed" : state.charAt(0).toUpperCase() + state.slice(1)}
               </span>
             </>
           );

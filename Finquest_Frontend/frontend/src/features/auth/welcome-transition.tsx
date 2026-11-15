@@ -69,12 +69,13 @@ export function WelcomeTransition() {
       <section className="welcome-announcement-card" aria-label="Investigation Welcome">
         <div className="welcome-seal-container">
           <Image
-            src="/assets/gringotts-gold-crest-square.jpg"
-            alt="Gringotts Bank Seal"
-            width={84}
-            height={84}
+            src="/assets/gringotts-lion-crest-hd.png"
+            alt="Gringotts Bank Lion Crest"
+            width={72}
+            height={76}
             priority
             className="welcome-seal-img"
+            style={{ objectFit: "contain", filter: "drop-shadow(0 4px 10px rgba(0,0,0,0.5))" }}
           />
         </div>
 

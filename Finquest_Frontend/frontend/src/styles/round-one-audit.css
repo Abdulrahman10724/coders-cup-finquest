@@ -31,12 +31,23 @@
   position: relative;
   width: 100%;
   min-height: 100vh;
+  height: auto;
   background-color: var(--r1-bg-obsidian);
   color: #e8dfc8;
   font-family: var(--r1-font-sans);
   overflow-x: hidden;
+  overflow-y: visible;
   user-select: none;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Ensure full browser window scrolling is enabled when Round 1 is loaded */
+html:has(.round-one-audit-root),
+body:has(.round-one-audit-root) {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  height: auto !important;
+  min-height: 100vh !important;
 }
 
 /* 1. Subterranean Real Library Archive Environment (2560x1428 HD, razor sharp clean) */
@@ -502,7 +513,7 @@
   display: grid;
   grid-template-columns: 1fr 280px;
   gap: 1.65rem;
-  align-items: stretch;
+  align-items: start;
 }
 
 /* LEFT WOOD DESK & REAL PARCHMENT BACKGROUND (Clean 1400x748 HD, no burnt text or badges) */
@@ -1924,8 +1935,8 @@
   border-radius: 8px;
   padding: 1.25rem 1.15rem;
   box-shadow: inset 0 1px 4px rgba(74, 55, 35, 0.12), 0 4px 14px rgba(0, 0, 0, 0.08);
-  max-height: none;
-  overflow: visible;
+  max-height: none !important;
+  overflow: visible !important;
 }
 
 /* Stage 8 fullpage natural scrolling - remove nested parchment scrollbar */
@@ -1933,6 +1944,7 @@
   max-height: none !important;
   overflow: visible !important;
   height: auto !important;
+  background-size: cover !important;
 }
 
 .r1-stage8-bottom-bar {
