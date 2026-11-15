@@ -13,16 +13,27 @@ export async function resolveServerAuthority(): Promise<ServerAuthority> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) return { account_type: "unauthenticated" };
 
-  try {
-    const response = await fetch(`${getPublicConfig().apiBaseUrl}/auth/authority`, {
-      headers: { Authorization: `Bearer ${session.access_token}` },
-      cache: "no-store",
-    });
-    if (response.status === 401) return { account_type: "unauthenticated" };
-    if (response.status === 403) return { account_type: "unassigned" };
-    if (!response.ok) return { account_type: "unavailable" };
-    return await response.json() as AccountAuthority;
-  } catch {
-    return { account_type: "unavailable" };
+  const url = `${getPublicConfig().apiBaseUrl}/auth/authority`;
+  const headers = { Authorization: `Bearer ${session.access_token}` };
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, { headers, cache: "no-store" });
+      if (response.status === 401) return { account_type: "unauthenticated" };
+      if (response.status === 403) return { account_type: "unassigned" };
+      if (response.ok) return (await response.json()) as AccountAuthority;
+      if (attempt === 0 && [500, 502, 503, 504].includes(response.status)) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        continue;
+      }
+      return { account_type: "unavailable" };
+    } catch {
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        continue;
+      }
+      return { account_type: "unavailable" };
+    }
   }
+  return { account_type: "unavailable" };
 }

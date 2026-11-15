@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { LoaderCircle, Eye, EyeOff, Key } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { authorityApi } from "@/lib/api/client";
 
 export function LoginForm() {
   const router = useRouter();
@@ -49,6 +50,18 @@ export function LoginForm() {
       router.replace(nextParam);
       router.refresh();
       return;
+    }
+
+    // Direct resolution: navigate straight to /admin or /welcome without transit page flicker
+    try {
+      const authority = await authorityApi.resolve();
+      if (authority?.destination) {
+        router.replace(authority.destination);
+        router.refresh();
+        return;
+      }
+    } catch {
+      // Fallback to /auth/resolve to handle unassigned roles or session synchronization
     }
 
     router.replace("/auth/resolve");
