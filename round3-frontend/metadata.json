@@ -1,6 +1,0 @@
-{
-  "name": "FinQuest: The Gringotts Chronicles",
-  "description": "Round 3 Emergency Treasury replica for FinQuest: The Gringotts Chronicles.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

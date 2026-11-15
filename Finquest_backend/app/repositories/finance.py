@@ -70,6 +70,27 @@ class FinanceRepository:
             "select * from public.round2_team_sessions where team_id=%s and scenario_id=%s",
             (team_id, scenario["id"]),
         ).fetchone()
+        now = self.connection.execute("select now() server_now").fetchone()["server_now"]
+        # Session ends_at is immutable (private.reject_round2_session_identity_change).
+        # Never UPDATE ends_at — that raise becomes a misleading 503 for participants.
+        # In ROUND_ACCESS_TEST_MODE, drop a lapsed session so a reopened round can mint a fresh clock.
+        from app.core.config import get_settings
+
+        round_still_open = bool(scenario.get("ends_at") and scenario["ends_at"] > now)
+        if (
+            row
+            and get_settings().round_access_test_mode
+            and round_still_open
+            and now >= row["ends_at"]
+            and not self.connection.execute(
+                "select 1 from public.loan_contracts where team_id=%s and scenario_id=%s",
+                (team_id, scenario["id"]),
+            ).fetchone()
+        ):
+            self.connection.execute(
+                "delete from public.round2_team_sessions where id=%s", (row["id"],),
+            )
+            row = None
         if not row:
             effective_end = scenario.get("ends_at")
             row = self.connection.execute(
@@ -80,19 +101,20 @@ class FinanceRepository:
                    on conflict(team_id,scenario_id) do update set team_id=excluded.team_id returning *""",
                 (team_id, scenario["id"], scenario["content_version_id"], effective_end, duration, effective_end),
             ).fetchone()
-        now = self.connection.execute("select now() server_now").fetchone()["server_now"]
-        if scenario.get("ends_at") and row["status"] in {"active", "expired"} and scenario["ends_at"] > now:
-            if row["ends_at"] != scenario["ends_at"] or row["status"] == "expired":
-                row = self.connection.execute(
-                    "update public.round2_team_sessions set ends_at=%s, status='active' where id=%s returning *",
-                    (scenario["ends_at"], row["id"]),
-                ).fetchone()
+            now = self.connection.execute("select now() server_now").fetchone()["server_now"]
         status = row["status"]
         if status == "active" and now >= row["ends_at"]:
             status = "expired"
             row = self.connection.execute(
                 "update public.round2_team_sessions set status='expired' where id=%s returning *", (row["id"],)
             ).fetchone()
+        elif status == "expired" and now < row["ends_at"]:
+            # Status drifted while the stored clock is still valid — revive without touching ends_at.
+            row = self.connection.execute(
+                "update public.round2_team_sessions set status='active' where id=%s returning *",
+                (row["id"],),
+            ).fetchone()
+            status = "active"
         return {**row, "status": status, "server_now": now}
 
     @staticmethod

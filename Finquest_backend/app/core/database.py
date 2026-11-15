@@ -131,4 +131,10 @@ def get_database(settings: Settings = Depends(get_settings)) -> Iterator[psycopg
             finally:
                 lifo_pool.release(connection)
     except psycopg.Error as exc:
+        # Surface the driver error in server logs; clients still get a stable 503.
+        import logging
+
+        logging.getLogger("finquest.db").exception(
+            "Competition DB request failed: %s", exc
+        )
         raise HTTPException(503, "Competition data is temporarily unavailable.") from exc

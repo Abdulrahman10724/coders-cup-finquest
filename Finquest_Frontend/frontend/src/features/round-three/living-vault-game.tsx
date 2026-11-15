@@ -12,52 +12,38 @@ import {
   Trash2, TrendingDown, X, Zap,
 } from "lucide-react";
 import type { CrisisAction, RoundThreeStationId } from "@/types/api";
-import { SiegeIntro } from "./siege-intro";
-import { StationPanel } from "./stations";
 import { useLivingVault } from "./use-living-vault";
-import { BorrowerMessagingApp } from "./borrower-messaging";
-import { AssetCatalogWorkspace } from "./asset-catalog";
 import { galleons } from "./borrower-session";
 import { trackStatus, useRound3Desk } from "./use-round3-desk";
 import { Round3ScoreOverview } from "./score-overview";
 import { formatPoints } from "./score-session";
 import { useRound3Score } from "./use-round3-score";
+import { RoundThreeStudioHost } from "./round-three-studio-host";
 
 export type ScreenState =
   | { view: "alert" }
-  | { view: "dashboard" }
-  | { view: "borrowers" }
-  | { view: "assets_intro" }
-  | { view: "assets_workspace" }
+  | { view: "studio" }
   | { view: "outflows_intro" }
   | { view: "outflows_workspace" }
-  | { view: "review" }
   | { view: "verdict" };
 
 type GameState = ReturnType<typeof useLivingVault>;
 
 const screenPaths: Record<ScreenState["view"], string> = {
   alert: "/round-3",
-  dashboard: "/round-3/dashboard",
-  borrowers: "/round-3/borrowers",
-  assets_intro: "/round-3/assets/briefing",
-  assets_workspace: "/round-3/assets",
+  studio: "/round-3/dashboard",
   outflows_intro: "/round-3/outflows/briefing",
   outflows_workspace: "/round-3/outflows",
-  review: "/round-3/review",
   verdict: "/round-3/verdict",
 };
 
 function screenForPath(pathname: string): ScreenState {
-  if (pathname === "/round-3/dashboard") return { view: "dashboard" };
-  if (pathname === "/round-3/borrowers") return { view: "borrowers" };
-  if (pathname === "/round-3/assets/briefing") return { view: "assets_intro" };
-  if (pathname.startsWith("/round-3/assets")) return { view: "assets_workspace" };
   if (pathname === "/round-3/outflows/briefing") return { view: "outflows_intro" };
   if (pathname.startsWith("/round-3/outflows")) return { view: "outflows_workspace" };
-  if (pathname === "/round-3/review") return { view: "review" };
   if (pathname === "/round-3/verdict") return { view: "verdict" };
-  return { view: "alert" };
+  // Crisis alert only on the bare /round-3 entry; all other Round 3 routes use studio UI.
+  if (pathname === "/round-3" || pathname === "/round-3/") return { view: "alert" };
+  return { view: "studio" };
 }
 
 const actionName = (action: CrisisAction) =>
@@ -941,15 +927,16 @@ export function LivingVaultGame() {
   // Compute dynamic location label for the navbar
   const breadcrumbSub = (() => {
     switch (screen.view) {
-      case "alert":       return undefined;
-      case "dashboard":   return "TREASURY DASHBOARD";
-      case "borrowers":   return "BORROWER RECOVERY";
-      case "assets_intro":      return "ASSET LIQUIDATION · BRIEFING";
-      case "assets_workspace":  return "ASSET LIQUIDATION";
-      case "outflows_intro":    return "OUTFLOW MANAGEMENT · BRIEFING";
+      case "alert": return undefined;
+      case "studio": {
+        if (pathname.startsWith("/round-3/borrowers")) return "BORROWER RECOVERY";
+        if (pathname.startsWith("/round-3/assets")) return "ASSET LIQUIDATION";
+        if (pathname === "/round-3/final" || pathname === "/round-3/review") return "FINAL TREASURY REVIEW";
+        return "TREASURY DASHBOARD";
+      }
+      case "outflows_intro": return "OUTFLOW MANAGEMENT · BRIEFING";
       case "outflows_workspace": return "OUTFLOW MANAGEMENT";
-      case "review":      return "FINAL TREASURY REVIEW";
-      case "verdict":     return "TREASURY VERDICT";
+      case "verdict": return "TREASURY VERDICT";
     }
   })();
 
@@ -976,71 +963,32 @@ export function LivingVaultGame() {
         pointsIncomplete={summary != null && !summary.overall_complete}
       />
 
-      {/* SCREEN 1: Crisis Alert */}
+      {/* SCREEN 1: Crisis Alert (Night Desk) */}
       {screen.view === "alert" && (
         <ScreenCrisisAlert
           game={game}
-          onEnter={() => navigateScreen({ view: "dashboard" })}
+          onEnter={() => navigateScreen({ view: "studio" })}
         />
       )}
 
-      {/* SCREEN 2: Combined Emergency Briefing + Command Centre */}
-      {screen.view === "dashboard" && (
-        <ScreenMainDashboard
-          game={game}
-          onOpenStation={(station) => {
-            if (station === "borrowers") navigateScreen({ view: "borrowers" });
-            else if (station === "assets") navigateScreen({ view: "assets_workspace" });
-          }}
-          onOpenReview={() => navigateScreen({ view: "review" })}
-          onOpenHistory={() => setHistoryOpen(true)}
-        />
-      )}
+      {/* round3-frontend studio: dashboard / borrowers / assets / final */}
+      {screen.view === "studio" && <RoundThreeStudioHost />}
 
-      {/* SUB-ROUND A: Complete Interactive Borrower Messaging & Negotiation Application */}
-      {screen.view === "borrowers" && (
-        <BorrowerMessagingApp
-          onReturnToDashboard={() => navigateScreen({ view: "dashboard" })}
-        />
-      )}
-
-      {/* SUB-ROUND B: Asset Liquidation Flow (Intro -> Workspace) */}
-      {screen.view === "assets_intro" && (
-        <StationIntroAssets
-          onProceed={() => navigateScreen({ view: "assets_workspace" })}
-          onReturn={() => navigateScreen({ view: "dashboard" })}
-        />
-      )}
-      {screen.view === "assets_workspace" && (
-        <AssetCatalogWorkspace
-          onReturnToDashboard={() => navigateScreen({ view: "dashboard" })}
-        />
-      )}
-
-      {/* SUB-ROUND C: Outflow Management Flow (Intro -> Workspace) */}
+      {/* Optional outflow station retained from living vault */}
       {screen.view === "outflows_intro" && (
         <StationIntroOutflows
           onProceed={() => navigateScreen({ view: "outflows_workspace" })}
-          onReturn={() => navigateScreen({ view: "dashboard" })}
+          onReturn={() => navigateScreen({ view: "studio" })}
         />
       )}
       {screen.view === "outflows_workspace" && (
         <WorkspaceOutflows
           game={game}
-          onReturn={() => navigateScreen({ view: "dashboard" })}
+          onReturn={() => navigateScreen({ view: "studio" })}
         />
       )}
 
-      {/* SCREEN 7: Final Treasury Review */}
-      {screen.view === "review" && (
-        <ScreenTreasuryReview
-          game={game}
-          onReturn={() => navigateScreen({ view: "dashboard" })}
-          onSubmitFinal={() => navigateScreen({ view: "verdict" })}
-        />
-      )}
-
-      {/* SCREEN 8: Treasury Verdict */}
+      {/* SCREEN: Treasury Verdict */}
       {screen.view === "verdict" && (
         <ScreenVerdict
           game={game}
@@ -1077,7 +1025,7 @@ export function LivingVaultGame() {
       )}
 
       {/* Action Plan Drawer */}
-      {game.plan.length > 0 && screen.view !== "review" && screen.view !== "alert" && (
+      {game.plan.length > 0 && screen.view !== "alert" && screen.view !== "studio" && (
         <aside className="action-planner has-actions">
           <header>
             <Coins />

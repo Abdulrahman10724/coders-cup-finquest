@@ -9,7 +9,14 @@ function getVaultState(
   vaultSeq: number,
   roundData?: RoundSummary,
   activeRound?: RoundSummary,
+  progressionEnforced = true,
 ): "locked" | "active" | "completed" {
+  // Same rule as competition-shell: when ROUND_ACCESS_TEST_MODE turns progression off,
+  // every round route is enterable (completed/closed still show as completed).
+  if (!progressionEnforced) {
+    if (roundData && ["completed", "closed"].includes(roundData.state)) return "completed";
+    return "active";
+  }
   if (roundData) {
     if (["locked", "upcoming"].includes(roundData.state)) return "locked";
     if (["completed", "closed"].includes(roundData.state)) return "completed";
@@ -25,9 +32,11 @@ function getVaultState(
 export function VaultMission({
   activeRound,
   rounds,
+  progressionEnforced = true,
 }: {
   activeRound?: RoundSummary;
   rounds: RoundSummary[];
+  progressionEnforced?: boolean;
 }) {
   const ordered = [...rounds].sort((a, b) => a.sequence - b.sequence).slice(0, 3);
 
@@ -109,7 +118,7 @@ export function VaultMission({
       <div className="desk-vaults-grid" aria-label="Vault Progress Medallions">
         {defaultVaults.map((vault) => {
           const roundData = ordered.find((r) => r.sequence === vault.sequence);
-          const state = getVaultState(vault.sequence, roundData, activeRound);
+          const state = getVaultState(vault.sequence, roundData, activeRound, progressionEnforced);
           const isLocked = state === "locked";
           const displayTitle = isLocked ? "Sealed Vault" : (roundData?.title ?? vault.title);
           const isInteractive = Boolean(vault.href) && !isLocked;

@@ -1,4 +1,3 @@
-from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -75,6 +74,6 @@ class Settings(BaseSettings):
         return self
 
 
-@lru_cache
 def get_settings() -> Settings:
+    # Not cached: ROUND_ACCESS_TEST_MODE and other .env edits must apply on the next request.
     return Settings()

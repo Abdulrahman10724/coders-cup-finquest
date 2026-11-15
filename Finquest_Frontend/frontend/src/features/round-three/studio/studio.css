@@ -1,18 +1,9 @@
-@import "tailwindcss";
-
-@layer base {
-  :root {
-    --font-cinzel: 'Cinzel', Georgia, serif;
-    --font-serif: 'Cormorant Garamond', Georgia, serif;
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
-  }
-
-  body {
-    font-family: var(--font-sans);
-    background-color: #0e0b08;
-    color: #efe5d4;
-  }
+/* Scoped into FinQuest — do not re-import Tailwind here (globals.css already does). */
+:root {
+  --font-cinzel: 'Cinzel', Georgia, serif;
+  --font-serif: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
 }
 
 .font-cinzel {
