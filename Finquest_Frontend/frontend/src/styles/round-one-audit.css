@@ -599,6 +599,58 @@
   flex-wrap: wrap;
 }
 
+/* Dual input fields layout for two-part questions */
+.r1-dual-input-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.r1-dual-inputs-group {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1.15rem;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.r1-dual-input-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  flex: 1 1 260px;
+  min-width: 240px;
+  max-width: 320px;
+}
+
+.r1-dual-field-label {
+  font-family: var(--r1-font-serif);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #4a341b;
+  margin-left: 0.5rem;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.r1-ornate-input-wrapper.r1-dual-ornate-wrapper {
+  width: 100%;
+  max-width: 100%;
+}
+
+.r1-dual-submit-btn {
+  margin-top: 0.25rem;
+  min-width: 140px;
+}
+
 .r1-ornate-input-wrapper {
   position: relative;
   display: flex;

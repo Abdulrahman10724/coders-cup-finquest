@@ -42,6 +42,12 @@ export interface QuestionItem {
   prompt: string;
   placeholder: string;
   userAnswer: string;
+  userAnswerPart2?: string;
+  inputCount?: 1 | 2;
+  part1Label?: string;
+  part1Placeholder?: string;
+  part2Label?: string;
+  part2Placeholder?: string;
   status: "resolved" | "current" | "locked";
   thinkingHint: string;
 }
@@ -50,21 +56,24 @@ const DEFAULT_CHALLENGE_ID = "40000000-0000-0000-0000-000000000001";
 
 export function verifyQuestionAnswer(
   questionNumber: number,
-  rawAnswer: string
+  rawAnswer: string,
+  rawAnswerPart2?: string
 ): { valid: boolean; feedback: string } {
-  const ans = (rawAnswer || "").trim();
-  if (!ans) {
+  const ans1 = (rawAnswer || "").trim();
+  const ans2 = (rawAnswerPart2 || "").trim();
+  if (!ans1 && !ans2) {
     return {
       valid: false,
       feedback: "⚠ Please enter your forensic finding before submitting.",
     };
   }
-  const clean = ans.replace(/\s+/g, "").toLowerCase();
-  const upper = ans.toUpperCase();
+  const clean1 = ans1.replace(/\s+/g, "").toLowerCase();
+  const clean2 = ans2.replace(/\s+/g, "").toLowerCase();
+  const combined = `${ans1} ${ans2}`.toLowerCase().replace(/[-_]/g, " ");
 
   switch (questionNumber) {
     case 1:
-      if (clean.includes("45")) {
+      if (clean1.includes("45") || clean2.includes("45")) {
         return { valid: true, feedback: "✓ Verified: 45 duplicate transactions confirmed." };
       }
       return {
@@ -73,7 +82,7 @@ export function verifyQuestionAnswer(
       };
 
     case 2:
-      if (clean.includes("30")) {
+      if (clean1.includes("30") || clean2.includes("30")) {
         return { valid: true, feedback: "✓ Verified: 30 corrupted/missing amount rows confirmed." };
       }
       return {
@@ -82,7 +91,7 @@ export function verifyQuestionAnswer(
       };
 
     case 3:
-      if (clean.includes("22")) {
+      if (clean1.includes("22") || clean2.includes("22")) {
         return { valid: true, feedback: "✓ Verified: 22 illegal zero or negative amount transactions confirmed." };
       }
       return {
@@ -91,7 +100,7 @@ export function verifyQuestionAnswer(
       };
 
     case 4:
-      if (clean.replace(/,/g, "").includes("4500")) {
+      if (clean1.replace(/,/g, "").includes("4500") || clean2.replace(/,/g, "").includes("4500")) {
         return { valid: true, feedback: "✓ Verified: 4,500 Galleons total reconciliation math discrepancy confirmed." };
       }
       return {
@@ -99,32 +108,65 @@ export function verifyQuestionAnswer(
         feedback: "❌ Gringotts Verification Failed: Missing gold discrepancy is incorrect. Reconcile expected balance_after vs actual balance_after.",
       };
 
-    case 5:
-      if (upper.includes("MORSMORDRE") || clean.replace(/,/g, "").includes("3100")) {
-        return { valid: true, feedback: "✓ Verified: Rogue shell entity MORSMORDRE HOLDINGS confirmed." };
-      }
-      return {
-        valid: false,
-        feedback: "❌ Gringotts Verification Failed: Shell entity not recognized. Standardize counterparty names and aggregate incoming TRANSFER amounts.",
-      };
+    case 5: {
+      // Question 5: Shell entity (MORSMORDRE HOLDINGS) and Galleons transferred (3,100)
+      const hasEntity = combined.includes("morsmordre");
+      const hasAmount = combined.replace(/[, \sGgalleons]/g, "").includes("3100");
 
-    case 6:
-      if (upper.includes("711") || clean.replace(/,/g, "").includes("1600") || clean.includes("5")) {
-        return { valid: true, feedback: "✓ Verified: Feeder vaults confirmed (5 customer vaults / Vault 711 top contributor)." };
+      if (hasEntity && hasAmount) {
+        return { valid: true, feedback: "✓ Verified: Rogue shell entity MORSMORDRE HOLDINGS (3,100 Galleons transferred) confirmed." };
+      }
+      if (hasEntity && !hasAmount) {
+        return { valid: false, feedback: "⚠ Shell company recognized! Now please enter the total Galleons transferred into it (e.g. 3,100)." };
+      }
+      if (!hasEntity && hasAmount) {
+        return { valid: false, feedback: "⚠ Transfer volume recognized! Now please enter the rogue shell company entity name (e.g. MORSMORDRE HOLDINGS)." };
       }
       return {
         valid: false,
-        feedback: "❌ Gringotts Verification Failed: Feeder vault findings incorrect. Trace transfers into MORSMORDRE HOLDINGS grouped by vault_id.",
+        feedback: "❌ Gringotts Verification Failed: Please enter both the shell company entity and the total Galleons transferred into it.",
       };
+    }
 
-    case 7:
-      if (upper.includes("AETHELGARD") || clean.includes("1950") || clean.includes("992") || clean.includes("850")) {
-        return { valid: true, feedback: "✓ Verified: Trojan borrower AETHELGARD ARCANE RESEARCH confirmed." };
+    case 6: {
+      // Question 6: Distinct vaults count (5) and top vault id (Vault 711 / VLT-711)
+      const hasCount = combined.includes("5") || combined.includes("five");
+      const hasTopVault = combined.includes("711") || combined.includes("1600");
+
+      if (hasCount && hasTopVault) {
+        return { valid: true, feedback: "✓ Verified: Feeder vaults confirmed (5 customer vaults / Vault 711 top contributor with 1,600 Galleons)." };
+      }
+      if (hasCount && !hasTopVault) {
+        return { valid: false, feedback: "⚠ Vault count verified! Now please identify which single vault_id sent the highest total Galleons (e.g. Vault 711 or VLT-711)." };
+      }
+      if (!hasCount && hasTopVault) {
+        return { valid: false, feedback: "⚠ Top contributing vault recognized! Now please enter the count of distinct customer vaults that funded it (e.g. 5)." };
       }
       return {
         valid: false,
-        feedback: "❌ Gringotts Verification Failed: Trojan loan applicant incorrect. Trace outbound transfers where account_holder is MORSMORDRE HOLDINGS.",
+        feedback: "❌ Gringotts Verification Failed: Please enter both the count of distinct feeder vaults and the top contributing vault_id.",
       };
+    }
+
+    case 7: {
+      // Question 7: Round 2 Loan Applicant (AETHELGARD ARCANE RESEARCH) and tx_code of largest transfer (TX-1950)
+      const hasBorrower = combined.includes("aethelgard");
+      const hasTxCode = combined.includes("1950") || combined.includes("992") || combined.includes("850");
+
+      if (hasBorrower && hasTxCode) {
+        return { valid: true, feedback: "✓ Verified: Trojan borrower AETHELGARD ARCANE RESEARCH confirmed (largest transfer: TX-1950 for 850 Galleons)." };
+      }
+      if (hasBorrower && !hasTxCode) {
+        return { valid: false, feedback: "⚠ Loan applicant recognized! Now please enter the tx_code of the single largest transfer (e.g. TX-1950)." };
+      }
+      if (!hasBorrower && hasTxCode) {
+        return { valid: false, feedback: "⚠ Transaction code verified! Now please enter the Round 2 loan applicant entity name (e.g. AETHELGARD ARCANE RESEARCH)." };
+      }
+      return {
+        valid: false,
+        feedback: "❌ Gringotts Verification Failed: Please enter both the loan applicant name and the largest transfer transaction code.",
+      };
+    }
 
     default:
       return { valid: true, feedback: "✓ Verified." };
@@ -138,8 +180,10 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 1 OF 7: DUPLICATE LEDGER AUDIT",
     prompt:
       "Inspect the raw ledger (gringotts_ledger_r1.csv). How many duplicate rows share an identical tx_code with an earlier row (i.e., extra copies that must be removed)?",
-    placeholder: "",
+    placeholder: "e.g. 45",
     userAnswer: "",
+    userAnswerPart2: "",
+    inputCount: 1,
     status: "current",
     thinkingHint: "",
   },
@@ -149,8 +193,10 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 2 OF 7: CORRUPTED AMOUNT SANITIZATION",
     prompt:
       "After removing the duplicate tx_code rows, some rows have missing (NULL/NaN) values in amount_galleons, while others have ' G' text attached (e.g., '145 G'). Strip the ' G' text and drop rows where amount_galleons is missing. How many rows are dropped due to missing (NULL) amounts?",
-    placeholder: "",
+    placeholder: "e.g. 30",
     userAnswer: "",
+    userAnswerPart2: "",
+    inputCount: 1,
     status: "locked",
     thinkingHint: "",
   },
@@ -160,8 +206,10 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 3 OF 7: ZERO & NEGATIVE AMOUNTS",
     prompt:
       "Gringotts banking rules strictly forbid transaction amounts of 0 or less (amount_galleons <= 0). In your remaining dataset, how many corrupted rows have amount_galleons <= 0? (Remove these rows before proceeding to Q4).",
-    placeholder: "",
+    placeholder: "e.g. 22",
     userAnswer: "",
+    userAnswerPart2: "",
+    inputCount: 1,
     status: "locked",
     thinkingHint:
       "Cast amount_galleons to numeric, then filter rows where amount <= 0.",
@@ -172,8 +220,10 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 4 OF 7: RECONCILIATION MATH DISCREPANCY",
     prompt:
       "In a valid row, balance_after must equal balance_before + amount_galleons (for 'DEPOSIT') or balance_before - amount_galleons (for 'WITHDRAWAL' and 'TRANSFER'). Across your cleaned rows, what is the total missing gold (in Galleons) across all rows where the recorded balance_after does not match the expected math? (Remove these broken rows after calculating).",
-    placeholder: "",
+    placeholder: "e.g. 4500",
     userAnswer: "",
+    userAnswerPart2: "",
+    inputCount: 1,
     status: "locked",
     thinkingHint:
       "Reconcile expected vs recorded balance_after by tx_type (Deposit: +amt, Withdrawal/Transfer: -amt) and sum variances.",
@@ -186,6 +236,12 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
       "Standardize counterparty_entity and account_holder (convert to uppercase, replace '_' and '-' with spaces, collapse multiple spaces, and strip leading/trailing whitespace). Which shell company (counterparty_entity) is secretly receiving 'TRANSFER' transactions from multiple dark vaults, and what is the total Galleons transferred into it?",
     placeholder: "",
     userAnswer: "",
+    userAnswerPart2: "",
+    inputCount: 2,
+    part1Label: "Shell Company Entity",
+    part1Placeholder: "e.g. MORSMORDRE HOLDINGS",
+    part2Label: "Total Galleons Transferred",
+    part2Placeholder: "e.g. 3,100",
     status: "locked",
     thinkingHint:
       "Standardize counterparty names (strip, uppercase, replace '-' and '_'), then sum incoming TRANSFER amounts.",
@@ -198,6 +254,12 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
       "Look at all valid transfers sent into MORSMORDRE HOLDINGS. How many distinct customer vaults (vault_id) funded it, and which single vault_id sent the highest total Galleons?",
     placeholder: "",
     userAnswer: "",
+    userAnswerPart2: "",
+    inputCount: 2,
+    part1Label: "Distinct Feeder Vaults Count",
+    part1Placeholder: "e.g. 5",
+    part2Label: "Top Contributing Vault ID",
+    part2Placeholder: "e.g. Vault 711 or VLT-711",
     status: "locked",
     thinkingHint:
       "Filter transfers into MORSMORDRE HOLDINGS, count unique vaults, and identify the top contributor.",
@@ -210,6 +272,12 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
       "Now trace where MORSMORDRE HOLDINGS sends its gold (account_holder == 'MORSMORDRE HOLDINGS'). Which Round 2 loan applicant (counterparty_entity) is secretly receiving transfers from MORSMORDRE HOLDINGS, and what is the tx_code of the single largest transfer between them?",
     placeholder: "",
     userAnswer: "",
+    userAnswerPart2: "",
+    inputCount: 2,
+    part1Label: "Round 2 Loan Applicant",
+    part1Placeholder: "e.g. AETHELGARD ARCANE RESEARCH",
+    part2Label: "Largest Transfer TX Code",
+    part2Placeholder: "e.g. TX-1950",
     status: "locked",
     thinkingHint:
       "Trace outbound transfers from MORSMORDRE HOLDINGS and match counterparty to Round 2 loan applicants.",
@@ -222,6 +290,8 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
       "Review your recorded forensic findings, verify your continuous Python pipeline script, and attach your cleaned dataset (cleaned_ledger.csv) to permanently certify and seal Round 1.",
     placeholder: "",
     userAnswer: "",
+    userAnswerPart2: "",
+    inputCount: 1,
     status: "locked",
     thinkingHint: "",
   },
@@ -339,11 +409,23 @@ export function RoundOneAuditInterface({
           const parsed = JSON.parse(cached);
           if (parsed && typeof parsed === "object") {
             return INITIAL_QUESTIONS.map((base) => {
-              const userAns = typeof parsed[base.number]?.userAnswer === "string" ? parsed[base.number].userAnswer.trim() : "";
-              const hasAnswer = userAns.length > 0;
+              const item = parsed[base.number];
+              const userAns = typeof item?.userAnswer === "string" ? item.userAnswer.trim() : "";
+              let userAnsPart2 = typeof item?.userAnswerPart2 === "string" ? item.userAnswerPart2.trim() : "";
+              if (base.inputCount === 2 && !userAnsPart2 && userAns.includes(" | ")) {
+                const parts = userAns.split(" | ");
+                return {
+                  ...base,
+                  userAnswer: parts[0]?.trim() || "",
+                  userAnswerPart2: parts.slice(1).join(" | ").trim(),
+                  status: (parts[0]?.trim() || "").length > 0 ? "resolved" : base.status,
+                };
+              }
+              const hasAnswer = userAns.length > 0 || userAnsPart2.length > 0;
               return {
                 ...base,
                 userAnswer: userAns,
+                userAnswerPart2: userAnsPart2,
                 status: hasAnswer ? "resolved" : base.status,
               };
             });
@@ -358,6 +440,7 @@ export function RoundOneAuditInterface({
 
   const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
   const [currentAnswer, setCurrentAnswer] = useState<string>("");
+  const [currentAnswerPart2, setCurrentAnswerPart2] = useState<string>("");
   const [saveStatus, setSaveStatus] = useState<string>("");
   const [showHint, setShowHint] = useState<boolean>(false);
 
@@ -559,11 +642,19 @@ export function RoundOneAuditInterface({
           setQuestions((prev) =>
             prev.map((q) => {
               const serverAns = existing.structured_answer?.[`q${q.number}_answer`];
-              const effectiveAns = typeof serverAns === "string" && serverAns.trim().length > 0 ? serverAns.trim() : q.userAnswer;
+              const serverPart2 = existing.structured_answer?.[`q${q.number}_answer_part2`] || existing.structured_answer?.[`q${q.number}_part2`];
+              let effectiveAns = typeof serverAns === "string" && serverAns.trim().length > 0 ? serverAns.trim() : q.userAnswer;
+              let effectivePart2 = typeof serverPart2 === "string" && serverPart2.trim().length > 0 ? serverPart2.trim() : (q.userAnswerPart2 || "");
+              if (q.inputCount === 2 && !effectivePart2 && effectiveAns.includes(" | ")) {
+                const parts = effectiveAns.split(" | ");
+                effectiveAns = parts[0]?.trim() || "";
+                effectivePart2 = parts.slice(1).join(" | ").trim();
+              }
               return {
                 ...q,
                 status: "resolved",
                 userAnswer: effectiveAns,
+                userAnswerPart2: effectivePart2,
               };
             })
           );
@@ -577,9 +668,17 @@ export function RoundOneAuditInterface({
             setQuestions((prev) =>
               prev.map((q) => {
                 const draftAns = draft.structured_answer?.[`q${q.number}_answer`];
-                const hasAns = typeof draftAns === "string" && draftAns.trim().length > 0;
+                const draftPart2 = draft.structured_answer?.[`q${q.number}_answer_part2`] || draft.structured_answer?.[`q${q.number}_part2`];
+                let effectiveAns = typeof draftAns === "string" && draftAns.trim().length > 0 ? draftAns.trim() : q.userAnswer;
+                let effectivePart2 = typeof draftPart2 === "string" && draftPart2.trim().length > 0 ? draftPart2.trim() : (q.userAnswerPart2 || "");
+                if (q.inputCount === 2 && !effectivePart2 && effectiveAns.includes(" | ")) {
+                  const parts = effectiveAns.split(" | ");
+                  effectiveAns = parts[0]?.trim() || "";
+                  effectivePart2 = parts.slice(1).join(" | ").trim();
+                }
+                const hasAns = effectiveAns.length > 0 || effectivePart2.length > 0;
                 return hasAns
-                  ? { ...q, userAnswer: draftAns.trim(), status: "resolved" }
+                  ? { ...q, userAnswer: effectiveAns, userAnswerPart2: effectivePart2, status: "resolved" }
                   : { ...q, status: q.userAnswer.trim().length > 0 ? "resolved" : q.status };
               })
             );
@@ -601,9 +700,9 @@ export function RoundOneAuditInterface({
   // Persist answers state to team-scoped local storage
   useEffect(() => {
     try {
-      const answersMap: Record<number, { userAnswer: string; status: string }> = {};
+      const answersMap: Record<number, { userAnswer: string; userAnswerPart2?: string; status: string }> = {};
       questions.forEach((q) => {
-        answersMap[q.number] = { userAnswer: q.userAnswer, status: q.status };
+        answersMap[q.number] = { userAnswer: q.userAnswer, userAnswerPart2: q.userAnswerPart2, status: q.status };
       });
       localStorage.setItem(answersStorageKey, JSON.stringify(answersMap));
     } catch {
@@ -626,7 +725,15 @@ export function RoundOneAuditInterface({
   // Sync active question input value when switching steps
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setCurrentAnswer(activeQuestion?.userAnswer || "");
+      let ans1 = activeQuestion?.userAnswer || "";
+      let ans2 = activeQuestion?.userAnswerPart2 || "";
+      if (activeQuestion?.inputCount === 2 && !ans2 && ans1.includes(" | ")) {
+        const parts = ans1.split(" | ");
+        ans1 = parts[0]?.trim() || "";
+        ans2 = parts.slice(1).join(" | ").trim();
+      }
+      setCurrentAnswer(ans1);
+      setCurrentAnswerPart2(ans2);
       setSaveStatus("");
       setShowHint(false);
     }, 0);
@@ -813,7 +920,15 @@ export function RoundOneAuditInterface({
   async function saveDraftAsync(updatedQuestions: QuestionItem[], overrideCode?: string): Promise<boolean> {
     const structured: Record<string, unknown> = {};
     updatedQuestions.forEach((q) => {
-      structured[`q${q.number}_answer`] = q.userAnswer;
+      if (q.inputCount === 2) {
+        const combined = q.userAnswerPart2 ? `${q.userAnswer} | ${q.userAnswerPart2}` : q.userAnswer;
+        structured[`q${q.number}_answer`] = combined;
+        structured[`q${q.number}_part1`] = q.userAnswer;
+        structured[`q${q.number}_part2`] = q.userAnswerPart2 || "";
+        structured[`q${q.number}_answer_part2`] = q.userAnswerPart2 || "";
+      } else {
+        structured[`q${q.number}_answer`] = q.userAnswer;
+      }
     });
     if (typeof remainingSeconds === "number") {
       structured["remaining_seconds"] = remainingSeconds;
@@ -839,7 +954,8 @@ export function RoundOneAuditInterface({
   async function handleRecordFinding() {
     if (isSubmitted) return;
     const val = currentAnswer.trim();
-    if (!val) {
+    const val2 = currentAnswerPart2.trim();
+    if (!val && !val2) {
       setValidationFeedback({
         type: "error",
         message: "⚠ Please enter your forensic finding before submitting.",
@@ -850,7 +966,7 @@ export function RoundOneAuditInterface({
     }
 
     // Verify answer against authoritative ledger criteria
-    const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val);
+    const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val, val2);
     if (!verification.valid) {
       setValidationFeedback({
         type: "error",
@@ -871,6 +987,7 @@ export function RoundOneAuditInterface({
     updated[safeStepIndex] = {
       ...updated[safeStepIndex],
       userAnswer: val,
+      userAnswerPart2: val2,
       status: "resolved",
     };
 
@@ -901,7 +1018,8 @@ export function RoundOneAuditInterface({
     // If current question is NOT yet resolved, verify current answer before allowing advance
     if (questions[safeStepIndex].status !== "resolved") {
       const val = currentAnswer.trim();
-      const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val);
+      const val2 = currentAnswerPart2.trim();
+      const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val, val2);
       if (!verification.valid) {
         setValidationFeedback({
           type: "error",
@@ -923,6 +1041,7 @@ export function RoundOneAuditInterface({
       updated[safeStepIndex] = {
         ...updated[safeStepIndex],
         userAnswer: val,
+        userAnswerPart2: val2,
         status: "resolved",
       };
 
@@ -994,10 +1113,12 @@ export function RoundOneAuditInterface({
 
     // If leaving a resolved question and we have typed an answer
     const updated = [...questions];
-    if (currentAnswer.trim() && questions[safeStepIndex].status === "resolved") {
+    const isQResolved = questions[safeStepIndex].status === "resolved";
+    if (isQResolved && (currentAnswer.trim() || currentAnswerPart2.trim())) {
       updated[safeStepIndex] = {
         ...updated[safeStepIndex],
         userAnswer: currentAnswer.trim(),
+        userAnswerPart2: currentAnswerPart2.trim(),
       };
       setQuestions(updated);
       void saveDraftAsync(updated);
@@ -1335,7 +1456,7 @@ export function RoundOneAuditInterface({
         <div className="r1-stepper-row">
           {questions.map((q, idx) => {
             const isCurrentView = idx === safeStepIndex;
-            const hasAnswer = Boolean(q.userAnswer && q.userAnswer.trim().length > 0);
+            const hasAnswer = Boolean((q.userAnswer && q.userAnswer.trim().length > 0) || (q.userAnswerPart2 && q.userAnswerPart2.trim().length > 0));
             const isResolved = isSubmitted || (q.status === "resolved" && hasAnswer);
 
             let stateClass = isResolved ? "resolved" : q.status;
@@ -1440,51 +1561,142 @@ export function RoundOneAuditInterface({
             {/* STAGE 1 TO 7: Input row + Record Finding */}
             {safeStepIndex < 7 ? (
               <>
-                <div className="r1-filigree-input-row">
-                  <div className="r1-ornate-input-wrapper">
-                    {/* Left Filigree Cap */}
-                    <svg className="r1-filigree-cap-left" viewBox="0 0 36 54" aria-hidden="true">
-                      <path d="M36,4 L18,4 L4,27 L18,50 L36,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
-                      <path d="M36,8 L21,8 L10,27 L21,46 L36,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
-                      <circle cx="19" cy="27" r="3" fill="#4d3a22" />
-                    </svg>
+                {activeQuestion?.inputCount === 2 ? (
+                  <div className="r1-dual-input-row">
+                    <div className="r1-dual-inputs-group">
+                      {/* Part 1 */}
+                      <div className="r1-dual-input-col">
+                        <label className="r1-dual-field-label" htmlFor={`${answerInputId}-part1`}>
+                          <span>{activeQuestion.part1Label || "Part 1"}</span>
+                        </label>
+                        <div className="r1-ornate-input-wrapper r1-dual-ornate-wrapper">
+                          <svg className="r1-filigree-cap-left" viewBox="0 0 36 54" aria-hidden="true">
+                            <path d="M36,4 L18,4 L4,27 L18,50 L36,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
+                            <path d="M36,8 L21,8 L10,27 L21,46 L36,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
+                            <circle cx="19" cy="27" r="3" fill="#4d3a22" />
+                          </svg>
 
-                    <input
-                      id={answerInputId}
-                      type="text"
-                      className="r1-ornate-input-box"
-                      value={currentAnswer}
-                      onChange={(e) => {
-                        setCurrentAnswer(e.target.value);
-                        setValidationFeedback(null);
-                      }}
-                      placeholder=""
-                      autoComplete="off"
-                      readOnly={isSubmitted}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void handleRecordFinding();
-                      }}
-                    />
+                          <input
+                            id={`${answerInputId}-part1`}
+                            type="text"
+                            className="r1-ornate-input-box"
+                            value={currentAnswer}
+                            onChange={(e) => {
+                              setCurrentAnswer(e.target.value);
+                              setValidationFeedback(null);
+                            }}
+                            placeholder={activeQuestion.part1Placeholder || ""}
+                            autoComplete="off"
+                            readOnly={isSubmitted}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void handleRecordFinding();
+                            }}
+                          />
 
-                    {/* Right Filigree Cap */}
-                    <svg className="r1-filigree-cap-right" viewBox="0 0 36 54" aria-hidden="true">
-                      <path d="M0,4 L18,4 L32,27 L18,50 L0,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
-                      <path d="M0,8 L15,8 L26,27 L15,46 L0,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
-                      <circle cx="17" cy="27" r="3" fill="#4d3a22" />
-                    </svg>
+                          <svg className="r1-filigree-cap-right" viewBox="0 0 36 54" aria-hidden="true">
+                            <path d="M0,4 L18,4 L32,27 L18,50 L0,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
+                            <path d="M0,8 L15,8 L26,27 L15,46 L0,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
+                            <circle cx="17" cy="27" r="3" fill="#4d3a22" />
+                          </svg>
+                        </div>
+                      </div>
+
+                      {/* Part 2 */}
+                      <div className="r1-dual-input-col">
+                        <label className="r1-dual-field-label" htmlFor={`${answerInputId}-part2`}>
+                          <span>{activeQuestion.part2Label || "Part 2"}</span>
+                        </label>
+                        <div className="r1-ornate-input-wrapper r1-dual-ornate-wrapper">
+                          <svg className="r1-filigree-cap-left" viewBox="0 0 36 54" aria-hidden="true">
+                            <path d="M36,4 L18,4 L4,27 L18,50 L36,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
+                            <path d="M36,8 L21,8 L10,27 L21,46 L36,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
+                            <circle cx="19" cy="27" r="3" fill="#4d3a22" />
+                          </svg>
+
+                          <input
+                            id={`${answerInputId}-part2`}
+                            type="text"
+                            className="r1-ornate-input-box"
+                            value={currentAnswerPart2}
+                            onChange={(e) => {
+                              setCurrentAnswerPart2(e.target.value);
+                              setValidationFeedback(null);
+                            }}
+                            placeholder={activeQuestion.part2Placeholder || ""}
+                            autoComplete="off"
+                            readOnly={isSubmitted}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void handleRecordFinding();
+                            }}
+                          />
+
+                          <svg className="r1-filigree-cap-right" viewBox="0 0 36 54" aria-hidden="true">
+                            <path d="M0,4 L18,4 L32,27 L18,50 L0,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
+                            <path d="M0,8 L15,8 L26,27 L15,46 L0,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
+                            <circle cx="17" cy="27" r="3" fill="#4d3a22" />
+                          </svg>
+                        </div>
+                      </div>
+                    </div>
+
+                    {!isSubmitted ? (
+                      <button
+                        type="button"
+                        className="r1-validate-finding-btn r1-dual-submit-btn"
+                        onClick={() => void handleRecordFinding()}
+                        title="Submit both findings for this question"
+                      >
+                        SUBMIT
+                      </button>
+                    ) : null}
                   </div>
+                ) : (
+                  <div className="r1-filigree-input-row">
+                    <div className="r1-ornate-input-wrapper">
+                      {/* Left Filigree Cap */}
+                      <svg className="r1-filigree-cap-left" viewBox="0 0 36 54" aria-hidden="true">
+                        <path d="M36,4 L18,4 L4,27 L18,50 L36,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
+                        <path d="M36,8 L21,8 L10,27 L21,46 L36,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
+                        <circle cx="19" cy="27" r="3" fill="#4d3a22" />
+                      </svg>
 
-                  {!isSubmitted ? (
-                    <button
-                      type="button"
-                      className="r1-validate-finding-btn"
-                      onClick={() => void handleRecordFinding()}
-                      title="Submit finding for this question"
-                    >
-                      SUBMIT
-                    </button>
-                  ) : null}
-                </div>
+                      <input
+                        id={answerInputId}
+                        type="text"
+                        className="r1-ornate-input-box"
+                        value={currentAnswer}
+                        onChange={(e) => {
+                          setCurrentAnswer(e.target.value);
+                          setValidationFeedback(null);
+                        }}
+                        placeholder={activeQuestion?.placeholder || ""}
+                        autoComplete="off"
+                        readOnly={isSubmitted}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void handleRecordFinding();
+                        }}
+                      />
+
+                      {/* Right Filigree Cap */}
+                      <svg className="r1-filigree-cap-right" viewBox="0 0 36 54" aria-hidden="true">
+                        <path d="M0,4 L18,4 L32,27 L18,50 L0,50" fill="#dfcfad" stroke="#4d3a22" strokeWidth="2.2" />
+                        <path d="M0,8 L15,8 L26,27 L15,46 L0,46" fill="none" stroke="#785c37" strokeWidth="1.2" />
+                        <circle cx="17" cy="27" r="3" fill="#4d3a22" />
+                      </svg>
+                    </div>
+
+                    {!isSubmitted ? (
+                      <button
+                        type="button"
+                        className="r1-validate-finding-btn"
+                        onClick={() => void handleRecordFinding()}
+                        title="Submit finding for this question"
+                      >
+                        SUBMIT
+                      </button>
+                    ) : null}
+                  </div>
+                )}
 
                 {/* Real-time Verification Feedback Banner */}
                 {validationFeedback ? (
@@ -1567,13 +1779,19 @@ export function RoundOneAuditInterface({
                       <div className="r1-dossier-item-left">
                         <span className="r1-dossier-item-title">{q.shortTitle}</span>
                         <span className="r1-dossier-item-ans">
-                          Finding: <strong>{q.userAnswer || "Not answered"}</strong>
+                          Finding: <strong>
+                            {q.inputCount === 2 && (q.userAnswer || q.userAnswerPart2)
+                              ? `${q.userAnswer || "—"} · ${q.userAnswerPart2 || "—"}`
+                              : (q.userAnswer || "Not answered")}
+                          </strong>
                         </span>
                       </div>
                       <span
-                        className={`r1-dossier-status-pill ${q.userAnswer ? "attached" : "missing"}`}
+                        className={`r1-dossier-status-pill ${
+                          q.userAnswer || q.userAnswerPart2 ? "attached" : "missing"
+                        }`}
                       >
-                        {q.userAnswer ? "✓ Recorded" : "⚠ Empty"}
+                        {q.userAnswer || q.userAnswerPart2 ? "✓ Recorded" : "⚠ Empty"}
                       </span>
                     </div>
                   ))}
