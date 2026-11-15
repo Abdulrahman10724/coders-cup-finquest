@@ -5,236 +5,258 @@ import { Copy, Check, Search, X, Code2, BookOpen } from "lucide-react";
 
 export interface CheatSheetSnippet {
   id: string;
-  category: "setup" | "q1" | "q2" | "q3" | "q4" | "q5" | "q6" | "q7" | "stage8" | "toolkit";
+  category:
+    | "load"
+    | "duplicates"
+    | "missing"
+    | "filtering"
+    | "math"
+    | "text"
+    | "groupby"
+    | "sorting"
+    | "export"
+    | "toolkit";
   categoryLabel: string;
-  questionNumber?: number;
   title: string;
   description: string;
   code: string;
 }
 
 const CHEAT_SHEET_SNIPPETS: CheatSheetSnippet[] = [
-  // Setup & Loading
+  // 1. Loading & Inspecting
   {
-    id: "setup-load",
-    category: "setup",
-    categoryLabel: "Setup & Loading",
-    title: "Dataset Loading Formula",
-    description: "Generic syntax for importing libraries and reading a CSV dataset into an operational DataFrame.",
+    id: "load-csv",
+    category: "load",
+    categoryLabel: "Loading Data",
+    title: "Reading CSV into DataFrame",
+    description: "Standard formula to import libraries and load a CSV data file into a pandas DataFrame.",
     code: `import pandas as pd
 import numpy as np
 
-# Load master transaction ledger
-df = pd.read_csv('gringotts_ledger_r1.csv')`,
+# Load CSV file into a DataFrame
+df = pd.read_csv('data.csv')`,
   },
   {
-    id: "setup-inspect",
-    category: "setup",
-    categoryLabel: "Setup & Loading",
-    title: "Schema & Dimensions Inspection",
-    description: "Generic formulas to obtain column names, row counts, and DataFrame shapes.",
-    code: `# Extract column names and dimensions
+    id: "inspect-dimensions",
+    category: "load",
+    categoryLabel: "Loading Data",
+    title: "Table Schema & Dimensions",
+    description: "Formulas to inspect table dimensions, column headers, and total row count.",
+    code: `# Inspect DataFrame shape and column names
 columns = list(df.columns)
 row_count, col_count = df.shape
 total_rows = len(df)`,
   },
 
-  // Question 1: Duplicates
+  // 2. Handling Duplicates
   {
-    id: "q1-duplicates-count",
-    category: "q1",
-    questionNumber: 1,
-    categoryLabel: "Question 1: Duplicates",
-    title: "Duplicate Detection & Counting Formula",
-    description: "Generic formula to identify and sum redundant entries sharing identical key values.",
-    code: `# Count duplicate rows based on an identifier column
-duplicate_count = df.duplicated(subset=['tx_code']).sum()
+    id: "count-duplicates",
+    category: "duplicates",
+    categoryLabel: "Duplicates",
+    title: "Counting Duplicate Rows",
+    description: "Formula to count redundant rows sharing identical key values in a specific column.",
+    code: `# Count duplicate entries by column key
+duplicate_count = df.duplicated(subset=['id_column']).sum()
 
-# Extract all rows sharing duplicate keys
-duplicate_records = df[df.duplicated(subset=['tx_code'], keep=False)]`,
+# Extract all rows with duplicate keys
+duplicate_rows = df[df.duplicated(subset=['id_column'], keep=False)]`,
   },
   {
-    id: "q1-duplicates-drop",
-    category: "q1",
-    questionNumber: 1,
-    categoryLabel: "Question 1: Duplicates",
-    title: "Deduplication Formula",
-    description: "Generic method to drop duplicate keys while preserving the first chronological occurrence.",
-    code: `# Drop duplicate keys, retaining the primary record
-df = df.drop_duplicates(subset=['tx_code'], keep='first')`,
+    id: "drop-duplicates",
+    category: "duplicates",
+    categoryLabel: "Duplicates",
+    title: "Removing Duplicate Rows",
+    description: "Formula to drop duplicate records while preserving the first or last occurrence.",
+    code: `# Drop duplicate rows preserving the first record
+df = df.drop_duplicates(subset=['id_column'], keep='first')`,
   },
 
-  // Question 2: Missing Amounts
+  // 3. Missing Data & Type Casting
   {
-    id: "q2-clean-currency",
-    category: "q2",
-    questionNumber: 2,
-    categoryLabel: "Question 2: Missing Data",
-    title: "Unit Stripping & Numeric Coercion Formula",
-    description: "Generic formula to strip currency or unit suffixes, cast strings to numeric, and count missing (NaN) values.",
-    code: `# 1. Remove unit characters and whitespace
-df['amount_galleons'] = df['amount_galleons'].astype(str).str.replace(' G', '', regex=False).str.strip()
+    id: "strip-and-cast",
+    category: "missing",
+    categoryLabel: "Missing Data",
+    title: "Stripping Suffixes & Numeric Type Conversion",
+    description: "Formula to strip unwanted text markers/units and safely convert a column to numeric format.",
+    code: `# Strip unit or currency suffixes from text
+df['clean_col'] = df['text_column'].astype(str).str.replace('suffix_text', '', regex=False).str.strip()
 
-# 2. Coerce to numeric (unparseable values become NaN)
-df['amount_galleons'] = pd.to_numeric(df['amount_galleons'], errors='coerce')
+# Coerce to numeric values (unparseable values become NaN)
+df['numeric_col'] = pd.to_numeric(df['clean_col'], errors='coerce')`,
+  },
+  {
+    id: "handle-nulls",
+    category: "missing",
+    categoryLabel: "Missing Data",
+    title: "Auditing & Dropping Missing Values",
+    description: "Formula to count null/NaN entries and drop rows where specific columns are missing.",
+    code: `# Count missing or NaN entries in column
+missing_count = df['numeric_col'].isna().sum()
 
-# 3. Count missing or invalid entries
-missing_count = df['amount_galleons'].isna().sum()
-
-# 4. Drop records with missing values in target column
-df = df.dropna(subset=['amount_galleons'])`,
+# Drop rows where target column has missing values
+df = df.dropna(subset=['numeric_col'])`,
   },
 
-  // Question 3: Zero & Negative Amounts
+  // 4. Filtering & Conditions
   {
-    id: "q3-negative-amounts",
-    category: "q3",
-    questionNumber: 3,
-    categoryLabel: "Question 3: Thresholds",
-    title: "Boundary & Threshold Audit Formula",
-    description: "Generic formula to count records violating a numeric constraint (<= 0) and filter the valid subset.",
-    code: `# 1. Count records violating lower threshold
-invalid_count = (df['amount_galleons'] <= 0).sum()
+    id: "threshold-filter",
+    category: "filtering",
+    categoryLabel: "Filtering",
+    title: "Boundary & Threshold Condition Filter",
+    description: "Formula to count entries violating a boundary condition and filter the valid subset.",
+    code: `# Count rows violating a numerical boundary
+out_of_bound_count = (df['numeric_col'] <= 0).sum()
 
-# 2. Extract records violating threshold for analysis
-invalid_subset = df[df['amount_galleons'] <= 0]
-
-# 3. Retain only records satisfying strictly positive threshold
-df = df[df['amount_galleons'] > 0]`,
+# Retain only rows satisfying the condition
+df = df[df['numeric_col'] > 0]`,
+  },
+  {
+    id: "multi-condition-filter",
+    category: "filtering",
+    categoryLabel: "Filtering",
+    title: "Multi-Condition Boolean Filtering",
+    description: "Formula combining multiple column conditions using bitwise operators (&, |).",
+    code: `# Filter rows satisfying multiple column criteria
+filtered_subset = df[
+    (df['category_col'] == 'TARGET_VALUE') &
+    (df['numeric_col'] >= 100) &
+    (df['status_col'].notna())
+]`,
   },
 
-  // Question 4: Balance Math Discrepancy
+  // 5. Math & Logic
   {
-    id: "q4-balance-reconciliation",
-    category: "q4",
-    questionNumber: 4,
-    categoryLabel: "Question 4: Math Reconciliation",
-    title: "Vectorized Balance Reconciliation Formula",
-    description: "Generic formula using np.where to compute expected balances and calculate total absolute variance.",
-    code: `# 1. Calculate expected balances using conditional vector logic
-expected_balance = np.where(
-    df['tx_type'] == 'DEPOSIT',
-    df['balance_before'] + df['amount_galleons'],
-    df['balance_before'] - df['amount_galleons']
-)
+    id: "conditional-math",
+    category: "math",
+    categoryLabel: "Math & Logic",
+    title: "Vectorized Conditional Calculation (np.where)",
+    description: "Formula using np.where to calculate expected values based on category conditions.",
+    code: `# Compute expected values using conditional vector logic
+expected_values = np.where(
+    df['type_col'] == 'ADDITION_TYPE',
+    df['base_col'] + df['delta_col'],
+    df['base_col'] - df['delta_col']
+)`,
+  },
+  {
+    id: "variance-audit",
+    category: "math",
+    categoryLabel: "Math & Logic",
+    title: "Discrepancy Mask & Variance Sum",
+    description: "Formula to locate rows where actual values differ from expected, and calculate total variance.",
+    code: `# Identify mismatch mask between recorded and expected values
+mismatch_mask = df['result_col'] != expected_values
+mismatched_rows = df[mismatch_mask]
 
-# 2. Identify discrepancy mask and broken records
-discrepancy_mask = df['balance_after'] != expected_balance
-broken_records = df[discrepancy_mask]
+# Calculate total absolute discrepancy across all mismatched rows
+total_variance = np.abs(mismatched_rows['result_col'] - expected_values[mismatch_mask]).sum()
 
-# 3. Sum total absolute discrepancy magnitude
-total_variance = np.abs(broken_records['balance_after'] - expected_balance[discrepancy_mask]).sum()
-
-# 4. Filter to keep only mathematically valid records
-df = df[~discrepancy_mask]`,
+# Retain only mathematically valid rows
+df = df[~mismatch_mask]`,
   },
 
-  // Question 5: Rogue Shell Entity
+  // 6. Text Cleaning
   {
-    id: "q5-shell-entity",
-    category: "q5",
-    questionNumber: 5,
-    categoryLabel: "Question 5: String Standardization",
-    title: "Text Standardization & Group Sum Formula",
-    description: "Generic formula to uppercase, sanitize punctuation, collapse spaces, and aggregate sums by category.",
-    code: `# 1. Standardize text columns (uppercase, strip, replace delimiters)
-df['counterparty_entity'] = (
-    df['counterparty_entity']
+    id: "text-standardization",
+    category: "text",
+    categoryLabel: "Text Cleaning",
+    title: "Multi-Step String Normalization",
+    description: "Standard formula chaining uppercase, separator replacement, and space trimming.",
+    code: `# Standardize text column
+df['clean_text'] = (
+    df['raw_text']
     .astype(str)
     .str.upper()
-    .str.replace('[-_]', ' ', regex=True)
+    .str.replace('[-_.]', ' ', regex=True)
     .str.replace(r'\\s+', ' ', regex=True)
     .str.strip()
-)
+)`,
+  },
 
-# 2. Filter specific transaction type and aggregate sums
+  // 7. GroupBy & Aggregation
+  {
+    id: "groupby-sum",
+    category: "groupby",
+    categoryLabel: "GroupBy & Aggregations",
+    title: "Category GroupBy Sum Aggregation",
+    description: "Formula to group rows by category, calculate column sums, and sort descending.",
+    code: `# Group by category and sum values in target column
 category_totals = (
-    df[df['tx_type'] == 'TRANSFER']
-    .groupby('counterparty_entity')['amount_galleons']
+    df.groupby('category_column')['numeric_column']
+    .sum()
+    .sort_values(ascending=False)
+)`,
+  },
+  {
+    id: "distinct-count-group",
+    category: "groupby",
+    categoryLabel: "GroupBy & Aggregations",
+    title: "Distinct Entity Count & Subgroup Aggregation",
+    description: "Formula to count unique identifiers and sum contributions per subgroup.",
+    code: `# Filter rows by target value
+target_df = df[df['category_column'] == 'TARGET_VALUE']
+
+# Count unique identifiers
+unique_id_count = target_df['id_column'].nunique()
+
+# Sum totals grouped by identifier
+id_totals = (
+    target_df
+    .groupby('id_column')['numeric_column']
     .sum()
     .sort_values(ascending=False)
 )`,
   },
 
-  // Question 6: Compromised Vault Feeders
+  // 8. Sorting & Top Values
   {
-    id: "q6-feeder-vaults",
-    category: "q6",
-    questionNumber: 6,
-    categoryLabel: "Question 6: Entity Counting",
-    title: "Distinct Entity Count & Feeder Ranking Formula",
-    description: "Generic formula to count unique source IDs funding an entity and rank their contributions.",
-    code: `# 1. Filter transactions matching target recipient
-recipient_flows = df[
-    (df['counterparty_entity'] == 'MORSMORDRE HOLDINGS') &
-    (df['tx_type'] == 'TRANSFER')
-]
-
-# 2. Count distinct contributing source IDs
-distinct_sources = recipient_flows['vault_id'].nunique()
-
-# 3. Aggregate totals by source ID to identify top contributors
-top_contributors = (
-    recipient_flows
-    .groupby('vault_id')['amount_galleons']
-    .sum()
-    .sort_values(ascending=False)
-)`,
+    id: "top-rows-sort",
+    category: "sorting",
+    categoryLabel: "Sorting",
+    title: "Sorting & Extracting Top Records",
+    description: "Formula to sort a table by a numerical column and retrieve the highest record.",
+    code: `# Sort by numeric column descending and take top record
+top_record = df.sort_values(by='numeric_column', ascending=False).head(1)`,
   },
 
-  // Question 7: Trojan Borrower Bridge
+  // 9. Exporting
   {
-    id: "q7-trojan-borrower",
-    category: "q7",
-    questionNumber: 7,
-    categoryLabel: "Question 7: Outbound Tracing",
-    title: "Outbound Flow & Outlier Tracing Formula",
-    description: "Generic formula to isolate outbound transactions from an account and extract the maximum transaction.",
-    code: `# 1. Filter outbound transfers originating from target entity
-outbound_flows = df[df['account_holder'] == 'MORSMORDRE HOLDINGS']
-
-# 2. Sort by amount descending to isolate the largest transaction
-largest_outbound = outbound_flows.sort_values(by='amount_galleons', ascending=False).head(1)`,
+    id: "export-csv",
+    category: "export",
+    categoryLabel: "Exporting",
+    title: "Exporting Cleaned Dataset to CSV",
+    description: "Standard method to export an in-memory DataFrame to a CSV file without index.",
+    code: `# Export cleaned DataFrame to CSV
+df.to_csv('cleaned_data.csv', index=False)`,
   },
 
-  // Stage 8: Cleaned Ledger Export
+  // 10. Reusable Functions
   {
-    id: "stage8-export",
-    category: "stage8",
-    categoryLabel: "Stage 8: CSV Export",
-    title: "Dataset Export Formula",
-    description: "Generic method to export an in-memory DataFrame to a permanent CSV file without index numbers.",
-    code: `# Export cleaned and validated DataFrame to CSV
-df.to_csv('cleaned_ledger.csv', index=False)`,
-  },
-
-  // Toolkit: Essential Functions & Formulas
-  {
-    id: "toolkit-reusable-reconcile",
+    id: "toolkit-reconcile-func",
     category: "toolkit",
     categoryLabel: "Functions & Toolkit",
-    title: "Custom Reconciliation Function",
-    description: "Reusable Python function to validate ledger math across before/after balances.",
-    code: `def audit_balance_reconciliation(data_frame, before_col, delta_col, after_col, addition_mask):
+    title: "Reusable Data Reconciliation Function",
+    description: "Generic helper function to validate calculations across columns and report variances.",
+    code: `def reconcile_columns(data_frame, col_a, col_b, col_result, is_addition_mask):
     """Compute expected values and return mismatched rows and total variance."""
     expected = np.where(
-        addition_mask,
-        data_frame[before_col] + data_frame[delta_col],
-        data_frame[before_col] - data_frame[delta_col]
+        is_addition_mask,
+        data_frame[col_a] + data_frame[col_b],
+        data_frame[col_a] - data_frame[col_b]
     )
-    mismatch_mask = data_frame[after_col] != expected
+    mismatch_mask = data_frame[col_result] != expected
     mismatched_rows = data_frame[mismatch_mask]
-    variance = np.abs(data_frame[after_col] - expected).sum()
+    variance = np.abs(data_frame[col_result] - expected).sum()
     return mismatched_rows, variance, expected`,
   },
   {
-    id: "toolkit-reusable-standardize",
+    id: "toolkit-text-normalizer",
     category: "toolkit",
     categoryLabel: "Functions & Toolkit",
-    title: "Custom String Normalizer Function",
-    description: "Reusable Python function to normalize string columns across varied naming conventions.",
-    code: `def normalize_text_column(series):
-    """Uppercase, replace separators, collapse whitespace, and strip edges."""
+    title: "Reusable Text Normalizer Function",
+    description: "Generic helper function to sanitize and normalize any string column.",
+    code: `def normalize_strings(series):
+    """Uppercase, replace separators with space, collapse whitespace, and strip."""
     return (
         series.astype(str)
         .str.upper()
@@ -242,32 +264,6 @@ df.to_csv('cleaned_ledger.csv', index=False)`,
         .str.replace(r'\\s+', ' ', regex=True)
         .str.strip()
     )`,
-  },
-  {
-    id: "toolkit-group-agg",
-    category: "toolkit",
-    categoryLabel: "Functions & Toolkit",
-    title: "Multi-Metric Group Aggregation Formula",
-    description: "Generic formula to calculate count, sum, mean, min, and max across groupings in a single call.",
-    code: `# Multi-metric summary table
-summary_table = (
-    df.groupby('category_column')['numeric_column']
-    .agg(['count', 'sum', 'mean', 'min', 'max'])
-    .sort_values(by='sum', ascending=False)
-)`,
-  },
-  {
-    id: "toolkit-multi-filter",
-    category: "toolkit",
-    categoryLabel: "Functions & Toolkit",
-    title: "Multi-Condition Boolean Masking",
-    description: "Generic formula combining multiple boolean filters using bitwise operators (&, |).",
-    code: `# Combine multiple criteria using bitwise & and |
-target_records = df[
-    (df['category_col'] == 'TARGET_VALUE') &
-    (df['numeric_col'] >= 500) &
-    (df['status_col'].notna())
-]`,
   },
 ];
 
@@ -282,25 +278,24 @@ export function ForensicCheatSheet({
   isOpen,
   onClose,
   onInsertSnippet,
-  currentStepIndex = 0,
 }: ForensicCheatSheetProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [insertedId, setInsertedId] = useState<string | null>(null);
 
-  // Categories list
+  // Standard category tabs
   const categories = [
     { id: "all", label: "All Formulas" },
-    { id: "setup", label: "Setup & Load" },
-    { id: "q1", label: "Q1: Duplicates" },
-    { id: "q2", label: "Q2: Missing Data" },
-    { id: "q3", label: "Q3: Thresholds" },
-    { id: "q4", label: "Q4: Math Reconciliation" },
-    { id: "q5", label: "Q5: Standardization" },
-    { id: "q6", label: "Q6: Entity Counting" },
-    { id: "q7", label: "Q7: Outbound Tracing" },
-    { id: "stage8", label: "Stage 8: Export" },
+    { id: "load", label: "Loading Data" },
+    { id: "duplicates", label: "Duplicates" },
+    { id: "missing", label: "Missing Data" },
+    { id: "filtering", label: "Filtering" },
+    { id: "math", label: "Math & Logic" },
+    { id: "text", label: "Text Cleaning" },
+    { id: "groupby", label: "GroupBy & Aggregations" },
+    { id: "sorting", label: "Sorting" },
+    { id: "export", label: "Exporting" },
     { id: "toolkit", label: "Functions & Toolkit" },
   ];
 
@@ -360,18 +355,18 @@ export function ForensicCheatSheet({
           <div className="r1-cheatsheet-header-left">
             <div className="r1-cheatsheet-badge">
               <BookOpen size={14} className="text-amber-800" />
-              <span>GRINGOTTS FORENSIC CHEAT SHEET // PYTHON &amp; PANDAS ARCHIVES</span>
+              <span>PYTHON &amp; PANDAS DATA MANIPULATION REFERENCE TABLE</span>
             </div>
-            <h2 className="r1-cheatsheet-title">Forensic Data Science Formulas &amp; Functions</h2>
+            <h2 className="r1-cheatsheet-title">Data Manipulation Formulas &amp; Functions</h2>
             <p className="r1-cheatsheet-subtitle">
-              Generic Pandas &amp; NumPy formulas, data cleaning recipes, and mathematical reconciliation methods.
+              Standard Python, Pandas, and NumPy formulas for cleaning, validating, and transforming tabular datasets.
             </p>
           </div>
           <button
             type="button"
             className="r1-cheatsheet-close-btn"
             onClick={onClose}
-            title="Close Cheat Sheet (Esc)"
+            title="Close Reference Table (Esc)"
           >
             <X size={20} />
           </button>
@@ -387,7 +382,7 @@ export function ForensicCheatSheet({
               className="r1-cheatsheet-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search formulas (e.g. duplicated, isna, where, groupby, to_numeric)..."
+              placeholder="Search formulas (e.g. duplicated, dropna, where, groupby, to_numeric)..."
             />
             {searchQuery ? (
               <button
@@ -443,9 +438,6 @@ export function ForensicCheatSheet({
                     <div className="r1-snippet-header">
                       <div className="r1-snippet-badges">
                         <span className="r1-snippet-category-tag">{item.categoryLabel}</span>
-                        {item.questionNumber ? (
-                          <span className="r1-snippet-q-tag">Q{item.questionNumber}</span>
-                        ) : null}
                       </div>
 
                       <div className="r1-snippet-actions">
@@ -454,7 +446,7 @@ export function ForensicCheatSheet({
                             type="button"
                             className={`r1-snippet-action-btn ${isInserted ? "inserted" : ""}`}
                             onClick={() => handleInsert(item.id, item.code)}
-                            title="Insert formula into Python Workbench"
+                            title="Insert formula into Code Editor"
                           >
                             {isInserted ? (
                               <>
@@ -509,9 +501,9 @@ export function ForensicCheatSheet({
 
         {/* Footer info bar */}
         <div className="r1-cheatsheet-footer">
-          <span>💡 Tip: Generic formulas can be adapted directly to your pipeline. Press <strong>Ctrl + Enter</strong> in the editor to run.</span>
+          <span>💡 Tip: These generic formulas and functions can be adapted to your data columns. Press <strong>Ctrl + Enter</strong> in the editor to run.</span>
           <button type="button" className="r1-cheatsheet-dismiss-btn" onClick={onClose}>
-            Close Reference
+            Close Reference Table
           </button>
         </div>
       </div>
