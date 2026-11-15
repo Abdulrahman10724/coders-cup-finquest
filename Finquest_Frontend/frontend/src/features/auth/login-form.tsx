@@ -52,7 +52,7 @@ export function LoginForm() {
       return;
     }
 
-    // Direct resolution: navigate straight to /admin or /welcome without transit page flicker
+    // Direct resolution: resolve role inline and route directly to destination
     try {
       const authority = await authorityApi.resolve();
       if (authority?.destination) {
@@ -60,11 +60,20 @@ export function LoginForm() {
         router.refresh();
         return;
       }
-    } catch {
-      // Fallback to /auth/resolve to handle unassigned roles or session synchronization
+    } catch (resolveErr: any) {
+      if (resolveErr?.status === 403) {
+        setError("This account is authenticated, but not assigned to an active competition team or admin role.");
+        setPending(false);
+        return;
+      }
     }
 
-    router.replace("/auth/resolve");
+    // Instant direct fallback without transit hops: Admin accounts go to /admin, teams go to /welcome
+    const fallbackDestination =
+      identifier.includes("@") && !identifier.endsWith(".invalid")
+        ? "/admin"
+        : "/welcome";
+    router.replace(fallbackDestination);
     router.refresh();
   }
 

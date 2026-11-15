@@ -67,7 +67,7 @@ def _connection_options(dsn: str) -> dict:
     options = conninfo_to_dict(dsn)
     options.update(
         sslmode=options.get("sslmode", "require"),
-        connect_timeout=10,
+        connect_timeout=25,
         keepalives=1,
         keepalives_idle=30,
         keepalives_interval=10,
@@ -94,7 +94,7 @@ def _get_pool(dsn: str, max_size: int):
                 min_size=1,
                 max_size=max_size,
                 max_idle=300.0,
-                timeout=10.0,
+                timeout=25.0,
                 open=True,
             )
         else:

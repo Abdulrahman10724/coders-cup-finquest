@@ -51,7 +51,7 @@ export function DashboardOverview() {
       <VaultMission
         activeRound={activeRound}
         rounds={rounds}
-        progressionEnforced={roundAccess.progression_enforced}
+        progressionEnforced={roundAccess?.progression_enforced ?? false}
       />
 
       {/* Row 3: Owl Dispatch + Submission Tracker */}

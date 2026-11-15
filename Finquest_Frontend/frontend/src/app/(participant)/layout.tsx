@@ -12,7 +12,7 @@ export default async function ParticipantLayout({ children }: { children: React.
   if (error || !data?.claims) redirect("/login");
   const authority = await resolveServerAuthority();
   if (authority.account_type === "unauthenticated") redirect("/login");
-  if (authority.account_type === "unassigned") redirect("/auth/resolve");
+  if (authority.account_type === "unassigned") redirect("/login?error=unassigned");
   if (authority.account_type === "admin") redirect("/admin");
   return <CompetitionProvider><CompetitionShell>{children}</CompetitionShell></CompetitionProvider>;
 }

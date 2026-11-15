@@ -13,7 +13,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (error || !data?.claims) redirect("/login?next=/admin");
   const authority = await resolveServerAuthority();
   if (authority.account_type === "unauthenticated") redirect("/login?next=/admin");
-  if (authority.account_type === "unassigned") redirect("/auth/resolve");
+  if (authority.account_type === "unassigned") redirect("/login?error=unassigned");
   if (authority.account_type === "participant") redirect("/dashboard");
   return <AdminShell>{children}</AdminShell>;
 }

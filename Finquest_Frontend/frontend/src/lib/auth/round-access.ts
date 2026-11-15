@@ -26,7 +26,7 @@ export async function enforceServerRoundAccess(requestedRound: 1 | 2 | 3): Promi
     if (detail && typeof detail === "object" && detail.redirect_path) {
       redirect(detail.redirect_path);
     }
-    redirect("/auth/resolve");
+    redirect("/welcome");
   }
   if (!response.ok) throw new Error("Authoritative round access is temporarily unavailable.");
 
