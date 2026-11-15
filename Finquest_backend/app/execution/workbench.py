@@ -669,7 +669,7 @@ class LocalPythonSandbox:
                 forced_status = "timed_out"
                 process.kill()
                 break
-            time.sleep(0.05)
+            time.sleep(0.01)
 
         try:
             exit_code = process.wait(timeout=3)

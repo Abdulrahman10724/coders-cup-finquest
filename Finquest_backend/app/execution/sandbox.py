@@ -80,6 +80,9 @@ class _BoundedOutput:
         return "".join(character for character in value if character in "\n\r\t" or ord(character) >= 32)
 
 
+_DOCKER_AVAILABILITY_CACHE: dict[str, tuple[bool, str | None, float]] = {}
+
+
 class DockerSandbox:
     """Hardened Docker boundary. It never falls back to host Python execution."""
 
@@ -117,18 +120,31 @@ class DockerSandbox:
     def assert_available(self) -> None:
         if not self.binary:
             raise SandboxUnavailable("Docker CLI is not installed or is not on PATH.")
+
+        cache_key = f"{self.binary}:{self.settings.sandbox_image}"
+        now = time.monotonic()
+        if cache_key in _DOCKER_AVAILABILITY_CACHE:
+            available, err_msg, cache_time = _DOCKER_AVAILABILITY_CACHE[cache_key]
+            if now - cache_time < 60:
+                if not available:
+                    raise SandboxUnavailable(err_msg or "Docker is unavailable.")
+                return
+
         try:
             probe = subprocess.run(
                 [self.binary, "image", "inspect", self.settings.sandbox_image],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=10, env=self.clean_environment, check=False,
+                timeout=2, env=self.clean_environment, check=False,
             )
+            if probe.returncode != 0:
+                err_msg = f"Sandbox image {self.settings.sandbox_image!r} is unavailable."
+                _DOCKER_AVAILABILITY_CACHE[cache_key] = (False, err_msg, now)
+                raise SandboxUnavailable(err_msg)
+            _DOCKER_AVAILABILITY_CACHE[cache_key] = (True, None, now)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise SandboxUnavailable("Docker CLI is unavailable or the daemon cannot be reached.") from exc
-        if probe.returncode != 0:
-            raise SandboxUnavailable(
-                f"Sandbox image {self.settings.sandbox_image!r} is unavailable. Build the pinned runtime before starting the worker."
-            )
+            err_msg = "Docker CLI is unavailable or daemon cannot be reached."
+            _DOCKER_AVAILABILITY_CACHE[cache_key] = (False, err_msg, now)
+            raise SandboxUnavailable(err_msg) from exc
 
     def container_name(self, execution_id: str) -> str:
         return f"finquest-exec-{execution_id}"

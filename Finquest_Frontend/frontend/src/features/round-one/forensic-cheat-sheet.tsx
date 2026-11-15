@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { Copy, Check, Search, X, Code2, BookOpen, Sparkles, ArrowRight } from "lucide-react";
+import { Copy, Check, Search, X, Code2, BookOpen } from "lucide-react";
 
 export interface CheatSheetSnippet {
   id: string;
@@ -11,7 +11,6 @@ export interface CheatSheetSnippet {
   title: string;
   description: string;
   code: string;
-  hint?: string;
 }
 
 const CHEAT_SHEET_SNIPPETS: CheatSheetSnippet[] = [
@@ -20,30 +19,24 @@ const CHEAT_SHEET_SNIPPETS: CheatSheetSnippet[] = [
     id: "setup-load",
     category: "setup",
     categoryLabel: "Setup & Loading",
-    title: "Importing Libraries & Loading Master Ledger",
-    description: "Load the mounted Gringotts transaction ledger and inspect its basic structure, row count, and column names.",
+    title: "Dataset Loading Formula",
+    description: "Generic syntax for importing libraries and reading a CSV dataset into an operational DataFrame.",
     code: `import pandas as pd
 import numpy as np
 
 # Load master transaction ledger
-df = pd.read_csv('gringotts_ledger_r1.csv')
-
-print(f"Total transactions loaded: {len(df):,}")
-print("Columns:", list(df.columns))
-print(df.head(3))`,
-    hint: "The master CSV is always accessible directly as 'gringotts_ledger_r1.csv' in the workbench.",
+df = pd.read_csv('gringotts_ledger_r1.csv')`,
   },
   {
     id: "setup-inspect",
     category: "setup",
     categoryLabel: "Setup & Loading",
-    title: "Data Types & Null Value Inspection",
-    description: "Check the data types of all ledger columns and quickly identify which columns contain corrupt or missing entries.",
-    code: `# Inspect non-null counts and memory consumption
-df.info()
-
-# Summary statistics for numeric ledger balances
-print(df.describe())`,
+    title: "Schema & Dimensions Inspection",
+    description: "Generic formulas to obtain column names, row counts, and DataFrame shapes.",
+    code: `# Extract column names and dimensions
+columns = list(df.columns)
+row_count, col_count = df.shape
+total_rows = len(df)`,
   },
 
   // Question 1: Duplicates
@@ -51,27 +44,24 @@ print(df.describe())`,
     id: "q1-duplicates-count",
     category: "q1",
     questionNumber: 1,
-    categoryLabel: "Question 1",
-    title: "Auditing & Counting Duplicate Transactions (Q1)",
-    description: "Inspect the raw ledger for identical duplicate tx_code entries that represent redundant transaction logging.",
-    code: `# 1. Count duplicate rows sharing identical tx_code
+    categoryLabel: "Question 1: Duplicates",
+    title: "Duplicate Detection & Counting Formula",
+    description: "Generic formula to identify and sum redundant entries sharing identical key values.",
+    code: `# Count duplicate rows based on an identifier column
 duplicate_count = df.duplicated(subset=['tx_code']).sum()
-print(f"Duplicate tx_code entries to remove: {duplicate_count}")
 
-# 2. View samples of duplicated transactions
-print(df[df.duplicated(subset=['tx_code'], keep=False)].head(6))`,
-    hint: "Official verified answer for Q1: 45",
+# Extract all rows sharing duplicate keys
+duplicate_records = df[df.duplicated(subset=['tx_code'], keep=False)]`,
   },
   {
     id: "q1-duplicates-drop",
     category: "q1",
     questionNumber: 1,
-    categoryLabel: "Question 1",
-    title: "Dropping Duplicate Transactions",
-    description: "Remove duplicate tx_code rows, preserving the first chronological occurrence in the ledger.",
-    code: `# Remove duplicates while retaining the primary record
-df = df.drop_duplicates(subset=['tx_code'], keep='first')
-print(f"Remaining rows after dropping duplicates: {len(df):,}")`,
+    categoryLabel: "Question 1: Duplicates",
+    title: "Deduplication Formula",
+    description: "Generic method to drop duplicate keys while preserving the first chronological occurrence.",
+    code: `# Drop duplicate keys, retaining the primary record
+df = df.drop_duplicates(subset=['tx_code'], keep='first')`,
   },
 
   // Question 2: Missing Amounts
@@ -79,23 +69,20 @@ print(f"Remaining rows after dropping duplicates: {len(df):,}")`,
     id: "q2-clean-currency",
     category: "q2",
     questionNumber: 2,
-    categoryLabel: "Question 2",
-    title: "Sanitizing Corrupted Amount Text & Counting NULLs (Q2)",
-    description: "Strip the trailing ' G' currency marker, cast to numeric, and determine how many rows are missing amount values.",
-    code: `# 1. Strip the ' G' text from amount_galleons
-df['amount_galleons'] = df['amount_galleons'].astype(str).str.replace(' G', '', regex=False)
+    categoryLabel: "Question 2: Missing Data",
+    title: "Unit Stripping & Numeric Coercion Formula",
+    description: "Generic formula to strip currency or unit suffixes, cast strings to numeric, and count missing (NaN) values.",
+    code: `# 1. Remove unit characters and whitespace
+df['amount_galleons'] = df['amount_galleons'].astype(str).str.replace(' G', '', regex=False).str.strip()
 
-# 2. Convert to numeric (coerces corrupt strings to NaN)
+# 2. Coerce to numeric (unparseable values become NaN)
 df['amount_galleons'] = pd.to_numeric(df['amount_galleons'], errors='coerce')
 
-# 3. Count rows with missing (NaN/NULL) amounts
+# 3. Count missing or invalid entries
 missing_count = df['amount_galleons'].isna().sum()
-print(f"Rows dropped due to missing amount_galleons: {missing_count}")
 
-# 4. Drop the rows missing amount_galleons
-df = df.dropna(subset=['amount_galleons'])
-print(f"Remaining sanitized rows: {len(df):,}")`,
-    hint: "Official verified answer for Q2: 30",
+# 4. Drop records with missing values in target column
+df = df.dropna(subset=['amount_galleons'])`,
   },
 
   // Question 3: Zero & Negative Amounts
@@ -103,20 +90,17 @@ print(f"Remaining sanitized rows: {len(df):,}")`,
     id: "q3-negative-amounts",
     category: "q3",
     questionNumber: 3,
-    categoryLabel: "Question 3",
-    title: "Flagging Zero & Negative Amounts (Q3)",
-    description: "Banking laws forbid transactions with amounts <= 0. Audit how many non-positive corrupted rows exist, then purge them.",
-    code: `# 1. Count rows where amount_galleons is less than or equal to 0
-non_positive_count = (df['amount_galleons'] <= 0).sum()
-print(f"Illegal non-positive transaction rows: {non_positive_count}")
+    categoryLabel: "Question 3: Thresholds",
+    title: "Boundary & Threshold Audit Formula",
+    description: "Generic formula to count records violating a numeric constraint (<= 0) and filter the valid subset.",
+    code: `# 1. Count records violating lower threshold
+invalid_count = (df['amount_galleons'] <= 0).sum()
 
-# 2. Inspect invalid amounts
-print(df[df['amount_galleons'] <= 0][['tx_code', 'account_holder', 'amount_galleons']].head())
+# 2. Extract records violating threshold for analysis
+invalid_subset = df[df['amount_galleons'] <= 0]
 
-# 3. Retain only strictly positive transaction amounts
-df = df[df['amount_galleons'] > 0]
-print(f"Rows remaining after purging non-positive amounts: {len(df):,}")`,
-    hint: "Official verified answer for Q3: 22",
+# 3. Retain only records satisfying strictly positive threshold
+df = df[df['amount_galleons'] > 0]`,
   },
 
   // Question 4: Balance Math Discrepancy
@@ -124,28 +108,25 @@ print(f"Rows remaining after purging non-positive amounts: {len(df):,}")`,
     id: "q4-balance-reconciliation",
     category: "q4",
     questionNumber: 4,
-    categoryLabel: "Question 4",
-    title: "Reconciliation Math Discrepancy & Missing Gold (Q4)",
-    description: "Compute expected balance_after (DEPOSIT adds gold; WITHDRAWAL and TRANSFER subtract gold) and sum the discrepancy.",
-    code: `# 1. Calculate expected balance_after based on tx_type
+    categoryLabel: "Question 4: Math Reconciliation",
+    title: "Vectorized Balance Reconciliation Formula",
+    description: "Generic formula using np.where to compute expected balances and calculate total absolute variance.",
+    code: `# 1. Calculate expected balances using conditional vector logic
 expected_balance = np.where(
     df['tx_type'] == 'DEPOSIT',
     df['balance_before'] + df['amount_galleons'],
     df['balance_before'] - df['amount_galleons']
 )
 
-# 2. Identify rows with broken mathematical reconciliation
-math_discrepancy_mask = (df['balance_after'] != expected_balance)
-broken_rows = df[math_discrepancy_mask]
+# 2. Identify discrepancy mask and broken records
+discrepancy_mask = df['balance_after'] != expected_balance
+broken_records = df[discrepancy_mask]
 
-# 3. Sum the total missing gold (in Galleons)
-total_missing_gold = abs(broken_rows['balance_after'] - expected_balance[math_discrepancy_mask]).sum()
-print(f"Total missing gold discrepancy: {total_missing_gold:,.0f} Galleons")
+# 3. Sum total absolute discrepancy magnitude
+total_variance = np.abs(broken_records['balance_after'] - expected_balance[discrepancy_mask]).sum()
 
-# 4. Remove broken reconciliation rows before proceeding
-df = df[~math_discrepancy_mask]
-print(f"Cleaned reconciliation rows: {len(df):,}")`,
-    hint: "Official verified answer for Q4: 4500 (or 4,500)",
+# 4. Filter to keep only mathematically valid records
+df = df[~discrepancy_mask]`,
   },
 
   // Question 5: Rogue Shell Entity
@@ -153,10 +134,10 @@ print(f"Cleaned reconciliation rows: {len(df):,}")`,
     id: "q5-shell-entity",
     category: "q5",
     questionNumber: 5,
-    categoryLabel: "Question 5",
-    title: "Standardizing Names & Pinpointing Rogue Shell Entity (Q5)",
-    description: "Standardize entity names (uppercase, spaces) and aggregate incoming TRANSFER amounts to find the secret siphon company.",
-    code: `# 1. Standardize counterparty_entity and account_holder
+    categoryLabel: "Question 5: String Standardization",
+    title: "Text Standardization & Group Sum Formula",
+    description: "Generic formula to uppercase, sanitize punctuation, collapse spaces, and aggregate sums by category.",
+    code: `# 1. Standardize text columns (uppercase, strip, replace delimiters)
 df['counterparty_entity'] = (
     df['counterparty_entity']
     .astype(str)
@@ -166,22 +147,13 @@ df['counterparty_entity'] = (
     .str.strip()
 )
 
-df['account_holder'] = (
-    df['account_holder']
-    .astype(str)
-    .str.upper()
-    .str.replace('[-_]', ' ', regex=True)
-    .str.replace(r'\\s+', ' ', regex=True)
-    .str.strip()
-)
-
-# 2. Filter TRANSFER transactions and group by recipient counterparty_entity
-transfers = df[df['tx_type'] == 'TRANSFER']
-recipient_totals = transfers.groupby('counterparty_entity')['amount_galleons'].sum().sort_values(ascending=False)
-
-print("Top 5 recipient entities receiving transfers:")
-print(recipient_totals.head(5))`,
-    hint: "Official verified answer for Q5: MORSMORDRE HOLDINGS (Total: 3,100 Galleons)",
+# 2. Filter specific transaction type and aggregate sums
+category_totals = (
+    df[df['tx_type'] == 'TRANSFER']
+    .groupby('counterparty_entity')['amount_galleons']
+    .sum()
+    .sort_values(ascending=False)
+)`,
   },
 
   // Question 6: Compromised Vault Feeders
@@ -189,24 +161,25 @@ print(recipient_totals.head(5))`,
     id: "q6-feeder-vaults",
     category: "q6",
     questionNumber: 6,
-    categoryLabel: "Question 6",
-    title: "Auditing Feeder Vaults to MORSMORDRE HOLDINGS (Q6)",
-    description: "Filter transfers into MORSMORDRE HOLDINGS, count distinct funding customer vaults, and find the highest contributor.",
-    code: `# 1. Filter all transfers into MORSMORDRE HOLDINGS
-morsmordre_inflows = df[
-    (df['counterparty_entity'] == 'MORSMORDRE HOLDINGS') & 
+    categoryLabel: "Question 6: Entity Counting",
+    title: "Distinct Entity Count & Feeder Ranking Formula",
+    description: "Generic formula to count unique source IDs funding an entity and rank their contributions.",
+    code: `# 1. Filter transactions matching target recipient
+recipient_flows = df[
+    (df['counterparty_entity'] == 'MORSMORDRE HOLDINGS') &
     (df['tx_type'] == 'TRANSFER')
 ]
 
-# 2. Count distinct customer vaults (vault_id)
-distinct_vaults = morsmordre_inflows['vault_id'].nunique()
-print(f"Distinct customer vaults funding MORSMORDRE: {distinct_vaults}")
+# 2. Count distinct contributing source IDs
+distinct_sources = recipient_flows['vault_id'].nunique()
 
-# 3. Sum total Galleons by vault_id to find the single top feeder vault
-top_feeders = morsmordre_inflows.groupby('vault_id')['amount_galleons'].sum().sort_values(ascending=False)
-print("Top feeder vaults:")
-print(top_feeders)`,
-    hint: "Official verified answer for Q6: 5 distinct vaults; Top feeder is Vault 711 (VLT-711) with 1,600 Galleons.",
+# 3. Aggregate totals by source ID to identify top contributors
+top_contributors = (
+    recipient_flows
+    .groupby('vault_id')['amount_galleons']
+    .sum()
+    .sort_values(ascending=False)
+)`,
   },
 
   // Question 7: Trojan Borrower Bridge
@@ -214,20 +187,14 @@ print(top_feeders)`,
     id: "q7-trojan-borrower",
     category: "q7",
     questionNumber: 7,
-    categoryLabel: "Question 7",
-    title: "Tracing Siphoned Gold to Round 2 Loan Applicant (Q7)",
-    description: "Trace outbound transfers where account_holder is MORSMORDRE HOLDINGS to discover which Round 2 borrower received gold.",
-    code: `# 1. Trace outflows from MORSMORDRE HOLDINGS
-morsmordre_outflows = df[df['account_holder'] == 'MORSMORDRE HOLDINGS']
+    categoryLabel: "Question 7: Outbound Tracing",
+    title: "Outbound Flow & Outlier Tracing Formula",
+    description: "Generic formula to isolate outbound transactions from an account and extract the maximum transaction.",
+    code: `# 1. Filter outbound transfers originating from target entity
+outbound_flows = df[df['account_holder'] == 'MORSMORDRE HOLDINGS']
 
-print("Outbound transactions from MORSMORDRE HOLDINGS:")
-print(morsmordre_outflows[['tx_code', 'counterparty_entity', 'amount_galleons', 'tx_type']])
-
-# 2. Identify the single largest transfer
-largest_outbound = morsmordre_outflows.sort_values(by='amount_galleons', ascending=False)
-print("\\nLargest single outbound transfer:")
-print(largest_outbound.head(1))`,
-    hint: "Official verified answer for Q7: AETHELGARD ARCANE RESEARCH (tx_code TX-1950, amount 850 Galleons)",
+# 2. Sort by amount descending to isolate the largest transaction
+largest_outbound = outbound_flows.sort_values(by='amount_galleons', ascending=False).head(1)`,
   },
 
   // Stage 8: Cleaned Ledger Export
@@ -235,57 +202,72 @@ print(largest_outbound.head(1))`,
     id: "stage8-export",
     category: "stage8",
     categoryLabel: "Stage 8: CSV Export",
-    title: "Exporting Certified Cleaned Ledger (Stage 8)",
-    description: "Export the cleansed dataset to 'cleaned_ledger.csv'. The workbench will immediately detect it and enable evidence attachment.",
-    code: `# Export sanitized and reconciled ledger
-df.to_csv('cleaned_ledger.csv', index=False)
-print(f"Cleaned ledger successfully exported! Total rows: {len(df):,}")`,
-    hint: "After running this line, click 'Attach to Stage 8' in the workbench to seal your evidence.",
+    title: "Dataset Export Formula",
+    description: "Generic method to export an in-memory DataFrame to a permanent CSV file without index numbers.",
+    code: `# Export cleaned and validated DataFrame to CSV
+df.to_csv('cleaned_ledger.csv', index=False)`,
   },
 
-  // Toolkit: Essential Pandas & NumPy Snippets
+  // Toolkit: Essential Functions & Formulas
+  {
+    id: "toolkit-reusable-reconcile",
+    category: "toolkit",
+    categoryLabel: "Functions & Toolkit",
+    title: "Custom Reconciliation Function",
+    description: "Reusable Python function to validate ledger math across before/after balances.",
+    code: `def audit_balance_reconciliation(data_frame, before_col, delta_col, after_col, addition_mask):
+    """Compute expected values and return mismatched rows and total variance."""
+    expected = np.where(
+        addition_mask,
+        data_frame[before_col] + data_frame[delta_col],
+        data_frame[before_col] - data_frame[delta_col]
+    )
+    mismatch_mask = data_frame[after_col] != expected
+    mismatched_rows = data_frame[mismatch_mask]
+    variance = np.abs(data_frame[after_col] - expected).sum()
+    return mismatched_rows, variance, expected`,
+  },
+  {
+    id: "toolkit-reusable-standardize",
+    category: "toolkit",
+    categoryLabel: "Functions & Toolkit",
+    title: "Custom String Normalizer Function",
+    description: "Reusable Python function to normalize string columns across varied naming conventions.",
+    code: `def normalize_text_column(series):
+    """Uppercase, replace separators, collapse whitespace, and strip edges."""
+    return (
+        series.astype(str)
+        .str.upper()
+        .str.replace(r'[-_.]', ' ', regex=True)
+        .str.replace(r'\\s+', ' ', regex=True)
+        .str.strip()
+    )`,
+  },
   {
     id: "toolkit-group-agg",
     category: "toolkit",
-    categoryLabel: "NumPy & Pandas Toolkit",
-    title: "Pandas Grouping & Aggregations",
-    description: "Common group-by and multi-aggregation patterns used in financial forensics.",
-    code: `# Group by multiple columns and compute summary statistics
-summary = df.groupby('tx_type')['amount_galleons'].agg(['count', 'sum', 'mean', 'min', 'max'])
-print(summary)
-
-# Top N rows by a column
-top_transactions = df.nlargest(5, 'amount_galleons')
-print(top_transactions[['tx_code', 'account_holder', 'amount_galleons']])`,
-  },
-  {
-    id: "toolkit-numpy-ops",
-    category: "toolkit",
-    categoryLabel: "NumPy & Pandas Toolkit",
-    title: "NumPy Conditional Logic & Vectorized Math",
-    description: "High-performance vectorized conditional expressions using np.where and np.select.",
-    code: `# np.where: (condition, value_if_true, value_if_false)
-df['risk_tier'] = np.where(df['amount_galleons'] > 1000, 'HIGH_RISK', 'STANDARD')
-
-# Absolute differences and math validation
-discrepancies = np.abs(df['balance_after'] - df['balance_before'])
-print(f"Max balance delta: {discrepancies.max():,.2f}")`,
-  },
-  {
-    id: "toolkit-string-cleaning",
-    category: "toolkit",
-    categoryLabel: "NumPy & Pandas Toolkit",
-    title: "String Sanitization & Regex Cleaning",
-    description: "Standardize messy names, remove odd punctuation, and normalize spaces.",
-    code: `# Standardize text column
-df['account_holder'] = (
-    df['account_holder']
-    .astype(str)
-    .str.strip()
-    .str.upper()
-    .str.replace(r'[^A-Z0-9 ]', ' ', regex=True)
-    .str.replace(r'\\s+', ' ', regex=True)
+    categoryLabel: "Functions & Toolkit",
+    title: "Multi-Metric Group Aggregation Formula",
+    description: "Generic formula to calculate count, sum, mean, min, and max across groupings in a single call.",
+    code: `# Multi-metric summary table
+summary_table = (
+    df.groupby('category_column')['numeric_column']
+    .agg(['count', 'sum', 'mean', 'min', 'max'])
+    .sort_values(by='sum', ascending=False)
 )`,
+  },
+  {
+    id: "toolkit-multi-filter",
+    category: "toolkit",
+    categoryLabel: "Functions & Toolkit",
+    title: "Multi-Condition Boolean Masking",
+    description: "Generic formula combining multiple boolean filters using bitwise operators (&, |).",
+    code: `# Combine multiple criteria using bitwise & and |
+target_records = df[
+    (df['category_col'] == 'TARGET_VALUE') &
+    (df['numeric_col'] >= 500) &
+    (df['status_col'].notna())
+]`,
   },
 ];
 
@@ -307,28 +289,19 @@ export function ForensicCheatSheet({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [insertedId, setInsertedId] = useState<string | null>(null);
 
-  // Auto-focus current question tab if opened directly
-  const activeQuestionCategory = useMemo(() => {
-    if (currentStepIndex >= 0 && currentStepIndex <= 6) {
-      return `q${currentStepIndex + 1}`;
-    }
-    if (currentStepIndex === 7) return "stage8";
-    return "all";
-  }, [currentStepIndex]);
-
   // Categories list
   const categories = [
-    { id: "all", label: "All Operations" },
+    { id: "all", label: "All Formulas" },
     { id: "setup", label: "Setup & Load" },
     { id: "q1", label: "Q1: Duplicates" },
-    { id: "q2", label: "Q2: Missing Amounts" },
-    { id: "q3", label: "Q3: Zero & Negative" },
-    { id: "q4", label: "Q4: Balance Math" },
-    { id: "q5", label: "Q5: Rogue Shell" },
-    { id: "q6", label: "Q6: Feeder Vaults" },
-    { id: "q7", label: "Q7: Trojan Borrower" },
+    { id: "q2", label: "Q2: Missing Data" },
+    { id: "q3", label: "Q3: Thresholds" },
+    { id: "q4", label: "Q4: Math Reconciliation" },
+    { id: "q5", label: "Q5: Standardization" },
+    { id: "q6", label: "Q6: Entity Counting" },
+    { id: "q7", label: "Q7: Outbound Tracing" },
     { id: "stage8", label: "Stage 8: Export" },
-    { id: "toolkit", label: "Pandas & NumPy Toolkit" },
+    { id: "toolkit", label: "Functions & Toolkit" },
   ];
 
   // Filtered snippets
@@ -342,7 +315,6 @@ export function ForensicCheatSheet({
         item.title.toLowerCase().includes(query) ||
         item.description.toLowerCase().includes(query) ||
         item.code.toLowerCase().includes(query) ||
-        (item.hint && item.hint.toLowerCase().includes(query)) ||
         item.categoryLabel.toLowerCase().includes(query)
       );
     });
@@ -383,16 +355,16 @@ export function ForensicCheatSheet({
           backgroundRepeat: "no-repeat",
         }}
       >
-        {/* Brass Vintage Header */}
+        {/* Header */}
         <div className="r1-cheatsheet-header">
           <div className="r1-cheatsheet-header-left">
             <div className="r1-cheatsheet-badge">
               <BookOpen size={14} className="text-amber-800" />
-              <span>GRINGOTTS FORENSIC CHEAT SHEET // PYTHON & PANDAS ARCHIVES</span>
+              <span>GRINGOTTS FORENSIC CHEAT SHEET // PYTHON &amp; PANDAS ARCHIVES</span>
             </div>
-            <h2 className="r1-cheatsheet-title">Official Forensic Methods & Code Reference</h2>
+            <h2 className="r1-cheatsheet-title">Forensic Data Science Formulas &amp; Functions</h2>
             <p className="r1-cheatsheet-subtitle">
-              Ready-to-use Python, Pandas, and NumPy code snippets tailored for Questions 1 to 7 and Stage 8 ledger cleaning.
+              Generic Pandas &amp; NumPy formulas, data cleaning recipes, and mathematical reconciliation methods.
             </p>
           </div>
           <button
@@ -415,7 +387,7 @@ export function ForensicCheatSheet({
               className="r1-cheatsheet-search-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search functions, methods (e.g. duplicated, isna, where, groupby)..."
+              placeholder="Search formulas (e.g. duplicated, isna, where, groupby, to_numeric)..."
             />
             {searchQuery ? (
               <button
@@ -447,7 +419,7 @@ export function ForensicCheatSheet({
         <div className="r1-cheatsheet-body">
           {filteredSnippets.length === 0 ? (
             <div className="r1-cheatsheet-empty">
-              <p>No matching code snippets found for &ldquo;{searchQuery}&rdquo;.</p>
+              <p>No matching formulas found for &ldquo;{searchQuery}&rdquo;.</p>
               <button
                 type="button"
                 className="r1-cheatsheet-tab-btn active"
@@ -482,7 +454,7 @@ export function ForensicCheatSheet({
                             type="button"
                             className={`r1-snippet-action-btn ${isInserted ? "inserted" : ""}`}
                             onClick={() => handleInsert(item.id, item.code)}
-                            title="Insert snippet into Python Workbench"
+                            title="Insert formula into Python Workbench"
                           >
                             {isInserted ? (
                               <>
@@ -502,7 +474,7 @@ export function ForensicCheatSheet({
                           type="button"
                           className={`r1-snippet-action-btn ${isCopied ? "copied" : ""}`}
                           onClick={() => handleCopy(item.id, item.code)}
-                          title="Copy snippet to clipboard"
+                          title="Copy formula to clipboard"
                         >
                           {isCopied ? (
                             <>
@@ -512,7 +484,7 @@ export function ForensicCheatSheet({
                           ) : (
                             <>
                               <Copy size={13} />
-                              <span>Copy Code</span>
+                              <span>Copy Formula</span>
                             </>
                           )}
                         </button>
@@ -528,14 +500,6 @@ export function ForensicCheatSheet({
                         <code>{item.code}</code>
                       </pre>
                     </div>
-
-                    {/* Hint / Answer guidance */}
-                    {item.hint ? (
-                      <div className="r1-snippet-hint">
-                        <Sparkles size={13} className="text-amber-700 flex-shrink-0" />
-                        <span>{item.hint}</span>
-                      </div>
-                    ) : null}
                   </div>
                 );
               })}
@@ -545,7 +509,7 @@ export function ForensicCheatSheet({
 
         {/* Footer info bar */}
         <div className="r1-cheatsheet-footer">
-          <span>💡 Tip: All Pandas & NumPy operations execute in isolated sandbox runtime. Press <strong>Ctrl + Enter</strong> in the editor to run.</span>
+          <span>💡 Tip: Generic formulas can be adapted directly to your pipeline. Press <strong>Ctrl + Enter</strong> in the editor to run.</span>
           <button type="button" className="r1-cheatsheet-dismiss-btn" onClick={onClose}>
             Close Reference
           </button>
@@ -554,4 +518,3 @@ export function ForensicCheatSheet({
     </div>
   );
 }
-
