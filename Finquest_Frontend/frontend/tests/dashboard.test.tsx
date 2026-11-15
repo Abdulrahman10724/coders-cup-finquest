@@ -50,7 +50,7 @@ describe("authoritative dashboard", () => {
     expect(screen.getByText("Vault Analysts")).toBeVisible();
     expect(screen.getByRole("heading", { name: "The Cursed Ledger" })).toBeVisible();
     expect(screen.queryByText("Secret future round")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Enter Round 1/ })).toHaveAttribute("href", "/rounds/round-1/cinematic");
+    expect(screen.getByRole("link", { name: /Enter Round 1/ })).toHaveAttribute("href", "/round-1");
     expect(screen.getAllByText("Sealed")).toHaveLength(2);
     expect(await screen.findByText("Draft · Revision 3")).toBeVisible();
     expect(screen.queryByText("Old dispatch")).not.toBeInTheDocument();
@@ -67,13 +67,10 @@ describe("authoritative dashboard", () => {
 });
 
 describe("round workspace navigation", () => {
-  it("contains exactly the three required primary panels", () => {
+  it("renders full width workspace without left sidebar", () => {
     mocks.pathname = "/round-1";
-    render(<CompetitionShell><p>Workspace</p></CompetitionShell>);
-    const navigation = screen.getByRole("navigation", { name: "Competition navigation" });
-    const links = within(navigation).getAllByRole("link");
-    expect(links).toHaveLength(3);
-    expect(links.map((link) => link.textContent)).toEqual(["Round 1", "Dataset Explorer", "Submissions"]);
-    expect(screen.getByRole("link", { name: "Return to dashboard" })).toHaveAttribute("href", "/dashboard");
+    render(<CompetitionShell><p>Workspace Content</p></CompetitionShell>);
+    expect(screen.getByText("Workspace Content")).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Competition navigation" })).not.toBeInTheDocument();
   });
 });

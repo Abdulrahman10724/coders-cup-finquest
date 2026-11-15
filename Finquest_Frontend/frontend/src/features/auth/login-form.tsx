@@ -91,57 +91,57 @@ export function LoginForm() {
 
   return (
     <form className="login-master-form" onSubmit={submit} aria-describedby={error ? "login-error-msg" : undefined}>
-      {/* Label 1: Team Login ID or admin email */}
-      <label htmlFor="identifier" className="login-label-id">
-        Team Login ID or admin email
-      </label>
-
-      {/* Input 1: Team Login ID */}
-      <input
-        id="identifier"
-        name="identifier"
-        type="text"
-        className="login-hitbox-id"
-        autoComplete="username"
-        spellCheck={false}
-        autoCapitalize="none"
-        required
-        disabled={pending}
-        aria-label="Team Login ID or admin email"
-      />
-
-      {/* Label 2: Access phrase */}
-      <label htmlFor="password" className="login-label-password">
-        Access phrase
-      </label>
-
-      {/* Input 2 container: Gold filigree box with inner input and eye toggle */}
-      <div className="login-password-container">
+      {/* Field 1: Team Login ID or admin email */}
+      <div className="login-field-group">
+        <label htmlFor="identifier" className="login-label-id">
+          Team Login ID or admin email
+        </label>
         <input
-          id="password"
-          name="password"
-          type={visible ? "text" : "password"}
-          className="login-password-field"
-          autoComplete="current-password"
+          id="identifier"
+          name="identifier"
+          type="text"
+          className="login-hitbox-id"
+          autoComplete="username"
+          spellCheck={false}
+          autoCapitalize="none"
           required
           disabled={pending}
-          aria-label="Access phrase"
+          aria-label="Team Login ID or admin email"
         />
+      </div>
 
-        {/* Eye toggle button with vector icon */}
-        <button
-          type="button"
-          className="login-password-eye-btn"
-          onClick={() => setVisible((prev) => !prev)}
-          aria-label={visible ? "Hide access phrase" : "Show access phrase"}
-          title={visible ? "Hide access phrase" : "Show access phrase"}
-        >
-          {visible ? (
-            <EyeOff size={16} className="login-eye-icon" aria-hidden="true" />
-          ) : (
-            <Eye size={16} className="login-eye-icon" aria-hidden="true" />
-          )}
-        </button>
+      {/* Field 2: Access phrase */}
+      <div className="login-field-group">
+        <label htmlFor="password" className="login-label-password">
+          Access phrase
+        </label>
+        <div className="login-password-container">
+          <input
+            id="password"
+            name="password"
+            type={visible ? "text" : "password"}
+            className="login-password-field"
+            autoComplete="current-password"
+            required
+            disabled={pending}
+            aria-label="Access phrase"
+          />
+
+          {/* Eye toggle button with vector icon */}
+          <button
+            type="button"
+            className="login-password-eye-btn"
+            onClick={() => setVisible((prev) => !prev)}
+            aria-label={visible ? "Hide access phrase" : "Show access phrase"}
+            title={visible ? "Hide access phrase" : "Show access phrase"}
+          >
+            {visible ? (
+              <EyeOff size={16} className="login-eye-icon" aria-hidden="true" />
+            ) : (
+              <Eye size={16} className="login-eye-icon" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Submit button: vector key icon + "Enter investigation" */}

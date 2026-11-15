@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import { LoginForm } from "@/features/auth/login-form";
 import "@/styles/login-redesign.css";
 
@@ -62,17 +63,34 @@ export default function LoginPage() {
           </div>
         </aside>
 
-        {/* Right Card Header: Native Vector Typography */}
-        <div className="login-card-header-clean">
-          <p className="login-card-kicker">IDENTITY VERIFICATION</p>
-          <h2 className="login-card-heading">ENTER YOUR CREDENTIALS</h2>
-          <p className="login-card-subtext">
-            Access is monitored and recorded in the official audit ledger.
-          </p>
-        </div>
+        {/* Right Credentials Card: Beautiful, Centered, Ornate Parchment */}
+        <section className="login-card-wrapper" aria-label="Credentials Verification Card">
+          <div className="login-card-parchment">
+            {/* Ultra-Sharp Emerald Wax Seal at Top */}
+            <div className="login-card-seal-container" aria-hidden="true">
+              <Image
+                src="/assets/gringotts-emerald-seal-ultra.svg"
+                alt="Gringotts Bank Emerald Wax Seal"
+                width={78}
+                height={78}
+                priority
+                className="login-card-seal-img"
+              />
+            </div>
 
-        {/* Right Card Form: Vector Labels, Inputs, Eye toggle, Submit button, Return link */}
-        <LoginForm />
+            {/* Card Header */}
+            <div className="login-card-header-clean">
+              <p className="login-card-kicker">IDENTITY VERIFICATION</p>
+              <h2 className="login-card-heading">ENTER YOUR CREDENTIALS</h2>
+              <p className="login-card-subtext">
+                Access is monitored and recorded in the official audit ledger.
+              </p>
+            </div>
+
+            {/* Form: Center-aligned fields & button */}
+            <LoginForm />
+          </div>
+        </section>
       </div>
     </main>
   );

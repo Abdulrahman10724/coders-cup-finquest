@@ -31,11 +31,11 @@ export function OfficialCountdown({ end, serverTime }: { end: string | null | un
   }
 
   const seconds = Math.max(0, Math.floor((new Date(end).getTime() - now) / 1000));
-  const days = Math.floor(seconds / 86_400);
-  const hours = Math.floor((seconds % 86_400) / 3_600);
-  const minutes = Math.floor((seconds % 3_600) / 60);
+  const totalHours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
   const remainingSeconds = seconds % 60;
-  const accessible = `${days} days ${hours} hours ${minutes} minutes ${remainingSeconds} seconds remaining`;
+  const timeFormatted = `${String(totalHours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
+  const accessible = `${totalHours} hours ${minutes} minutes ${remainingSeconds} seconds remaining`;
 
   return (
     <div className="desk-watch-card" title="Official Competition Timer">
@@ -43,14 +43,14 @@ export function OfficialCountdown({ end, serverTime }: { end: string | null | un
         <Image
           src="/assets/pocket-watch-ultra-4k.png"
           alt="Pocket Watch Dial"
-          width={52}
-          height={52}
+          width={44}
+          height={44}
           priority
           className="desk-watch-dial-img"
         />
       </div>
       <div className="desk-watch-timer-text" aria-label={accessible}>
-        {days}D {String(hours).padStart(2, "0")}:{String(minutes).padStart(2, "0")}:{String(remainingSeconds).padStart(2, "0")}
+        {timeFormatted}
       </div>
     </div>
   );

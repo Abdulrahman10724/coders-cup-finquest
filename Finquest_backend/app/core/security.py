@@ -184,21 +184,18 @@ def get_current_user(
 
     # Basic structural and expiry checks
     claims = _jwt_claims(raw_token)
-    if not claims:
-        raise HTTPException(401, "The participant session is invalid or expired.")
+    user_uuid: UUID | None = None
+    if claims:
+        exp = claims.get("exp")
+        if isinstance(exp, (int, float)) and time.time() >= float(exp):
+            raise HTTPException(401, "The participant session is invalid or expired.")
 
-    exp = claims.get("exp")
-    if isinstance(exp, (int, float)) and time.time() >= float(exp):
-        raise HTTPException(401, "The participant session is invalid or expired.")
-
-    sub = claims.get("sub")
-    if not sub:
-        raise HTTPException(401, "The participant session is invalid or expired.")
-
-    try:
-        user_uuid = UUID(str(sub))
-    except (ValueError, TypeError):
-        raise HTTPException(401, "The participant session is invalid or expired.")
+        sub = claims.get("sub")
+        if sub:
+            try:
+                user_uuid = UUID(str(sub))
+            except (ValueError, TypeError):
+                raise HTTPException(401, "The participant session is invalid or expired.")
 
     header = _jwt_header(raw_token) or {}
     kid = header.get("kid")
@@ -254,15 +251,19 @@ def get_current_user(
             raise
         except (AuthInvalidCredentialsError, AuthInvalidJwtError, AuthSessionMissingError) as exc:
             raise HTTPException(401, "The participant session is invalid or expired.") from exc
+        except AuthRetryableError as exc:
+            raise HTTPException(503, "The authentication service is temporarily unavailable.") from exc
         except AuthApiError as exc:
             if exc.status in {400, 401, 403}:
                 raise HTTPException(401, "The participant session is invalid or expired.") from exc
+            if exc.status and exc.status >= 500:
+                raise HTTPException(503, "The authentication service is temporarily unavailable.") from exc
             logger.warning("Supabase Auth API returned retryable status: %s", exc.status)
         except Exception as exc:
             logger.warning("Supabase Auth client connection failed: %s", exc)
 
     # Layer 4: Authoritative Database Fallback (auth.users)
-    if authenticated is None:
+    if authenticated is None and user_uuid is not None:
         authenticated = _verify_user_in_db(user_uuid, settings)
 
     # Final evaluation: If all verification mechanisms rejected the token
