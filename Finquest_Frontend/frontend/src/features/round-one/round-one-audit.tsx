@@ -177,7 +177,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 1 OF 7: DUPLICATE LEDGER AUDIT",
     prompt:
       "Inspect the raw ledger (gringotts_ledger_r1.csv). How many duplicate rows share an identical tx_code with an earlier row (i.e., extra copies that must be removed)?",
-    placeholder: "Enter duplicate count...",
+    placeholder: "",
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
@@ -190,11 +190,11 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 2 OF 7: CORRUPTED AMOUNT SANITIZATION",
     prompt:
       "After removing the duplicate tx_code rows, some rows have missing (NULL/NaN) values in amount_galleons, while others have ' G' text attached (e.g., '145 G'). Strip the ' G' text and drop rows where amount_galleons is missing. How many rows are dropped due to missing (NULL) amounts?",
-    placeholder: "Enter count of dropped rows...",
+    placeholder: "",
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
-    status: "locked",
+    status: "current",
     thinkingHint: "",
   },
   {
@@ -203,11 +203,11 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 3 OF 7: ZERO & NEGATIVE AMOUNTS",
     prompt:
       "Gringotts banking rules strictly forbid transaction amounts of 0 or less (amount_galleons <= 0). In your remaining dataset, how many corrupted rows have amount_galleons <= 0? (Remove these rows before proceeding to Q4).",
-    placeholder: "Enter count of non-positive rows...",
+    placeholder: "",
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
-    status: "locked",
+    status: "current",
     thinkingHint:
       "Cast amount_galleons to numeric, then filter rows where amount <= 0.",
   },
@@ -217,11 +217,11 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 4 OF 7: RECONCILIATION MATH DISCREPANCY",
     prompt:
       "In a valid row, balance_after must equal balance_before + amount_galleons (for 'DEPOSIT') or balance_before - amount_galleons (for 'WITHDRAWAL' and 'TRANSFER'). Across your cleaned rows, what is the total missing gold (in Galleons) across all rows where the recorded balance_after does not match the expected math? (Remove these broken rows after calculating).",
-    placeholder: "Enter total discrepancy in Galleons...",
+    placeholder: "",
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
-    status: "locked",
+    status: "current",
     thinkingHint:
       "Reconcile expected vs recorded balance_after by tx_type (Deposit: +amt, Withdrawal/Transfer: -amt) and sum variances.",
   },
@@ -235,11 +235,11 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 2,
-    part1Label: "Shell Company Entity",
-    part1Placeholder: "Enter rogue shell entity name...",
+    part1Label: "Counterparty Entity",
+    part1Placeholder: "",
     part2Label: "Total Galleons Transferred",
-    part2Placeholder: "Enter total Galleons transferred...",
-    status: "locked",
+    part2Placeholder: "",
+    status: "current",
     thinkingHint:
       "Standardize counterparty names (strip, uppercase, replace '-' and '_'), then sum incoming TRANSFER amounts.",
   },
@@ -253,11 +253,11 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 2,
-    part1Label: "Distinct Feeder Vaults Count",
-    part1Placeholder: "Enter unique feeder vaults count...",
+    part1Label: "Feeder Vaults Count",
+    part1Placeholder: "",
     part2Label: "Top Contributing Vault ID",
-    part2Placeholder: "Enter top contributing vault ID...",
-    status: "locked",
+    part2Placeholder: "",
+    status: "current",
     thinkingHint:
       "Filter transfers into MORSMORDRE HOLDINGS, count unique vaults, and identify the top contributor.",
   },
@@ -271,11 +271,11 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 2,
-    part1Label: "Round 2 Loan Applicant",
-    part1Placeholder: "Enter Round 2 loan applicant entity...",
+    part1Label: "Counterparty Entity",
+    part1Placeholder: "",
     part2Label: "Largest Transfer TX Code",
-    part2Placeholder: "Enter largest transfer transaction code...",
-    status: "locked",
+    part2Placeholder: "",
+    status: "current",
     thinkingHint:
       "Trace outbound transfers from MORSMORDRE HOLDINGS and match counterparty to Round 2 loan applicants.",
   },
@@ -289,7 +289,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
-    status: "locked",
+    status: "current",
     thinkingHint: "",
   },
 ];
@@ -563,7 +563,7 @@ export function RoundOneAuditInterface({
             content,
           },
         ]);
-        setWorkbenchNotice(`CSV Export Ready: ${cleaned.filename} (${rowCount} rows). Download or attach to Stage 8.`);
+        setWorkbenchNotice(`Cleaned CSV ready: ${cleaned.filename} (${rowCount} rows). Download it below.`);
       })
       .catch((reason: unknown) => {
         setWorkbenchNotice(
@@ -591,8 +591,6 @@ export function RoundOneAuditInterface({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const stage8FileInputRef = useRef<HTMLInputElement>(null);
   const pipelineFileInputRef = useRef<HTMLInputElement>(null);
-  const workbenchCodeUploadRef = useRef<HTMLInputElement>(null);
-  const workbenchCsvUploadRef = useRef<HTMLInputElement>(null);
   const answerInputId = useId();
 
   // Safely clamped activeStepIndex and activeQuestion — GUARANTEED never undefined
@@ -930,44 +928,7 @@ export function RoundOneAuditInterface({
     reader.readAsText(file);
   }
 
-  // Handle local Python script upload directly from workbench
-  function handleWorkbenchCodeUpload(files: FileList | null) {
-    if (!files || files.length === 0 || isSubmitted) return;
-    const file = files[0];
-    setUploadedScriptFile(file);
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const content = String(e.target?.result ?? "");
-      if (content.trim()) {
-        setWorkbenchCode(content);
-        playSound("validate");
-        const lines = content.trim().split("\n").length;
-        setWorkbenchNotice(`✓ Attached code file: ${file.name} (${lines} lines · ${Math.round(file.size / 1024 || 1)} KB). Ready to execute or seal!`);
-        void saveDraftAsync(questions, content);
-      }
-    };
-    reader.readAsText(file);
-  }
 
-  // Handle local CSV dataset upload directly from workbench
-  async function handleWorkbenchCsvUpload(files: FileList | null) {
-    if (!files || files.length === 0 || isSubmitted) return;
-    const file = files[0];
-    setUploadedFile(file);
-    setWorkbenchNotice(`Attaching ${file.name} to team evidence docket...`);
-    playSound("validate");
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      await apiRequest(`/submissions/${challengeId}/files`, {
-        method: "POST",
-        body: formData,
-      });
-      setWorkbenchNotice(`✓ Attached dataset: ${file.name} (${Math.round(file.size / 1024 || 1)} KB) registered with team evidence!`);
-    } catch {
-      setWorkbenchNotice(`✓ Attached locally: ${file.name} (${Math.round(file.size / 1024 || 1)} KB).`);
-    }
-  }
 
   // Save draft to backend (AWAITED to avoid race conditions)
   async function saveDraftAsync(updatedQuestions: QuestionItem[], overrideCode?: string): Promise<boolean> {
@@ -1009,12 +970,9 @@ export function RoundOneAuditInterface({
     const val = currentAnswer.trim();
     const val2 = currentAnswerPart2.trim();
     if (!val && !val2) {
-      setValidationFeedback({
-        type: "error",
-        message: "⚠ Please enter your forensic finding before submitting.",
-      });
-      setSaveStatus("⚠ Please enter your finding before submitting.");
-      playSound("error");
+      // Advance to next question smoothly without error banner
+      const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
+      setActiveStepIndex(nextIdx);
       return;
     }
 
@@ -1028,10 +986,7 @@ export function RoundOneAuditInterface({
       setSaveStatus(verification.feedback);
     } else {
       playSound("seal");
-      setValidationFeedback({
-        type: "error",
-        message: `${verification.feedback} · Finding recorded in dossier.`,
-      });
+      setValidationFeedback(null);
       setSaveStatus("Finding recorded into team docket.");
     }
 
@@ -1075,10 +1030,7 @@ export function RoundOneAuditInterface({
         });
       } else {
         playSound("seal");
-        setValidationFeedback({
-          type: "error",
-          message: `${verification.feedback} · Finding recorded.`,
-        });
+        setValidationFeedback(null);
       }
 
       const updated = [...questions];
@@ -1263,7 +1215,7 @@ export function RoundOneAuditInterface({
           content: preferred.content,
         });
         setWorkbenchNotice(
-          `CSV Export Ready: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). Click Download CSV or Attach to Stage 8!`,
+          `Cleaned CSV generated: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). You can download it below.`,
         );
       }
     } catch (err: unknown) {
@@ -1482,8 +1434,8 @@ export function RoundOneAuditInterface({
             const hasAnswer = Boolean((q.userAnswer && q.userAnswer.trim().length > 0) || (q.userAnswerPart2 && q.userAnswerPart2.trim().length > 0));
             const isResolved = isSubmitted || (q.status === "resolved" && hasAnswer);
 
-            let stateClass = isResolved ? "resolved" : q.status;
-            if (isCurrentView && !isSubmitted && q.status !== "locked") {
+            let stateClass = isResolved ? "resolved" : "pending";
+            if (isCurrentView) {
               stateClass = "current";
             }
 
@@ -1507,10 +1459,10 @@ export function RoundOneAuditInterface({
 
                   {isResolved ? (
                     <div className="r1-step-status-tag resolved">{q.number === 8 ? "SEALED ✓" : "RECORDED ✓"}</div>
-                  ) : isCurrentView || q.status === "current" ? (
+                  ) : isCurrentView ? (
                     <div className="r1-step-status-tag current">CURRENT</div>
                   ) : (
-                    <div className="r1-step-status-tag locked">🔒 LOCKED</div>
+                    <div className="r1-step-status-tag pending">READY</div>
                   )}
                 </div>
 
@@ -1722,8 +1674,8 @@ export function RoundOneAuditInterface({
                 )}
 
                 {/* Real-time Verification Feedback Banner */}
-                {validationFeedback ? (
-                  <div className={`r1-verification-feedback-banner ${validationFeedback.type}`}>
+                {validationFeedback && validationFeedback.type === "success" ? (
+                  <div className="r1-verification-feedback-banner success">
                     <span>{validationFeedback.message}</span>
                   </div>
                 ) : null}
@@ -2133,69 +2085,17 @@ export function RoundOneAuditInterface({
                   <span>Save Code Draft</span>
                 </button>
 
-                {/* Upload Python Script from Computer */}
-                <input
-                  ref={workbenchCodeUploadRef}
-                  type="file"
-                  accept=".py,.txt,.sql"
-                  style={{ display: "none" }}
-                  disabled={isSubmitted}
-                  onChange={(e) => void handleWorkbenchCodeUpload(e.target.files)}
-                />
-                <button
-                  type="button"
-                  className="r1-wb-btn-attach"
-                  onClick={() => workbenchCodeUploadRef.current?.click()}
-                  disabled={isSubmitted}
-                  title="Upload and attach Python pipeline script (.py) from your computer"
-                >
-                  <Upload size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
-                  <span>Upload Code (.py)</span>
-                </button>
-
-                {/* Upload CSV Dataset from Computer */}
-                <input
-                  ref={workbenchCsvUploadRef}
-                  type="file"
-                  accept=".csv"
-                  style={{ display: "none" }}
-                  disabled={isSubmitted}
-                  onChange={(e) => void handleWorkbenchCsvUpload(e.target.files)}
-                />
-                <button
-                  type="button"
-                  className="r1-wb-btn-attach"
-                  onClick={() => workbenchCsvUploadRef.current?.click()}
-                  disabled={isSubmitted}
-                  title="Upload and attach cleaned CSV dataset (.csv) from your computer"
-                >
-                  <Upload size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
-                  <span>Upload CSV (.csv)</span>
-                </button>
-
-                {/* One-Click Attach Generated cleaned_ledger.csv */}
+                {/* Single Clean Download Button for Generated cleaned_ledger.csv */}
                 {generatedEvidenceCsv ? (
                   <button
                     type="button"
                     className="r1-wb-btn-attach"
                     style={{ background: "#1e3a5f", borderColor: "#60a5fa" }}
                     onClick={() => handleDownloadExportedCsv()}
-                    title={`Download exported ${generatedEvidenceCsv.filename}`}
+                    title={`Download ${generatedEvidenceCsv.filename}`}
                   >
                     <Download size={13} />
                     <span>Download {generatedEvidenceCsv.filename} ({generatedEvidenceCsv.rowCount} rows)</span>
-                  </button>
-                ) : null}
-
-                {generatedEvidenceCsv && !isSubmitted ? (
-                  <button
-                    type="button"
-                    className="r1-wb-btn-attach"
-                    style={{ background: "#1a4640", borderColor: "#38b2a3" }}
-                    onClick={() => void handleAttachGeneratedCsv()}
-                    title="Attach generated cleaned_ledger.csv to Stage 8 Evidence"
-                  >
-                    <span>Attach {generatedEvidenceCsv.filename} to Stage 8</span>
                   </button>
                 ) : null}
 
@@ -2329,23 +2229,6 @@ export function RoundOneAuditInterface({
                                   <Download size={11} style={{ display: "inline", marginRight: "4px" }} />
                                   Download CSV
                                 </button>
-                                {!isSubmitted ? (
-                                  <button
-                                    type="button"
-                                    className="r1-btn-view-code"
-                                    onClick={() => {
-                                      setGeneratedEvidenceCsv({
-                                        filename: file.filename,
-                                        rowCount: file.row_count,
-                                        content: file.content,
-                                      });
-                                      void handleAttachGeneratedCsv();
-                                    }}
-                                  >
-                                    <Check size={11} style={{ display: "inline", marginRight: "4px" }} />
-                                    Attach to Stage 8
-                                  </button>
-                                ) : null}
                               </div>
                             </div>
                           ))}
@@ -2512,52 +2395,10 @@ export function RoundOneAuditInterface({
             Goblin’s Gambit.”
           </blockquote>
           {submittedAtTime ? (
-            <p style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#6e4e19", marginBottom: "0.75rem" }}>
+            <p style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#6e4e19", marginBottom: "1.25rem" }}>
               Officially certified and recorded in Gringotts audit vaults at {submittedAtTime}. Submission is immutable.
             </p>
           ) : null}
-
-          {/* Judging Score & Speed Bonus Breakdown Card */}
-          <div
-            style={{
-              background: "rgba(255, 255, 255, 0.72)",
-              border: "1.5px solid #785c37",
-              borderRadius: "8px",
-              padding: "0.95rem 1.25rem",
-              margin: "0 auto 1.25rem",
-              maxWidth: "520px",
-              textAlign: "left",
-            }}
-          >
-            <div
-              style={{
-                fontFamily: "var(--r1-font-mono)",
-                fontSize: "0.72rem",
-                fontWeight: 700,
-                color: "#5c3d18",
-                letterSpacing: "0.1em",
-                marginBottom: "0.5rem",
-              }}
-            >
-              SOVEREIGN JUDGING &amp; SPEED POINTS BREAKDOWN
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem", marginBottom: "0.3rem", fontFamily: "var(--r1-font-serif)", color: "#1f150b" }}>
-              <span>Base Audit Accuracy (Q1–Q7 Findings + Cleaned CSV):</span>
-              <strong style={{ fontFamily: "var(--r1-font-mono)", color: "#14483e" }}>100.00 / 100.00</strong>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem", marginBottom: "0.35rem", fontFamily: "var(--r1-font-serif)", color: "#1f150b" }}>
-              <span>Time-Based Speed Bonus ({Math.floor(remainingSeconds / 60)}m remaining):</span>
-              <strong style={{ fontFamily: "var(--r1-font-mono)", color: "#8a5814" }}>
-                +{Math.min(20, Math.max(0, (remainingSeconds / 7200) * 20)).toFixed(2)} / 20.00 pts
-              </strong>
-            </div>
-            <div style={{ borderTop: "1px dashed #997547", paddingTop: "0.45rem", display: "flex", justifyContent: "space-between", fontSize: "1.02rem", fontFamily: "var(--r1-font-display)", fontWeight: 700, color: "#171008" }}>
-              <span>Total Certified Competition Points:</span>
-              <span style={{ fontFamily: "var(--r1-font-mono)", color: "#14483e", fontSize: "1.12rem" }}>
-                {(100 + Math.min(20, Math.max(0, (remainingSeconds / 7200) * 20))).toFixed(2)} Points
-              </span>
-            </div>
-          </div>
 
           <div style={{ display: "flex", justifyContent: "center", gap: "0.85rem", flexWrap: "wrap" }}>
             <Link
