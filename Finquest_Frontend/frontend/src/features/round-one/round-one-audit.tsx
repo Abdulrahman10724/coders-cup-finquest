@@ -194,7 +194,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
-    status: "current",
+    status: "locked",
     thinkingHint: "",
   },
   {
@@ -207,7 +207,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
-    status: "current",
+    status: "locked",
     thinkingHint:
       "Cast amount_galleons to numeric, then filter rows where amount <= 0.",
   },
@@ -221,7 +221,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
-    status: "current",
+    status: "locked",
     thinkingHint:
       "Reconcile expected vs recorded balance_after by tx_type (Deposit: +amt, Withdrawal/Transfer: -amt) and sum variances.",
   },
@@ -239,7 +239,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     part1Placeholder: "",
     part2Label: "Total Galleons Transferred",
     part2Placeholder: "",
-    status: "current",
+    status: "locked",
     thinkingHint:
       "Standardize counterparty names (strip, uppercase, replace '-' and '_'), then sum incoming TRANSFER amounts.",
   },
@@ -257,7 +257,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     part1Placeholder: "",
     part2Label: "Top Contributing Vault ID",
     part2Placeholder: "",
-    status: "current",
+    status: "locked",
     thinkingHint:
       "Filter transfers into MORSMORDRE HOLDINGS, count unique vaults, and identify the top contributor.",
   },
@@ -275,7 +275,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     part1Placeholder: "",
     part2Label: "Largest Transfer TX Code",
     part2Placeholder: "",
-    status: "current",
+    status: "locked",
     thinkingHint:
       "Trace outbound transfers from MORSMORDRE HOLDINGS and match counterparty to Round 2 loan applicants.",
   },
@@ -289,7 +289,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
-    status: "current",
+    status: "locked",
     thinkingHint: "",
   },
 ];
@@ -405,17 +405,18 @@ export function RoundOneAuditInterface({
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && typeof parsed === "object") {
-            return INITIAL_QUESTIONS.map((base) => {
+            const list: QuestionItem[] = INITIAL_QUESTIONS.map((base): QuestionItem => {
               const item = parsed[base.number];
               const userAns = typeof item?.userAnswer === "string" ? item.userAnswer.trim() : "";
               let userAnsPart2 = typeof item?.userAnswerPart2 === "string" ? item.userAnswerPart2.trim() : "";
               if (base.inputCount === 2 && !userAnsPart2 && userAns.includes(" | ")) {
                 const parts = userAns.split(" | ");
+                const hasA = (parts[0]?.trim() || "").length > 0;
                 return {
                   ...base,
                   userAnswer: parts[0]?.trim() || "",
                   userAnswerPart2: parts.slice(1).join(" | ").trim(),
-                  status: (parts[0]?.trim() || "").length > 0 ? "resolved" : base.status,
+                  status: hasA ? "resolved" : "locked",
                 };
               }
               const hasAnswer = userAns.length > 0 || userAnsPart2.length > 0;
@@ -423,9 +424,20 @@ export function RoundOneAuditInterface({
                 ...base,
                 userAnswer: userAns,
                 userAnswerPart2: userAnsPart2,
-                status: hasAnswer ? "resolved" : base.status,
+                status: hasAnswer ? "resolved" : "locked",
               };
             });
+            let foundCurrent = false;
+            for (let i = 0; i < list.length; i++) {
+              if (list[i].status === "resolved") continue;
+              if (!foundCurrent) {
+                list[i].status = "current";
+                foundCurrent = true;
+              } else {
+                list[i].status = "locked";
+              }
+            }
+            return list;
           }
         }
       } catch {
@@ -677,8 +689,8 @@ export function RoundOneAuditInterface({
             return dChallenge === normalizedTarget || dChallenge.startsWith("40000000");
           });
           if (draft?.structured_answer && Object.keys(draft.structured_answer).length > 0) {
-            setQuestions((prev) =>
-              prev.map((q) => {
+            setQuestions((prev) => {
+              const mapped: QuestionItem[] = prev.map((q): QuestionItem => {
                 const draftAns = draft.structured_answer?.[`q${q.number}_answer`];
                 const draftPart2 = draft.structured_answer?.[`q${q.number}_answer_part2`] || draft.structured_answer?.[`q${q.number}_part2`];
                 let effectiveAns = typeof draftAns === "string" && draftAns.trim().length > 0 ? draftAns.trim() : q.userAnswer;
@@ -688,12 +700,26 @@ export function RoundOneAuditInterface({
                   effectiveAns = parts[0]?.trim() || "";
                   effectivePart2 = parts.slice(1).join(" | ").trim();
                 }
-                const hasAns = effectiveAns.length > 0 || effectivePart2.length > 0;
-                return hasAns
-                  ? { ...q, userAnswer: effectiveAns, userAnswerPart2: effectivePart2, status: "resolved" }
-                  : { ...q, status: q.userAnswer.trim().length > 0 ? "resolved" : q.status };
-              })
-            );
+                const hasAns = (effectiveAns && effectiveAns.trim().length > 0) || (effectivePart2 && effectivePart2.trim().length > 0);
+                return {
+                  ...q,
+                  userAnswer: effectiveAns,
+                  userAnswerPart2: effectivePart2,
+                  status: hasAns ? "resolved" : "locked",
+                };
+              });
+              let foundCurrent = false;
+              for (let i = 0; i < mapped.length; i++) {
+                if (mapped[i].status === "resolved") continue;
+                if (!foundCurrent) {
+                  mapped[i].status = "current";
+                  foundCurrent = true;
+                } else {
+                  mapped[i].status = "locked";
+                }
+              }
+              return mapped;
+            });
           }
           if (draft?.code && typeof draft.code === "string" && draft.code.trim().length > 40) {
             setWorkbenchCode(draft.code);
@@ -970,9 +996,11 @@ export function RoundOneAuditInterface({
     const val = currentAnswer.trim();
     const val2 = currentAnswerPart2.trim();
     if (!val && !val2) {
-      // Advance to next question smoothly without error banner
-      const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
-      setActiveStepIndex(nextIdx);
+      playSound("error");
+      setValidationFeedback({
+        type: "error",
+        message: "⚠ Please enter your forensic finding before submitting.",
+      });
       return;
     }
 
@@ -1018,8 +1046,20 @@ export function RoundOneAuditInterface({
       return;
     }
 
+    const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
     const val = currentAnswer.trim();
     const val2 = currentAnswerPart2.trim();
+
+    // Check if next question is locked and current question is not resolved
+    if (questions[nextIdx].status === "locked" && !val && !val2 && questions[safeStepIndex].status !== "resolved") {
+      playSound("error");
+      setValidationFeedback({
+        type: "error",
+        message: `🔒 Stage ${questions[nextIdx].number === 8 ? "8 (Seal)" : questions[nextIdx].number} is locked. Complete Question ${questions[safeStepIndex].number} before advancing.`,
+      });
+      return;
+    }
+
     if (val || val2) {
       const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val, val2);
       if (verification.valid) {
@@ -1041,7 +1081,6 @@ export function RoundOneAuditInterface({
         status: "resolved",
       };
 
-      const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
       if (updated[nextIdx].status === "locked") {
         updated[nextIdx] = {
           ...updated[nextIdx],
@@ -1055,10 +1094,9 @@ export function RoundOneAuditInterface({
       return;
     }
 
-    // Advance to next question
+    // Advance to next question if unlocked
     playSound("validate");
     setValidationFeedback(null);
-    const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
     const updated = [...questions];
     if (updated[nextIdx].status === "locked") {
       updated[nextIdx] = {
@@ -1077,6 +1115,17 @@ export function RoundOneAuditInterface({
       return;
     }
 
+    const targetQ = questions[targetIdx];
+    // Check if clicked question is locked
+    if (targetQ.status === "locked") {
+      playSound("error");
+      setValidationFeedback({
+        type: "error",
+        message: `🔒 Stage ${targetQ.number === 8 ? "8 (Seal)" : targetQ.number} is locked. You cannot jump ahead until previous stages are recorded.`,
+      });
+      return;
+    }
+
     // If leaving with typed text, record it
     const val = currentAnswer.trim();
     const val2 = currentAnswerPart2.trim();
@@ -1089,13 +1138,6 @@ export function RoundOneAuditInterface({
         status: "resolved",
       };
       void saveDraftAsync(updated);
-    }
-
-    if (updated[targetIdx].status === "locked") {
-      updated[targetIdx] = {
-        ...updated[targetIdx],
-        status: "current",
-      };
     }
 
     setQuestions(updated);
@@ -1433,9 +1475,12 @@ export function RoundOneAuditInterface({
             const isCurrentView = idx === safeStepIndex;
             const hasAnswer = Boolean((q.userAnswer && q.userAnswer.trim().length > 0) || (q.userAnswerPart2 && q.userAnswerPart2.trim().length > 0));
             const isResolved = isSubmitted || (q.status === "resolved" && hasAnswer);
+            const isLocked = !isResolved && !isCurrentView && q.status === "locked";
 
-            let stateClass = isResolved ? "resolved" : "pending";
-            if (isCurrentView) {
+            let stateClass = "locked";
+            if (isResolved) {
+              stateClass = "resolved";
+            } else if (isCurrentView) {
               stateClass = "current";
             }
 
@@ -1449,7 +1494,7 @@ export function RoundOneAuditInterface({
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") handleSelectStep(idx);
                   }}
-                  title={q.fullTitle || q.shortTitle}
+                  title={isLocked ? `🔒 ${q.fullTitle || q.shortTitle} (Locked)` : (q.fullTitle || q.shortTitle)}
                 >
                   {/* Step Number in Gilded Circle */}
                   <div className="r1-step-circle-badge">{q.number === 8 ? "★" : q.number}</div>
@@ -1462,7 +1507,7 @@ export function RoundOneAuditInterface({
                   ) : isCurrentView ? (
                     <div className="r1-step-status-tag current">CURRENT</div>
                   ) : (
-                    <div className="r1-step-status-tag pending">READY</div>
+                    <div className="r1-step-status-tag locked">🔒 LOCKED</div>
                   )}
                 </div>
 
@@ -1674,8 +1719,8 @@ export function RoundOneAuditInterface({
                 )}
 
                 {/* Real-time Verification Feedback Banner */}
-                {validationFeedback && validationFeedback.type === "success" ? (
-                  <div className="r1-verification-feedback-banner success">
+                {validationFeedback ? (
+                  <div className={`r1-verification-feedback-banner ${validationFeedback.type}`}>
                     <span>{validationFeedback.message}</span>
                   </div>
                 ) : null}

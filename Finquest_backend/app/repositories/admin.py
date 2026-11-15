@@ -1193,6 +1193,21 @@ class AdminRepository:
                 "completed_rounds": len(scored_values),
             })
 
+        import re
+
+        def natural_team_key(item: dict) -> list:
+            """Sort key that extracts natural numbers from team name / login_id."""
+            name = str(item.get("team_name") or "")
+            login = str(item.get("login_id") or "")
+            tokens = re.split(r"(\d+)", f"{name} {login}")
+            key: list = []
+            for t in tokens:
+                if t.isdigit():
+                    key.append(int(t))
+                elif t.strip():
+                    key.append(t.lower().strip())
+            return key
+
         entries.sort(
             key=lambda item: (
                 -item["total_score"],
@@ -1200,7 +1215,7 @@ class AdminRepository:
                 -(item["round_3_score"] if item["round_3_score"] is not None else -1.0),
                 -(item["round_2_score"] if item["round_2_score"] is not None else -1.0),
                 -(item["round_1_score"] if item["round_1_score"] is not None else -1.0),
-                str(item["team_name"]).lower(),
+                natural_team_key(item),
             )
         )
         for idx, item in enumerate(entries, start=1):
