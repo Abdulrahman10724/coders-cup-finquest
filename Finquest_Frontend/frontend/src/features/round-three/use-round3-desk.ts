@@ -84,5 +84,15 @@ export function useRound3Desk(active: boolean) {
     if (active) void reload();
   }, [active, reload]);
 
+  // Keep desk cash/completion aligned after asset sales or investigation unlocks.
+  useEffect(() => {
+    if (!active || typeof window === "undefined") return;
+    const onChange = () => {
+      void reload();
+    };
+    window.addEventListener("r3_auction_state_changed", onChange);
+    return () => window.removeEventListener("r3_auction_state_changed", onChange);
+  }, [active, reload]);
+
   return { desk, error, reload };
 }

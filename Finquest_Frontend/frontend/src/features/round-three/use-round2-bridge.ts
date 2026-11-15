@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { financeApi } from "@/lib/api/client";
 import {
+  clearUnlockState,
   contractsFromHandoff,
   filterBorrowersByUnlock,
   persistUnlockState,
-  readStoredContracts,
-  readUnlockedSlugs,
   requiredBorrowerCount,
   type BorrowerContract,
   type Round2Handoff,
@@ -37,10 +36,9 @@ export function useRound2Bridge(active: boolean): Round2BridgeState {
   const [handoff, setHandoff] = useState<Round2Handoff | null>(null);
   const [loading, setLoading] = useState(Boolean(active));
   const [error, setError] = useState("");
-  const [cachedSlugs, setCachedSlugs] = useState<string[] | null>(() => readUnlockedSlugs());
-  const [cachedContracts, setCachedContracts] = useState<BorrowerContract[]>(() =>
-    readStoredContracts(),
-  );
+  // Do not seed from localStorage — backend handoff is authoritative.
+  const [cachedSlugs, setCachedSlugs] = useState<string[] | null>(null);
+  const [cachedContracts, setCachedContracts] = useState<BorrowerContract[]>([]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -56,9 +54,11 @@ export function useRound2Bridge(active: boolean): Round2BridgeState {
       const message =
         reason instanceof Error ? reason.message : "Round 2 handoff is unavailable.";
       setError(message);
-      // Keep any previously persisted unlock state so refresh does not re-show all six.
-      setCachedSlugs(readUnlockedSlugs());
-      setCachedContracts(readStoredContracts());
+      // Failed handoff must not keep stale unlock data as if it were current.
+      clearUnlockState();
+      setHandoff(null);
+      setCachedSlugs([]);
+      setCachedContracts([]);
     } finally {
       setLoading(false);
     }
@@ -73,9 +73,9 @@ export function useRound2Bridge(active: boolean): Round2BridgeState {
 
   const borrowers = useMemo(
     () =>
-      // While the first handoff is loading, hide the desk rather than flashing all six.
-      filterBorrowersByUnlock(unlockedSlugs, !loading && unlockedSlugs == null),
-    [loading, unlockedSlugs],
+      // While loading or when unlock is unknown, show nobody (never fall back to all six).
+      filterBorrowersByUnlock(unlockedSlugs, false),
+    [unlockedSlugs],
   );
 
   return {

@@ -20,6 +20,7 @@ import { MaraudersMapScreen } from './components/MaraudersMapScreen';
 import { DecisionSlipScreen } from './components/DecisionSlipScreen';
 import { TreasuryScreen } from './components/TreasuryScreen';
 import { roundTwoApi } from './round-two-api';
+import { ApiError } from '@/lib/api/client';
 
 function getCurrentHHMM(): string {
   return new Date().toLocaleTimeString([], {
@@ -92,19 +93,50 @@ export default function App() {
 
   const persistState = useCallback((state: GameState) => {
     const operation = saveChainRef.current.catch(() => undefined).then(async () => {
+      // Prefer sealed slip snapshots so finalize matches what the team locked in.
       const decisions = borrowers.map((borrower) => {
-      const value = state.borrowers[borrower.id];
-      const allocation = value.isRejected ? 0 : Math.max(0, Number(value.allocationInput) || 0);
-      return {
-        borrower_id: borrower.id, rejected: value.isRejected, allocation: String(allocation),
-        annual_interest_rate: value.isRejected || value.ratePercent === null ? null : String(value.ratePercent),
-        rate_confirmed: value.rateLocked, duration_months: value.isRejected ? null : value.durationMonths,
-        compliance_assessment: value.complianceStamp, manual_calculations: value.calculations,
-        recheck_flags: value.recheckFlags,
-        evidence_citations: borrower.documents.filter((doc) => value.citedDocs[doc.id]?.cited)
-          .map((doc) => ({ document_id: doc.id, why: value.citedDocs[doc.id]?.why ?? '' })),
-        evidence_pins: value.pinnedDocIds, attestation: value.signature, saved: value.slipSaved,
-      };
+        const value = state.borrowers[borrower.id];
+        const sealed = value.slipSaved && value.savedDecision ? value.savedDecision : null;
+        const rejected = sealed ? sealed.status === 'Rejected' : value.isRejected;
+        const allocation = rejected
+          ? 0
+          : sealed
+            ? Math.max(0, Number(sealed.allocation) || 0)
+            : Math.max(0, Number(value.allocationInput) || 0);
+        const ratePercent = rejected
+          ? null
+          : sealed
+            ? sealed.ratePercent
+            : value.ratePercent;
+        const durationMonths = rejected
+          ? null
+          : sealed
+            ? sealed.durationMonths
+            : value.durationMonths;
+        const compliance = sealed?.complianceStamp ?? value.complianceStamp;
+        const rateConfirmed = rejected
+          ? false
+          : Boolean(value.savedSlipRecord?.rateConfirmed ?? value.rateLocked);
+        const attestation = String(
+          value.savedSlipRecord?.signature ?? value.signature ?? '',
+        ).trim();
+        return {
+          borrower_id: borrower.id,
+          rejected,
+          allocation: String(allocation),
+          annual_interest_rate: ratePercent === null ? null : String(ratePercent),
+          rate_confirmed: rateConfirmed,
+          duration_months: durationMonths,
+          compliance_assessment: compliance,
+          manual_calculations: value.calculations,
+          recheck_flags: value.recheckFlags,
+          evidence_citations: borrower.documents
+            .filter((doc) => value.citedDocs[doc.id]?.cited)
+            .map((doc) => ({ document_id: doc.id, why: value.citedDocs[doc.id]?.why ?? '' })),
+          evidence_pins: value.pinnedDocIds,
+          attestation,
+          saved: value.slipSaved,
+        };
       });
       const saved = await roundTwoApi.saveDraft({
         allocations: Object.fromEntries(decisions.map((item) => [item.borrower_id, item.allocation])),
@@ -670,17 +702,51 @@ export default function App() {
 
   const handleSealPortfolio = async () => {
     try {
-      let expectedRevision = revisionRef.current;
+      // Mirror backend final validation so the UI surfaces the same blockers before POST.
+      const preflight: string[] = [];
+      for (const borrower of borrowers) {
+        const value = gameState.borrowers[borrower.id];
+        const sealed = value.slipSaved && value.savedDecision ? value.savedDecision : null;
+        if (!value.slipSaved || !sealed) {
+          preflight.push(`${borrower.fullName}: decision has not been sealed and saved.`);
+          continue;
+        }
+        const rejected = sealed.status === 'Rejected';
+        const compliance = sealed.complianceStamp ?? value.complianceStamp;
+        const attestation = String(
+          value.savedSlipRecord?.signature ?? value.signature ?? '',
+        ).trim();
+        const rateConfirmed = rejected
+          ? true
+          : Boolean(value.savedSlipRecord?.rateConfirmed ?? value.rateLocked);
+        if (!compliance) {
+          preflight.push(`${borrower.fullName}: compliance assessment is required.`);
+        }
+        if (!attestation) {
+          preflight.push(`${borrower.fullName}: team attestation is required.`);
+        }
+        if (!rejected && !rateConfirmed) {
+          preflight.push(`${borrower.fullName}: interest rate must be confirmed.`);
+        }
+        if (!rejected && !(Number(sealed.allocation) > 0)) {
+          preflight.push(`${borrower.fullName}: approved allocation must be positive.`);
+        }
+      }
+      if (preflight.length > 0) {
+        setSaveError(preflight[0]);
+        return false;
+      }
+
+      // Always persist sealed slips immediately before finalize so the server draft
+      // matches the UI (avoids DRAFT_CONFLICT / unsaved-decision 422s).
+      const saved = await persistState(gameState);
+      const expectedRevision = saved.revision;
       if (finalizeKeyRef.current === null) {
-        const saved = await persistState(gameState);
-        expectedRevision = saved.revision;
         finalizeKeyRef.current = crypto.randomUUID();
-      } else {
-        await saveChainRef.current;
-        expectedRevision = revisionRef.current;
       }
       const receipt = await roundTwoApi.finalize({
-        idempotency_key: finalizeKeyRef.current, expected_revision: expectedRevision,
+        idempotency_key: finalizeKeyRef.current,
+        expected_revision: expectedRevision,
       });
       setGameState((prev) => ({
         ...prev, portfolioSealed: true,
@@ -688,8 +754,36 @@ export default function App() {
         sealedReferenceCode: receipt.receipt_code ?? receipt.id,
       }));
       setBootstrap((prev) => prev ? ({ ...prev, contract: receipt, session: { ...prev.session, status: 'finalized' } }) : prev);
+      setSaveError('');
       return true;
     } catch (reason) {
+      if (reason instanceof ApiError && reason.code === 'ALREADY_FINALIZED') {
+        // Another attempt already sealed — refresh official receipt instead of minting a new key.
+        try {
+          const data = await roundTwoApi.bootstrap();
+          revisionRef.current = data.draft.revision;
+          skipAutosaveRef.current = true;
+          setBootstrap(data);
+          setGameState(restoreServerState(
+            data.scenario.public_content.borrowers.map((item) => item.context),
+            data,
+          ));
+          setSaveError('');
+          return Boolean(data.contract);
+        } catch (reloadReason) {
+          setSaveError(
+            reloadReason instanceof Error
+              ? reloadReason.message
+              : 'Portfolio was already sealed, but the receipt could not be reloaded.',
+          );
+          return false;
+        }
+      }
+      // Keep the idempotency key on transient/network failures so retries stay safe.
+      // Mint a fresh key only after definitive client/validation failures.
+      if (reason instanceof ApiError && reason.status >= 400 && reason.status < 500 && reason.status !== 408) {
+        finalizeKeyRef.current = null;
+      }
       setSaveError(reason instanceof Error ? reason.message : 'The portfolio could not be finalized.');
       return false;
     }
@@ -823,6 +917,7 @@ export default function App() {
             onJumpToCouncilFolder={handleJumpToCouncilFolderFromTreasury}
             onBackToCouncil={handleBackToCouncil}
             onSealPortfolio={handleSealPortfolio}
+            sealError={saveError}
           />
         )}
       </main>

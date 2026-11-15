@@ -275,16 +275,18 @@ export default function FinalTreasuryStatementScreen({
   }, [auctionState.soldSlugs, submission]);
 
   const soldLotRows = useMemo(() => {
-    return activeSoldSlugs.map((slug) => {
+    const serverTotal =
+      submission?.assetProceeds ??
+      (auctionState.serverSynced ? auctionState.cashRaised : null);
+    const catalogRows = activeSoldSlugs.map((slug) => {
       const lot = AUCTION_LOTS.find((l) => l.slug === slug);
       const inv = ASSET_INVESTIGATIONS.find((i) => i.slug === slug);
       const proceeds =
         inv && typeof inv.ownership.effectiveProceeds === 'number'
           ? inv.ownership.effectiveProceeds
           : lot
-          ? lot.offer
-          : 0;
-
+            ? lot.offer
+            : 0;
       return {
         slug,
         code: lot?.code ?? 'Lot',
@@ -292,7 +294,19 @@ export default function FinalTreasuryStatementScreen({
         proceeds,
       };
     });
-  }, [activeSoldSlugs]);
+    // When server evaluation cash is available, scale row displays to match credited total.
+    if (serverTotal == null || catalogRows.length === 0) return catalogRows;
+    const catalogSum = catalogRows.reduce((sum, row) => sum + row.proceeds, 0);
+    if (catalogSum <= 0) {
+      const share = serverTotal / catalogRows.length;
+      return catalogRows.map((row) => ({ ...row, proceeds: share }));
+    }
+    const scale = serverTotal / catalogSum;
+    return catalogRows.map((row) => ({
+      ...row,
+      proceeds: Math.round(row.proceeds * scale * 100) / 100,
+    }));
+  }, [activeSoldSlugs, auctionState.cashRaised, auctionState.serverSynced, submission?.assetProceeds]);
 
   const retainedLotNames = useMemo(() => {
     const soldSet = new Set(activeSoldSlugs);

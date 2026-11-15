@@ -15,9 +15,12 @@ import {
 export function BorrowerMessagingApp({
   onReturnToDashboard,
   isLocked = false,
+  initialBorrowerId = null,
 }: {
   onReturnToDashboard: () => void;
   isLocked?: boolean;
+  /** Optional Round 3 borrower id (e.g. elara-vance) from a deep link. */
+  initialBorrowerId?: string | null;
 }) {
   const [cards, setCards] = useState<BorrowerCard[]>([]);
   const [report, setReport] = useState<TeamScoreReport | null>(null);
@@ -29,6 +32,7 @@ export function BorrowerMessagingApp({
   const [confirming, setConfirming] = useState(false);
   const [offer, setOffer] = useState({ total: "", immediate: "", installment: "", count: "0", date: "" });
   const threadRef = useRef<HTMLDivElement>(null);
+  const autoOpenedRef = useRef<string | null>(null);
 
   async function loadInbox() {
     setLoading(true);
@@ -40,19 +44,44 @@ export function BorrowerMessagingApp({
       ]);
       setCards(inbox.borrowers);
       setReport(scores);
+      return inbox.borrowers;
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "The borrower desk could not be opened.";
       setError(
-        message.includes("not been released") || message.includes("not assigned")
-          ? `${message} The crisis screen can still open in sandbox mode, but Borrower Recovery needs a released Round 3 scenario, an active team, and an initialized session.`
+        message.includes("not been released") || message.includes("not assigned") || message.includes("Round 2")
+          ? `${message} Finalize Round 2 first so funded borrowers can be unlocked for recovery.`
           : message,
       );
+      return [] as BorrowerCard[];
     } finally {
       setLoading(false);
     }
   }
 
-  useEffect(() => { void loadInbox(); }, []);
+  useEffect(() => {
+    void loadInbox();
+  }, []);
+
+  // Deep-link: open the assigned borrower once the inbox has loaded.
+  // Unfunded / unassigned URLs must not invent access — show an error and stay on the inbox.
+  useEffect(() => {
+    if (!initialBorrowerId || loading) return;
+    if (autoOpenedRef.current === initialBorrowerId) return;
+    const match = cards.find((card) => card.borrower_id === initialBorrowerId);
+    if (!match) {
+      if (!loading) {
+        autoOpenedRef.current = initialBorrowerId;
+        setError(
+          "That borrower is not assigned to your team. Only positively funded Round 2 loans can be opened.",
+        );
+      }
+      return;
+    }
+    autoOpenedRef.current = initialBorrowerId;
+    void openBorrower(match);
+    // openBorrower is stable enough for mount-time deep links
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialBorrowerId, loading, cards]);
 
   useEffect(() => {
     const node = threadRef.current;

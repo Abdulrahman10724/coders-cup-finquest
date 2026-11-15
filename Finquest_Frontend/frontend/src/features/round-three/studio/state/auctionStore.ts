@@ -54,10 +54,17 @@ function sanitizeSlugArray(input: unknown, maxLen: number): string[] {
 }
 
 function cashFromSlugs(slugs: string[]): number {
+  // Display fallback only — never treat as authoritative after a server hydrate.
   return slugs.reduce((sum, slug) => {
     const lot = AUCTION_LOTS.find((l) => l.slug === slug);
     return sum + (lot ? lot.offer : 0);
   }, 0);
+}
+
+function moneyNumber(value: string | number | null | undefined): number {
+  if (value == null || value === "") return 0;
+  const n = typeof value === "number" ? value : Number(String(value).replace(/,/g, ""));
+  return Number.isFinite(n) ? n : 0;
 }
 
 /**
@@ -122,9 +129,10 @@ export function writeAssetResults(results: PersistedAssetResults): void {
  */
 export async function hydrateAuctionFromBackend(): Promise<PersistedAuctionState> {
   try {
-    const [market, liquidity] = await Promise.all([
+    const [market, liquidity, evaluation] = await Promise.all([
       assetLiquidationApi.marketplace(),
       assetLiquidationApi.liquidity().catch(() => null),
+      assetLiquidationApi.evaluation().catch(() => null),
     ]);
     const soldSlugs = market.assets
       .filter((card) => card.sale_status === 'sold')
@@ -132,22 +140,37 @@ export async function hydrateAuctionFromBackend(): Promise<PersistedAuctionState
       .filter((id) => VALID_LOT_SLUGS.has(id))
       .slice(0, MAX_AUCTION_SLOTS);
 
-    const completed = Boolean(liquidity?.completed) || market.assets_sold >= 1;
+    const completed = Boolean(liquidity?.completed) || Boolean(evaluation?.completed);
+    // Prefer evaluation totals (actual credited sale proceeds), never static lot offers.
     const cashRaised =
-      soldSlugs.length > 0
-        ? cashFromSlugs(soldSlugs)
-        : 0;
+      evaluation != null
+        ? moneyNumber(evaluation.total_net_cash_raised)
+        : soldSlugs.reduce((sum, slug) => {
+            const card = market.assets.find((item) => item.asset_id === slug);
+            return sum + moneyNumber(card?.net_selling_price);
+          }, 0);
 
     const next: PersistedAuctionState = {
       status: completed && soldSlugs.length >= 1 ? 'sold' : 'selecting',
-      selectedSlugs: soldSlugs,
-      soldSlugs: completed && soldSlugs.length >= 1 ? soldSlugs : [],
+      selectedSlugs: soldSlugs.length > 0 ? soldSlugs : readAuctionState().selectedSlugs,
+      soldSlugs: completed && soldSlugs.length >= 1 ? soldSlugs : soldSlugs,
       cashRaised,
-      appraisedSlugs: [],
+      appraisedSlugs: market.assets
+        .filter((card) => card.investigation_status === 'investigated')
+        .map((card) => card.asset_id)
+        .filter((id) => VALID_LOT_SLUGS.has(id))
+        .slice(0, MAX_APPRAISAL_HINTS),
       serverSynced: true,
     };
+    // When sales exist but complete() has not sealed the desk, keep status selecting
+    // so the team can still adjust until the backend marks the track complete.
+    if (!completed && soldSlugs.length >= 1) {
+      next.status = 'sold';
+      next.selectedSlugs = soldSlugs;
+      next.soldSlugs = soldSlugs;
+    }
     writeAuctionState(next);
-    if (next.status === 'sold') {
+    if (next.soldSlugs.length >= 1) {
       writeAssetResults({
         sold: next.soldSlugs.length,
         cashRaised: next.cashRaised,
@@ -176,7 +199,7 @@ export async function confirmSalesOnBackend(
   }
 
   try {
-    // Sell any not already sold on the server.
+    // Sell any not already sold on the server (idempotent per asset via idempotency_key).
     const market = await assetLiquidationApi.marketplace();
     const alreadySold = new Set(
       market.assets.filter((a) => a.sale_status === 'sold').map((a) => a.asset_id)
@@ -191,11 +214,12 @@ export async function confirmSalesOnBackend(
       await assetLiquidationApi.sell(slug, key);
     }
 
-    // Mark asset desk complete when at least one sale exists.
+    // Seal the asset track when the minimum sale count is met. Final treasury
+    // submission may call complete() again (idempotent).
     try {
       await assetLiquidationApi.complete();
     } catch {
-      // complete may already be done or borrower desk incomplete — sales still persist
+      // complete may already be done — sales still persist in Postgres
     }
 
     const state = await hydrateAuctionFromBackend();

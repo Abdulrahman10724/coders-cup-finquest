@@ -131,6 +131,17 @@ export function persistUnlockState(contracts: BorrowerContract[]): void {
   }
 }
 
+/** Drop cached unlock data when handoff fails or team context is stale. */
+export function clearUnlockState(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(UNLOCKED_BORROWERS_STORAGE_KEY);
+    window.localStorage.removeItem(ROUND2_CONTRACTS_STORAGE_KEY);
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
 export function readUnlockedSlugs(): string[] | null {
   if (typeof window === "undefined") return null;
   try {
@@ -165,9 +176,10 @@ export function readStoredContracts(): BorrowerContract[] {
 
 export function filterBorrowersByUnlock(
   unlocked: string[] | null | undefined,
-  fallbackAllWhenUnknown = true,
+  fallbackAllWhenUnknown = false,
 ): BorrowerRecord[] {
   if (!unlocked) {
+    // Never invent a full six-borrower desk when handoff is missing.
     return fallbackAllWhenUnknown ? [...BORROWERS] : [];
   }
   const set = new Set(unlocked);
@@ -260,6 +272,8 @@ export function scaleEpisodeForContract(slug: string, outstanding: number): Epis
 }
 
 export function requiredBorrowerCount(unlocked: string[] | null | undefined): number {
-  if (unlocked && unlocked.length >= 0) return unlocked.length;
-  return BORROWERS.length;
+  // null/undefined = handoff not loaded yet → require none until API/handoff arrives
+  // (avoids locking the final vault behind a fake "6 of 6" when Round 2 funded fewer).
+  if (unlocked == null) return 0;
+  return unlocked.length;
 }

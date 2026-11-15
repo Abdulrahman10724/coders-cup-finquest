@@ -6,16 +6,15 @@ import {
   ROUND3_DEADLINE_TIMESTAMP,
   ROUND3_MENU_BACKGROUNDS,
 } from '../constants';
-import { AUCTION_LOTS, type Lot } from '../data/auctionLots';
+import { assetLiquidationApi } from '@/lib/api/client';
+import { applyMarketplaceToLots, AUCTION_LOTS, type Lot } from '../data/auctionLots';
 import {
   confirmSalesOnBackend,
   hydrateAuctionFromBackend,
   MAX_AUCTION_SLOTS,
   readAuctionState,
-  resetAuctionState,
   writeAuctionState,
 } from '../state/auctionStore';
-import { readBorrowerResults } from '../state/borrowerResults';
 import {
   hydrateHintsFromBackend,
   MAX_INVESTIGATION_CREDITS,
@@ -203,6 +202,10 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
   const [saleError, setSaleError] = useState<string | null>(null);
   const [salePersisting, setSalePersisting] = useState(false);
   const [serverHydrated, setServerHydrated] = useState(initialPersisted.serverSynced === true);
+  const [lots, setLots] = useState<Lot[]>(AUCTION_LOTS);
+  const [soldOnServer, setSoldOnServer] = useState<Set<string>>(new Set());
+  const [existingReservesGalleons, setExistingReservesGalleons] = useState(0);
+  const [catalogError, setCatalogError] = useState('');
 
   // Focus & touch-first-tap tracking
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
@@ -212,16 +215,47 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
   const [confirmDialogOpen, setConfirmDialogOpen] = useState<boolean>(false);
   const [gavelStriking, setGavelStriking] = useState<boolean>(false);
 
-  // Authoritative hydrate: sold lots + investigation credits from backend (survives refresh).
+  // Authoritative hydrate: marketplace prices + sold lots + liquidity from backend.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       await hydrateHintsFromBackend().catch(() => undefined);
-      const next = await hydrateAuctionFromBackend();
-      if (cancelled) return;
-      setStatus(next.status);
-      setSelectedSlugs(next.selectedSlugs);
-      setServerHydrated(true);
+      try {
+        const [market, liquidity, next] = await Promise.all([
+          assetLiquidationApi.marketplace(),
+          assetLiquidationApi.liquidity().catch(() => null),
+          hydrateAuctionFromBackend(),
+        ]);
+        if (cancelled) return;
+        setLots(applyMarketplaceToLots(AUCTION_LOTS, market.assets));
+        setSoldOnServer(
+          new Set(
+            market.assets
+              .filter((card) => card.sale_status === 'sold')
+              .map((card) => card.asset_id),
+          ),
+        );
+        if (liquidity) {
+          const cash = Number(liquidity.current_liquidity);
+          setExistingReservesGalleons(Number.isFinite(cash) ? cash : 0);
+        }
+        setStatus(next.status);
+        setSelectedSlugs(next.selectedSlugs);
+        setServerHydrated(true);
+        setCatalogError('');
+      } catch (reason) {
+        if (cancelled) return;
+        setCatalogError(
+          reason instanceof Error
+            ? reason.message
+            : 'The asset catalogue could not be loaded from the server.',
+        );
+        const next = await hydrateAuctionFromBackend();
+        if (cancelled) return;
+        setStatus(next.status);
+        setSelectedSlugs(next.selectedSlugs);
+        setServerHydrated(next.serverSynced === true);
+      }
     })();
     return () => {
       cancelled = true;
@@ -240,18 +274,6 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
   const pedestalRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const slotRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  // Read any existing borrower recovery cash so "Still needed" reflects current reserves
-  const existingReservesGalleons = useMemo(() => {
-    const borrowerMap = readBorrowerResults();
-    let total = 0;
-    for (const entry of Object.values(borrowerMap)) {
-      if (entry.status === 'finished' && typeof entry.immediateCash === 'number') {
-        total += entry.immediateCash;
-      }
-    }
-    return total;
-  }, []);
-
   // Preload /images/round3/auction.webp and probe lot images cleanly
   useEffect(() => {
     let active = true;
@@ -264,7 +286,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     };
     bgImg.src = ROUND3_MENU_BACKGROUNDS.auction;
 
-    AUCTION_LOTS.forEach((lot) => {
+    lots.forEach((lot) => {
       const img = new Image();
       img.onload = () => {
         if (active) {
@@ -282,7 +304,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     return () => {
       active = false;
     };
-  }, []);
+  }, [lots]);
 
   // Shared timestamp-based countdown (identical deadline key across all Round 3 screens)
   const [deadlineTimestamp] = useState<number>(() => {
@@ -336,10 +358,10 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
   // Compute total offer value of currently selected lots
   const selectedOfferSum = useMemo(() => {
     return selectedSlugs.reduce((sum, slug) => {
-      const lot = AUCTION_LOTS.find((l) => l.slug === slug);
+      const lot = lots.find((l) => l.slug === slug);
       return sum + (lot ? lot.offer : 0);
     }, 0);
-  }, [selectedSlugs]);
+  }, [lots, selectedSlugs]);
 
   // Smooth count-up for "Cash raised {sum} G"
   const [displayedCashRaised, setDisplayedCashRaised] = useState<number>(() =>
@@ -424,7 +446,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
       const slotIdx = selectedSlugs.indexOf(slug);
       if (slotIdx === -1) return;
 
-      const lotIdx = AUCTION_LOTS.findIndex((l) => l.slug === slug);
+      const lotIdx = lots.findIndex((l) => l.slug === slug);
       if (lotIdx !== -1) {
         const vec = computeFlyVector(lotIdx, slotIdx);
         setLotFlyVectors((prev) => ({ ...prev, [slug]: vec }));
@@ -440,7 +462,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
         });
       }, 500);
     },
-    [computeFlyVector, isReadOnly, selectedSlugs]
+    [computeFlyVector, isReadOnly, lots, selectedSlugs]
   );
 
   // Select or return a lot when its pedestal is activated
@@ -448,6 +470,10 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     (lot: Lot, index: number) => {
       if (isReadOnly) return;
       setFocusedIndex(index);
+      if (soldOnServer.has(lot.slug)) {
+        setSaleError('This asset is already sold on the server.');
+        return;
+      }
 
       const isAlreadySelected = selectedSlugs.includes(lot.slug);
       if (isAlreadySelected) {
@@ -472,7 +498,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
         });
       }, 500);
     },
-    [computeFlyVector, handleReturnLot, isReadOnly, selectedSlugs]
+    [computeFlyVector, handleReturnLot, isReadOnly, selectedSlugs, soldOnServer]
   );
 
   // Confirm sale: persist to Supabase first, then run gavel ceremony on success.
@@ -500,22 +526,40 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
       }
       setStatus(result.state.status);
       setSelectedSlugs(result.state.selectedSlugs);
+      setSoldOnServer(new Set(result.state.soldSlugs));
       setSalePersisting(false);
+      try {
+        const liquidity = await assetLiquidationApi.liquidity();
+        const cash = Number(liquidity.current_liquidity);
+        if (Number.isFinite(cash)) setExistingReservesGalleons(cash);
+      } catch {
+        // desk reload via auction state event still runs
+      }
       window.setTimeout(() => {
         setGavelStriking(false);
       }, 850);
     })();
   }, [isReadOnly, salePersisting, selectedSlugs]);
 
-  // Reset/reopen the auction so all 10 lots are unlocked and selectable again
+  // Clear local unsold selection only. Server sales cannot be undone from the UI.
   const handleResetAuction = useCallback(() => {
-    resetAuctionState();
+    if (status === 'sold' || soldOnServer.size > 0) {
+      setSaleError('Sold assets are recorded on the server and cannot be reset locally.');
+      return;
+    }
     setConfirmDialogOpen(false);
     setGavelStriking(false);
     setStatus('selecting');
     setSelectedSlugs([]);
     setLotMotions({});
-  }, []);
+    writeAuctionState({
+      ...readAuctionState(),
+      status: 'selecting',
+      selectedSlugs: [],
+      soldSlugs: [],
+      cashRaised: 0,
+    });
+  }, [soldOnServer.size, status]);
 
   // Keyboard navigation across the 5x2 pedestal grid + R (view record) + Escape (cancel)
   useEffect(() => {
@@ -535,7 +579,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
           e.preventDefault();
-          const targetLot = AUCTION_LOTS[focusedIndex];
+          const targetLot = lots[focusedIndex];
           if (targetLot) {
             navigate(`/round-3/assets/${targetLot.slug}`);
           }
@@ -552,10 +596,10 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
         e.preventDefault();
         setFocusedIndex((prev) => {
           let next = prev;
-          if (e.key === 'ArrowRight') next = (prev + 1) % AUCTION_LOTS.length;
-          if (e.key === 'ArrowLeft') next = (prev - 1 + AUCTION_LOTS.length) % AUCTION_LOTS.length;
-          if (e.key === 'ArrowDown') next = (prev + 5) % AUCTION_LOTS.length;
-          if (e.key === 'ArrowUp') next = (prev - 5 + AUCTION_LOTS.length) % AUCTION_LOTS.length;
+          if (e.key === 'ArrowRight') next = (prev + 1) % lots.length;
+          if (e.key === 'ArrowLeft') next = (prev - 1 + lots.length) % lots.length;
+          if (e.key === 'ArrowDown') next = (prev + 5) % lots.length;
+          if (e.key === 'ArrowUp') next = (prev - 5 + lots.length) % lots.length;
           pedestalRefs.current[next]?.focus();
           return next;
         });
@@ -564,7 +608,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [confirmDialogOpen, focusedIndex, handleConfirmSale, navigate]);
+  }, [confirmDialogOpen, focusedIndex, handleConfirmSale, lots, navigate]);
 
   return (
     <div
@@ -730,7 +774,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
           role="grid"
           aria-label="Distressed Auction Display Cases"
         >
-          {AUCTION_LOTS.map((lot, idx) => {
+          {lots.map((lot, idx) => {
             const isSelected = selectedSlugs.includes(lot.slug);
             const motionState: LotMotionState = lotMotions[lot.slug] ?? 'idle';
             const flyVec = lotFlyVectors[lot.slug] ?? { x: 0, y: 140 };
@@ -951,7 +995,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
             <div className="w-full max-w-[780px] grid grid-cols-5 gap-2.5 xl:gap-3.5">
               {Array.from({ length: MAX_AUCTION_SLOTS }).map((_, slotIdx) => {
                 const slug = selectedSlugs[slotIdx];
-                const lot = slug ? AUCTION_LOTS.find((l) => l.slug === slug) : undefined;
+                const lot = slug ? lots.find((l) => l.slug === slug) : undefined;
 
                 return (
                   <button
@@ -1032,6 +1076,11 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
 
           {/* Right: Gold CONFIRM SALE button + Reset/Reopen option */}
           <div className="shrink-0 flex flex-col items-end gap-1">
+            {catalogError ? (
+              <p className="max-w-[220px] text-right text-[11px] text-[#f87171] mb-1" role="alert">
+                {catalogError}
+              </p>
+            ) : null}
             {saleError ? (
               <p className="max-w-[220px] text-right text-[11px] text-[#f87171] mb-1">{saleError}</p>
             ) : null}

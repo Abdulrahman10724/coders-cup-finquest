@@ -34,25 +34,32 @@ export interface FinalSubmissionRecord {
 export function isFinalUnlocked(
   requiredBorrowers?: number,
   unlockedSlugs?: string[],
+  options?: { borrowerTrackComplete?: boolean },
 ): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    const storedUnlock = unlockedSlugs ?? readUnlockedSlugs() ?? BORROWERS.map((b) => b.slug);
+    // Never invent six unlocked borrowers when handoff/cache is missing.
+    const storedUnlock = unlockedSlugs ?? readUnlockedSlugs() ?? [];
     const required =
       typeof requiredBorrowers === 'number'
         ? requiredBorrowers
         : storedUnlock.length;
-    const borrowerMap = readBorrowerResults();
-    const validBorrowerSlugs = new Set(storedUnlock);
-    let finishedCount = 0;
-    for (const [slug, entry] of Object.entries(borrowerMap)) {
-      if (validBorrowerSlugs.has(slug) && entry && entry.status === 'finished') {
-        finishedCount += 1;
-      }
-    }
 
-    if (finishedCount !== required) {
-      return false;
+    // Prefer authoritative API desk completion when the host provides it.
+    if (typeof options?.borrowerTrackComplete === 'boolean') {
+      if (!options.borrowerTrackComplete) return false;
+    } else {
+      const borrowerMap = readBorrowerResults();
+      const validBorrowerSlugs = new Set(storedUnlock);
+      let finishedCount = 0;
+      for (const [slug, entry] of Object.entries(borrowerMap)) {
+        if (validBorrowerSlugs.has(slug) && entry && entry.status === 'finished') {
+          finishedCount += 1;
+        }
+      }
+      if (finishedCount !== required) {
+        return false;
+      }
     }
 
     const auction = readAuctionState();

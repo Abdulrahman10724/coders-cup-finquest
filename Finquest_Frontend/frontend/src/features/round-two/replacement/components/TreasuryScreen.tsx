@@ -31,6 +31,7 @@ interface TreasuryScreenProps {
   onJumpToCouncilFolder: (borrowerId: string) => void;
   onBackToCouncil?: () => void;
   onSealPortfolio: () => Promise<boolean>;
+  sealError?: string;
 }
 
 /**
@@ -61,9 +62,11 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   onEditBorrowerSlip,
   onJumpToCouncilFolder,
   onSealPortfolio,
+  sealError = '',
 }) => {
   const [confirmSealOpen, setConfirmSealOpen] = useState(false);
   const [sealingAnim, setSealingAnim] = useState(false);
+  const [sealBusy, setSealBusy] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
 
   // Sum saved Approved allocations only (a borrower counts as Approved only when saved slip has allocation > 0, confirmed rate, and duration)
@@ -113,12 +116,16 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
     !gameState.portfolioSealed;
 
   const handleConfirmFinalSeal = () => {
+    if (sealBusy || gameState.portfolioSealed) return;
     setConfirmSealOpen(false);
     if (gameState.soundEnabled) playTreasuryConfirm();
     setSealingAnim(true);
+    setSealBusy(true);
     window.setTimeout(async () => {
+      const ok = await onSealPortfolio();
       setSealingAnim(false);
-      if (await onSealPortfolio()) setShowReceiptModal(true);
+      setSealBusy(false);
+      if (ok) setShowReceiptModal(true);
     }, 420);
   };
 
@@ -531,14 +538,14 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
             <div className="space-y-1">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <span className="px-2 py-0.5 rounded bg-[#D9B45F] text-[#1B1612] font-mono-tabular text-[13px] font-bold uppercase tracking-wider">
-                  LOCAL DEMO
+                  PORTFOLIO SEALED
                 </span>
                 <span className="font-serif-cinzel text-lg font-bold text-[#F3EEE2]">
-                  Awaiting the Council&apos;s Verdict.
+                  Round 2 contract recorded. Proceed to Round 3.
                 </span>
               </div>
               <div className="text-[15px] text-[#EADFC4] font-mono-tabular">
-                Demo Reference:{' '}
+                Receipt:{' '}
                 <strong className="text-[#D9B45F]">
                   {gameState.sealedReferenceCode}
                 </strong>{' '}
@@ -596,6 +603,12 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                   All six borrower petitions have a saved decision within the {treasuryTotal} G reserve. Ready to seal the portfolio.
                 </div>
               )}
+
+              {sealError ? (
+                <div role="alert" className="mt-2 rounded border border-[#D9B45F] bg-[#2A1D17] px-3 py-2 text-[14px] text-[#F3EEE2]">
+                  <strong className="text-[#D9B45F]">Seal failed:</strong> {sealError}
+                </div>
+              ) : null}
             </div>
           )}
         </div>
@@ -645,20 +658,20 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
           ) : (
             <button
               type="button"
-              disabled={!canSealPortfolio}
+              disabled={!canSealPortfolio || sealBusy}
               onClick={() => setConfirmSealOpen(true)}
               className={`px-6 py-3.5 rounded-md font-serif-cinzel text-[15px] uppercase tracking-[0.12em] font-bold flex items-center gap-2.5 transition-transform duration-150 ${
-                canSealPortfolio
+                canSealPortfolio && !sealBusy
                   ? 'btn-gold-primary ring-3 ring-[#D9B45F]/80 shadow-[0_0_24px_rgba(217,180,95,0.55)] cursor-pointer hover:-translate-y-[1px]'
                   : 'bg-gradient-to-b from-[#C8A55F] to-[#967334] text-[#1B1612] border-2 border-[#E5C883] shadow-md cursor-not-allowed'
               }`}
             >
-              {canSealPortfolio ? (
+              {canSealPortfolio && !sealBusy ? (
                 <Stamp className="w-5 h-5 text-[#1B1612]" />
               ) : (
                 <Lock className="w-5 h-5 text-[#1B1612]" />
               )}
-              <span>SEAL THE TREASURY PORTFOLIO</span>
+              <span>{sealBusy ? 'SEALING PORTFOLIO…' : 'SEAL THE TREASURY PORTFOLIO'}</span>
             </button>
           )}
         </div>
@@ -719,10 +732,11 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
               </button>
               <button
                 type="button"
+                disabled={sealBusy}
                 onClick={handleConfirmFinalSeal}
-                className="btn-gold-primary px-5 py-2 rounded font-serif-cinzel text-[13px] uppercase tracking-wider font-bold cursor-pointer"
+                className="btn-gold-primary px-5 py-2 rounded font-serif-cinzel text-[13px] uppercase tracking-wider font-bold cursor-pointer disabled:opacity-60"
               >
-                Confirm &amp; Seal Portfolio
+                {sealBusy ? 'Sealing…' : 'Confirm & Seal Portfolio'}
               </button>
             </div>
           </div>
@@ -730,13 +744,13 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
       )}
 
       {/* ====================================================================
-          LOCAL DEMO RECEIPT MODAL (Clearly marked as a Local Demo)
+          OFFICIAL ROUND 2 RECEIPT MODAL
           ==================================================================== */}
       {showReceiptModal && gameState.portfolioSealed && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="demo-receipt-title"
+          aria-labelledby="official-receipt-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
         >
           <div className="w-full max-w-2xl rounded-md parchment-sheet border-4 border-[#7A5824] p-6 text-[#1B1612] shadow-2xl max-h-[88vh] flex flex-col justify-between overflow-y-auto">
@@ -747,10 +761,10 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                     Official Round 2 Receipt
                   </div>
                   <h2
-                    id="demo-receipt-title"
+                    id="official-receipt-title"
                     className="font-serif-cinzel text-2xl font-bold text-[#1B1612] mt-1.5"
                   >
-                    Awaiting the Council&apos;s Verdict.
+                    Portfolio sealed. Round 3 borrowers unlocked from this contract.
                   </h2>
                 </div>
                 <div className="text-right font-mono-tabular text-[13px] text-[#3A2A22]">

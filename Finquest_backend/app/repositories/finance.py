@@ -13,6 +13,7 @@ from app.core.security import AuthenticatedUser
 from app.finance.calculations import BorrowerRule, FinancialValidationError, ScenarioRule, calculate
 from app.round_two.compliance import evaluate_compliance, financial_ranking_key
 from app.round_two.financial_engine import RoundTwoFinancialError, evaluate_portfolio
+from app.round3.borrowers.round2_bridge import sync_team_round2_loans
 from app.services.evaluator import ROUND2_SCORING_VERSION, compute_round2_evaluation
 
 
@@ -295,7 +296,14 @@ class FinanceRepository:
         team_id = self.team_id()
         where = "c.id=%s and c.team_id=%s" if contract_id else "c.team_id=%s order by c.finalized_at desc limit 1"
         params = (contract_id, team_id) if contract_id else (team_id,)
-        contract = self.connection.execute(f"select c.*,b.id baseline_id from public.loan_contracts c join public.round3_financial_baselines b on b.source_contract_id=c.id where {where}", params).fetchone()
+        # LEFT JOIN so a valid contract is still readable when a baseline row is missing.
+        # Callers that require a baseline must check baseline_id explicitly.
+        contract = self.connection.execute(
+            f"select c.*,b.id baseline_id from public.loan_contracts c "
+            f"left join public.round3_financial_baselines b on b.source_contract_id=c.id "
+            f"where {where}",
+            params,
+        ).fetchone()
         if not contract:
             return None
         lines = self.connection.execute(
@@ -307,22 +315,32 @@ class FinanceRepository:
         ).fetchall()
         return {**contract, "lines": lines}
 
+    def _replay_finalized_contract(self, contract_id, team_id: UUID) -> dict:
+        """Idempotent finalize replay: retry score, heal Round 3 assignments, return receipt."""
+        score_status = self._retry_round2_score(contract_id, team_id)
+        sync_result = sync_team_round2_loans(self.connection, team_id)
+        contract = self.contract(contract_id)
+        if not contract:
+            raise HTTPException(
+                503,
+                {"code": "SERVICE_UNAVAILABLE", "message": "The finalized Round 2 contract could not be reloaded."},
+            )
+        return {
+            **contract,
+            "score_persistence_status": score_status,
+            "round3_assignment_sync": sync_result,
+        }
+
     def finalize(self, payload) -> dict:
         team_id = self.team_id()
         replay = self.connection.execute("select id from public.loan_contracts where team_id=%s and idempotency_key=%s", (team_id, payload.idempotency_key)).fetchone()
         if replay:
-            score_status = self._retry_round2_score(replay["id"], team_id)
-            contract = self.contract(replay["id"])
-            return ({**contract, "score_persistence_status": score_status}
-                    if contract and score_status else contract)
+            return self._replay_finalized_contract(replay["id"], team_id)
         scenario = self.scenario()
         self.connection.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (f"finance-finalize:{team_id}:{scenario['id']}",))
         replay = self.connection.execute("select id from public.loan_contracts where team_id=%s and idempotency_key=%s", (team_id, payload.idempotency_key)).fetchone()
         if replay:
-            score_status = self._retry_round2_score(replay["id"], team_id)
-            contract = self.contract(replay["id"])
-            return ({**contract, "score_persistence_status": score_status}
-                    if contract and score_status else contract)
+            return self._replay_finalized_contract(replay["id"], team_id)
         sealed = self.connection.execute(
             "select id from public.loan_contracts where team_id=%s and scenario_id=%s", (team_id, scenario["id"]),
         ).fetchone()
@@ -385,7 +403,15 @@ class FinanceRepository:
             total_allocated=calculation["total_allocated"],
             remaining_treasury=calculation["remaining_treasury"],
         )
-        return {**contract, "baseline_id": baseline["id"], "score_persistence_status": score_result["status"], "lines": [
+        sync_result = sync_team_round2_loans(self.connection, team_id)
+        if not sync_result.get("synced"):
+            raise HTTPException(
+                500,
+                {"code": "HANDOFF_SYNC_FAILED", "message": "Round 2 finalized but Round 3 borrower assignment sync failed."},
+            )
+        return {**contract, "baseline_id": baseline["id"], "score_persistence_status": score_result["status"],
+                "round3_assignment_sync": sync_result,
+                "lines": [
             {"borrower_id": borrowers[line["borrower_key"]]["id"], **line} for line in calculation["lines"]
         ]}
 
@@ -569,13 +595,19 @@ class FinanceRepository:
              "round2-contract-v1", scenario["ruleset_version"], receipt_code, Jsonb(decisions),
              Jsonb(self._json_safe(portfolio))),
         ).fetchone()
+        # Decisions use Credit Council public ids (e.g. "elara"); DB rows are keyed by borrower_key.
         db_borrowers = {item["key"]: item for item in scenario["borrowers"]}
         decision_map = {item["borrower_id"]: item for item in decisions}
         calculation_map = {item["borrower_id"]: item for item in portfolio["lines"]}
         exposures: dict[str, str] = {}
         response_lines: list[dict] = []
         for key, decision in decision_map.items():
-            borrower = db_borrowers[key]
+            borrower = db_borrowers.get(key)
+            if borrower is None:
+                raise HTTPException(
+                    422,
+                    {"code": "INVALID_BORROWER", "message": f"Unknown borrower decision key: {key}"},
+                )
             calculation = calculation_map[key]
             approved = Decimal(str(decision["allocation"]))
             line = self.connection.execute(
@@ -625,8 +657,16 @@ class FinanceRepository:
             total_allocated=total,
             remaining_treasury=portfolio["remaining_treasury"],
         )
+        # Unlock funded borrowers for Round 3 in the same finalize transaction.
+        sync_result = sync_team_round2_loans(self.connection, team_id)
+        if not sync_result.get("synced"):
+            raise HTTPException(
+                500,
+                {"code": "HANDOFF_SYNC_FAILED", "message": "Round 2 finalized but Round 3 borrower assignment sync failed."},
+            )
         return {**contract, "baseline_id": baseline["id"], "lines": response_lines,
-                "score_persistence_status": score_result["status"]}
+                "score_persistence_status": score_result["status"],
+                "round3_assignment_sync": sync_result}
 
     def bootstrap(self) -> dict:
         scenario = self.scenario()
@@ -644,6 +684,13 @@ class FinanceRepository:
         contract = self.contract()
         if not contract:
             raise HTTPException(404, {"code": "ROUND_NOT_AVAILABLE", "message": "No finalized Round 2 contract exists."})
+        # Heal assignments for contracts finalized before sync was wired into finalize.
+        sync_result = sync_team_round2_loans(self.connection, self.team_id())
+        if contract.get("baseline_id") is None:
+            logger.warning(
+                "Round 2 handoff contract missing financial baseline",
+                extra={"contract_id": str(contract["id"]), "team_id": str(contract["team_id"])},
+            )
         scenario = self.connection.execute(
             """select cv.version,fb.borrower_key,fb.display_name,fb.id borrower_uuid
                from public.financial_scenarios fs join public.competition_content_versions cv on cv.id=fs.content_version_id
@@ -690,6 +737,8 @@ class FinanceRepository:
                 "formula": "opening_liquidity = previous_remaining + (round2_max_allocation - total_allocated)",
                 "reconciles": treasury == allocated_total + remaining,
             },
+            "round3AssignmentSync": sync_result,
+            "baselinePresent": contract.get("baseline_id") is not None,
         }
 
     def results_after_release(self) -> dict:

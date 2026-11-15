@@ -72,8 +72,16 @@ def test_idempotent_finalize_replay_does_not_require_round_to_still_be_open():
         def team_id(self): return TEAM
         def scenario(self): raise AssertionError("scenario release must not be checked for a replay")
         def contract(self, requested=None): return {"id": requested}
+        def _replay_finalized_contract(self, replay_id, team_id):
+            # Replay must not re-check round openness; score/sync healing is covered elsewhere.
+            assert replay_id == contract_id
+            return {"id": replay_id, "score_persistence_status": "saved", "round3_assignment_sync": {"synced": True}}
     request = SimpleNamespace(idempotency_key=uuid4(), expected_revision=1)
-    assert ReplayRepo(ReplayConnection(), AuthenticatedUser(id=uuid4(), email=None)).finalize(request) == {"id": contract_id}
+    assert ReplayRepo(ReplayConnection(), AuthenticatedUser(id=uuid4(), email=None)).finalize(request) == {
+        "id": contract_id,
+        "score_persistence_status": "saved",
+        "round3_assignment_sync": {"synced": True},
+    }
 
 
 def test_new_idempotency_key_cannot_create_a_second_contract():

@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { assetLiquidationApi } from '@/lib/api/client';
+import type { AssetDetail } from '../../asset-session';
 import {
   ROUND3_DEADLINE_DURATION_MS,
   ROUND3_DEADLINE_TIMESTAMP,
   type AssetRecord,
 } from '../constants';
-import { AUCTION_LOTS } from '../data/auctionLots';
+import { applyMarketplaceToLots, AUCTION_LOTS } from '../data/auctionLots';
 import {
   MAX_INVESTIGATION_CREDITS,
   useInvestigationState,
@@ -80,10 +82,12 @@ export default function AssetInvestigationRecordScreen({
   asset,
   navigate,
 }: AssetInvestigationRecordScreenProps) {
-  const lot = useMemo(
+  const [lot, setLot] = useState(
     () => AUCTION_LOTS.find((item) => item.slug === asset.slug) ?? AUCTION_LOTS[0],
-    [asset.slug]
   );
+  const [detail, setDetail] = useState<AssetDetail | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [serverHint, setServerHint] = useState('');
 
   const { creditsRemaining, unlockedHints, unlockHint } = useInvestigationState();
   const hintUnlocked = unlockedHints.includes(asset.slug);
@@ -99,6 +103,41 @@ export default function AssetInvestigationRecordScreen({
       window.removeEventListener('r3_auction_state_changed', sync);
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const record = await assetLiquidationApi.detail(asset.slug);
+        if (cancelled) return;
+        setDetail(record);
+        setLot(
+          applyMarketplaceToLots(AUCTION_LOTS, [record]).find((item) => item.slug === asset.slug) ??
+            lot,
+        );
+        const report = record.investigation_report;
+        if (report?.confidential_hint) {
+          setServerHint(
+            report.strategic_twist
+              ? `${report.confidential_hint} ${report.strategic_twist}`
+              : report.confidential_hint,
+          );
+        }
+        setLoadError('');
+      } catch (reason) {
+        if (cancelled) return;
+        setLoadError(
+          reason instanceof Error
+            ? reason.message
+            : 'This asset record could not be loaded from the server.',
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asset.slug]);
 
   const deadlineRef = useRef(readSharedDeadline());
   const [remainingSeconds, setRemainingSeconds] = useState(() =>
@@ -152,6 +191,22 @@ export default function AssetInvestigationRecordScreen({
       const result = await unlockHint(asset.slug);
       if (!result.ok) {
         setUnlockError(result.message || 'Could not unlock this hint.');
+        return;
+      }
+      // unlockHint already called POST /investigate once — reload detail for the report text.
+      try {
+        const record = await assetLiquidationApi.detail(asset.slug);
+        setDetail(record);
+        const report = record.investigation_report;
+        if (report?.confidential_hint) {
+          setServerHint(
+            report.strategic_twist
+              ? `${report.confidential_hint} ${report.strategic_twist}`
+              : report.confidential_hint,
+          );
+        }
+      } catch {
+        // Keep catalog hint as fallback
       }
     } finally {
       setUnlockBusy(false);
@@ -216,6 +271,11 @@ export default function AssetInvestigationRecordScreen({
           <h2 className="font-cinzel text-[12px] tracking-[0.2em] uppercase text-[#1d1610] mb-2">
             Public information
           </h2>
+          {loadError ? (
+            <p className="font-cinzel text-[11px] text-[#8b1e1e] mb-3" role="alert">
+              {loadError}
+            </p>
+          ) : null}
           <div className="mb-5">
             <Field label={lot.acquiredLabel} value={String(lot.acquiredYear)} />
             <Field label="Gringotts ownership" value={`${lot.ownershipPct}%`} />
@@ -239,6 +299,9 @@ export default function AssetInvestigationRecordScreen({
             />
             <Field label="Disposal deduction" value={g(lot.disposalDeduction)} />
             <Field label="Net sale proceeds for Gringotts" value={g(lot.offer)} />
+            {detail?.sale_status === 'sold' ? (
+              <Field label="Sale status" value="SOLD (server)" />
+            ) : null}
           </div>
 
           <div className="border border-[#b69246] bg-[#eee2ca] p-4 mb-4">
@@ -260,7 +323,7 @@ export default function AssetInvestigationRecordScreen({
 
             {hintUnlocked ? (
               <p className="font-garamond text-[15px] leading-relaxed text-[#1d1610]">
-                {lot.confidentialHint}
+                {serverHint || lot.confidentialHint}
               </p>
             ) : (
               <p className="font-garamond text-[14px] italic text-[#6e5d4b]">

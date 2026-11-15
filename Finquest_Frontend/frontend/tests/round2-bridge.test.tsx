@@ -49,6 +49,11 @@ describe("round2 bridge", () => {
     expect(filterBorrowersByUnlock([], false)).toEqual([]);
   });
 
+  it("does not unlock all six when handoff unlock state is unknown", () => {
+    expect(filterBorrowersByUnlock(null)).toEqual([]);
+    expect(filterBorrowersByUnlock(undefined)).toEqual([]);
+  });
+
   it("scales episode recovery cash from the actual outstanding (TEST F)", () => {
     const episode = scaleEpisodeForContract("rowan-thorne", 45);
     expect(episode.endings.good.immediateCash).toBe(23);

@@ -320,6 +320,61 @@ export const AUCTION_LOTS: Lot[] = [
   },
 ];
 
+function moneyNumber(value: string | number | null | undefined, fallback: number): number {
+  if (value == null || value === '') return fallback;
+  const n = typeof value === 'number' ? value : Number(String(value).replace(/,/g, ''));
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** Overlay authoritative marketplace finance fields onto studio lot visuals. */
+export function applyMarketplaceToLots(
+  lots: Lot[],
+  cards: Array<{
+    asset_id: string;
+    book_value?: string;
+    buyer_offer?: string;
+    net_selling_price?: string;
+    ownership_pct?: string;
+    ownership_percent?: string;
+    co_owner_name?: string | null;
+    co_owner_pct?: string;
+    co_owner_percent?: string;
+    co_owner_role?: string | null;
+    annual_facility_revenue?: string;
+    annual_facility_expenses?: string;
+    facility_operating_result?: string;
+    gringotts_annual_operating_share?: string;
+    disposal_deduction?: string;
+    description?: string;
+    sale_status?: string;
+  }>,
+): Lot[] {
+  if (!cards.length) return lots;
+  const byId = new Map(cards.map((card) => [card.asset_id, card]));
+  return lots.map((lot) => {
+    const card = byId.get(lot.slug);
+    if (!card) return lot;
+    const ownership = moneyNumber(card.ownership_pct ?? card.ownership_percent, lot.ownershipPct);
+    const offer = moneyNumber(card.net_selling_price, lot.offer);
+    return {
+      ...lot,
+      bookValue: moneyNumber(card.book_value, lot.bookValue),
+      buyerOffer: moneyNumber(card.buyer_offer, lot.buyerOffer),
+      offer,
+      ownershipPct: ownership,
+      coOwnerName: card.co_owner_name === undefined ? lot.coOwnerName : card.co_owner_name,
+      coOwnerPct: moneyNumber(card.co_owner_pct ?? card.co_owner_percent, lot.coOwnerPct),
+      coOwnerRole: card.co_owner_role === undefined ? lot.coOwnerRole : card.co_owner_role,
+      annualRevenue: moneyNumber(card.annual_facility_revenue, lot.annualRevenue),
+      annualExpenses: moneyNumber(card.annual_facility_expenses, lot.annualExpenses),
+      facilityResult: moneyNumber(card.facility_operating_result, lot.facilityResult),
+      gringottsShare: moneyNumber(card.gringotts_annual_operating_share, lot.gringottsShare),
+      disposalDeduction: moneyNumber(card.disposal_deduction, lot.disposalDeduction),
+      description: card.description?.trim() ? card.description : lot.description,
+    };
+  });
+}
+
 export function getAssetRecordBySlug(slug: string): AssetRecord {
   const existingAsset = ASSETS.find((a) => a.slug === slug);
   const lot = AUCTION_LOTS.find((l) => l.slug === slug);

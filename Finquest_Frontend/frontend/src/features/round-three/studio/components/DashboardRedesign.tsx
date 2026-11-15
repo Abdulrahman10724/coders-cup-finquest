@@ -215,11 +215,15 @@ export default function DashboardRedesignScreen({
   navigate,
   reserves: propReserves,
   required: propRequired,
+  agreements: agreementsProp,
+  borrowerLockedIn,
+  assetLockedIn,
   onAuditLedgerClick,
   borrowers: borrowersProp,
   requiredBorrowers: requiredBorrowersProp,
 }: GringottsMainHallProps) {
-  const visibleBorrowers = borrowersProp ?? BORROWERS;
+  // Never fall back to the full six-borrower catalog when Round 2 handoff is absent.
+  const visibleBorrowers = borrowersProp ?? [];
   const requiredBorrowerFiles =
     typeof requiredBorrowersProp === 'number'
       ? requiredBorrowersProp
@@ -228,8 +232,10 @@ export default function DashboardRedesignScreen({
     typeof propRequired === 'number' && propRequired > 0
       ? propRequired
       : ROUND3_TARGET_RESERVES;
+  const hasApiBorrowerDesk =
+    typeof agreementsProp === 'number' || typeof borrowerLockedIn === 'boolean';
 
-  // Live persisted state from localStorage
+  // Live persisted state from localStorage (auction) + optional API desk overrides (borrowers)
   const [borrowerResults, setBorrowerResults] = useState<BorrowerResultsMap>(() =>
     readBorrowerResults()
   );
@@ -237,7 +243,10 @@ export default function DashboardRedesignScreen({
     readAuctionState()
   );
   const [unlocked, setUnlocked] = useState<boolean>(() =>
-    isFinalUnlocked(requiredBorrowerFiles, visibleBorrowers.map((b) => b.slug)),
+    isFinalUnlocked(requiredBorrowerFiles, visibleBorrowers.map((b) => b.slug), {
+      borrowerTrackComplete:
+        requiredBorrowerFiles === 0 || borrowerLockedIn === true,
+    }),
   );
   const [finalSubmission, setFinalSubmission] =
     useState<FinalSubmissionRecord | null>(() => readFinalSubmission());
@@ -251,9 +260,20 @@ export default function DashboardRedesignScreen({
   const syncAllStorage = useCallback(() => {
     setBorrowerResults(readBorrowerResults());
     setAuctionState(readAuctionState());
-    setUnlocked(isFinalUnlocked(requiredBorrowerFiles, unlockedSlugList));
+    const apiComplete =
+      requiredBorrowerFiles === 0 || borrowerLockedIn === true;
+    setUnlocked(
+      isFinalUnlocked(requiredBorrowerFiles, unlockedSlugList, {
+        borrowerTrackComplete: hasApiBorrowerDesk ? apiComplete : undefined,
+      }),
+    );
     setFinalSubmission(readFinalSubmission());
-  }, [requiredBorrowerFiles, unlockedSlugList]);
+  }, [
+    borrowerLockedIn,
+    hasApiBorrowerDesk,
+    requiredBorrowerFiles,
+    unlockedSlugList,
+  ]);
 
   useEffect(() => {
     syncAllStorage();
@@ -292,29 +312,41 @@ export default function DashboardRedesignScreen({
 
   // Compute live Track 01 (Borrowers) & Track 02 (Assets) counts and Galleons
   const validBorrowerSlugs = new Set(visibleBorrowers.map((b) => b.slug));
-  let finishedBorrowersCount = 0;
+  let localFinishedBorrowers = 0;
   let borrowerImmediateCash = 0;
 
   for (const [slug, entry] of Object.entries(borrowerResults)) {
     if (validBorrowerSlugs.has(slug) && entry && entry.status === 'finished') {
-      finishedBorrowersCount += 1;
+      localFinishedBorrowers += 1;
       borrowerImmediateCash +=
         typeof entry.immediateCash === 'number' ? entry.immediateCash : 0;
     }
   }
+
+  // Prefer negotiation-desk closed count when the host wired the API inbox.
+  const finishedBorrowersCount = hasApiBorrowerDesk
+    ? typeof agreementsProp === 'number'
+      ? agreementsProp
+      : borrowerLockedIn
+        ? requiredBorrowerFiles
+        : 0
+    : localFinishedBorrowers;
 
   const soldAssetsCount =
     auctionState.status === 'sold' ? auctionState.soldSlugs.length : 0;
   const assetProceedsGold =
     auctionState.status === 'sold' ? auctionState.cashRaised : 0;
 
-  // Zero funded borrowers (TEST C) completes the recovery track immediately.
+  // Zero funded borrowers completes the recovery track immediately.
   const isTrack1Complete =
-    requiredBorrowerFiles === 0 || finishedBorrowersCount >= requiredBorrowerFiles;
+    requiredBorrowerFiles === 0 ||
+    borrowerLockedIn === true ||
+    finishedBorrowersCount >= requiredBorrowerFiles;
   const isTrack2Complete =
-    auctionState.status === 'sold' &&
-    soldAssetsCount >= REQUIRED_ASSET_SALES &&
-    soldAssetsCount <= MAX_ASSET_SALES;
+    assetLockedIn === true ||
+    (auctionState.status === 'sold' &&
+      soldAssetsCount >= REQUIRED_ASSET_SALES &&
+      soldAssetsCount <= MAX_ASSET_SALES);
 
   // Dev-only ?demo=1 timer helper
   const [demoUrgentTimer, setDemoUrgentTimer] = useState<boolean>(false);
@@ -812,7 +844,7 @@ export default function DashboardRedesignScreen({
                 onClick={handleDemoToggleTrack1}
                 className="r3-garamond text-[16px] text-[#f1e4c3] hover:text-[#c9a45c] underline decoration-[#c9a45c]/50 cursor-pointer px-1.5"
               >
-                T1 ({finishedBorrowersCount}/6)
+                T1 ({finishedBorrowersCount}/{requiredBorrowerFiles})
               </button>
               <button
                 type="button"
