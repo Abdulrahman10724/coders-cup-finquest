@@ -90,6 +90,8 @@ export function contractsFromHandoff(handoff: Round2Handoff | null | undefined):
   for (const borrower of handoff.borrowers) {
     const slug = ROUND2_KEY_TO_SLUG[borrower.borrowerId];
     if (!slug) continue;
+    const decision = String(borrower.decision || "").trim().toUpperCase();
+    if (decision && decision !== "APPROVED") continue;
     const allocated = asNumber(borrower.allocatedAmount);
     if (allocated <= 0) continue;
     const totalRepayment = asNumber(borrower.totalRepayment ?? borrower.outstandingBalance);

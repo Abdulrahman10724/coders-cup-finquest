@@ -50,7 +50,7 @@ export interface GringottsMainHallProps {
   assetLockedIn?: boolean;
   onAuditLedgerClick?: () => void;
   onFinalSubmissionClick?: () => void;
-  /** Round-2-funded borrowers only; defaults to the full catalog. */
+  /** Round-2-funded borrowers only; empty when none are unlocked. */
   borrowers?: typeof BORROWERS;
   requiredBorrowers?: number;
 }

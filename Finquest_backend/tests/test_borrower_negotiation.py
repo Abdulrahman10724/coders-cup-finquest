@@ -87,7 +87,8 @@ def test_greeting_starts_the_scripted_exchange_and_cannot_be_repeated():
     assert greeted["status"] == "in_conversation"
     assert greeted["scene_id"] == "opening"
     assert greeted["messages"][0]["sender"] == "bank"
-    assert "recovery officer" in greeted["messages"][0]["body"]
+    assert "FinQuest" in greeted["messages"][0]["body"]
+    assert "outstanding balance" in greeted["messages"][0]["body"]
     assert greeted["messages"][1]["body"].startswith("Thank you for reaching out")
     assert len(greeted["choices"]) == 3
     hidden(greeted)

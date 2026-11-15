@@ -4,18 +4,70 @@
  * Hosts the round3-frontend studio screens inside FinQuest Round 3.
  * Navigation uses Next.js App Router; reserves/targets come from the live desk API when available.
  * Borrower availability and contract amounts come from the team's finalized Round 2 handoff.
- * Borrower conversations use the API-backed negotiation desk (not localStorage episodes).
+ * Borrower desk keeps sealed envelopes; opening one mounts the studio episode / DM frontend
+ * (BorrowerEpisodeScreen) for funded Round 2 borrowers only.
  */
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import DashboardRedesignScreen from "./studio/components/DashboardRedesign";
 import AuctionHallScreen from "./studio/components/AuctionHallScreen";
 import AssetInvestigationRecordScreen from "./studio/components/AssetInvestigationRecordScreen";
 import FinalTreasuryStatementScreen from "./studio/components/FinalTreasuryStatementScreen";
-import { BorrowerMessagingApp } from "./borrower-messaging";
+import BorrowersDeskScreen from "./studio/components/BorrowersDeskScreen";
+import BorrowerEpisodeScreen from "./studio/components/BorrowerEpisodeScreen";
 import { getAssetRecordBySlug } from "./studio/data/auctionLots";
 import { useRound3Desk } from "./use-round3-desk";
 import { useRound2Bridge } from "./use-round2-bridge";
+import { syncBorrowerResultsFromInbox } from "./studio/state/borrowerResults";
+
+function HandoffGate({
+  loading,
+  error,
+  onRetry,
+  children,
+}: {
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+  children: ReactNode;
+}) {
+  if (loading) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center px-6 text-center text-[#EADFC4]">
+        <div>
+          <div className="font-serif text-xl text-[#D4AF37]">Loading Round 2 handoff…</div>
+          <p className="mt-2 text-sm opacity-80">
+            Confirming which borrowers your sealed contract funded.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center px-6 text-center text-[#EADFC4]">
+        <div className="max-w-lg">
+          <div className="font-serif text-xl text-[#D4AF37]">Round 2 handoff unavailable</div>
+          <p className="mt-2 text-sm opacity-90" role="alert">
+            {error}
+          </p>
+          <p className="mt-2 text-sm opacity-70">
+            Borrowers stay locked until a finalized Round 2 contract can be loaded. No local unlock
+            cache is used as a substitute.
+          </p>
+          <button
+            type="button"
+            className="mt-4 rounded border border-[#D4AF37] px-4 py-2 text-sm text-[#D4AF37]"
+            onClick={onRetry}
+          >
+            Retry handoff
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
 
 export function RoundThreeStudioHost() {
   const pathname = usePathname() || "/round-3/dashboard";
@@ -33,6 +85,13 @@ export function RoundThreeStudioHost() {
     [pathname, router],
   );
 
+  // Mirror authoritative negotiation inbox onto desk seal stamps (UI cache only).
+  useEffect(() => {
+    if (desk?.inbox?.borrowers) {
+      syncBorrowerResultsFromInbox(desk.inbox.borrowers);
+    }
+  }, [desk?.inbox?.borrowers]);
+
   const deskProps = useMemo(() => {
     if (!desk) return {};
     const reserves = Number(desk.liquidity.current_liquidity ?? 0);
@@ -40,22 +99,22 @@ export function RoundThreeStudioHost() {
       desk.liquidity.liquidity_target != null
         ? Number(desk.liquidity.liquidity_target)
         : undefined;
-    const agreements = desk.inbox.borrowers.filter((b) => b.closed).length;
     const sales = desk.liquidity.assets_sold ?? 0;
+    const inbox = desk.inbox.borrowers;
     return {
       reserves,
       required,
-      agreements,
       sales,
-      borrowerLockedIn:
-        desk.inbox.borrowers.length > 0 && desk.inbox.borrowers.every((b) => b.closed),
+      agreements: inbox.filter((b) => b.closed).length,
+      borrowerLockedIn: inbox.length > 0 && inbox.every((b) => b.closed),
       assetLockedIn: Boolean(desk.liquidity.completed),
     };
   }, [desk]);
 
-  // Prefer live negotiation inbox count for final unlock when available.
+  // Required recovery files = positively funded Round 2 borrowers (bridge),
+  // falling back to live inbox length once assignments are loaded.
   const requiredBorrowers = useMemo(() => {
-    if (desk?.inbox?.borrowers?.length != null) {
+    if (desk?.inbox?.borrowers?.length != null && desk.inbox.borrowers.length > 0) {
       return desk.inbox.borrowers.length;
     }
     return bridge.requiredBorrowers;
@@ -65,41 +124,23 @@ export function RoundThreeStudioHost() {
     pathname === "/round-3/borrowers" || pathname.startsWith("/round-3/borrowers/");
 
   if (pathname === "/round-3/final" || pathname === "/round-3/review") {
-    if (bridge.loading) {
-      return (
-        <div className="flex min-h-[50vh] items-center justify-center px-6 text-center text-[#EADFC4]">
-          <div className="font-serif text-xl text-[#D4AF37]">Loading Round 2 handoff…</div>
-        </div>
-      );
-    }
-    if (bridge.error) {
-      return (
-        <div className="flex min-h-[50vh] items-center justify-center px-6 text-center text-[#EADFC4]">
-          <div className="max-w-lg">
-            <div className="font-serif text-xl text-[#D4AF37]">Round 2 handoff unavailable</div>
-            <p className="mt-2 text-sm" role="alert">{bridge.error}</p>
-            <button
-              type="button"
-              className="mt-4 rounded border border-[#D4AF37] px-4 py-2 text-sm text-[#D4AF37]"
-              onClick={() => void bridge.reload()}
-            >
-              Retry handoff
-            </button>
-          </div>
-        </div>
-      );
-    }
     return (
-      <FinalTreasuryStatementScreen
-        navigate={navigate}
-        borrowers={bridge.borrowers}
-        requiredBorrowers={requiredBorrowers}
-        openingReserves={
-          deskProps.reserves != null && Number.isFinite(deskProps.reserves)
-            ? Number(deskProps.reserves)
-            : undefined
-        }
-      />
+      <HandoffGate
+        loading={bridge.loading}
+        error={bridge.error}
+        onRetry={() => void bridge.reload()}
+      >
+        <FinalTreasuryStatementScreen
+          navigate={navigate}
+          borrowers={bridge.borrowers}
+          requiredBorrowers={requiredBorrowers}
+          openingReserves={
+            deskProps.reserves != null && Number.isFinite(deskProps.reserves)
+              ? Number(deskProps.reserves)
+              : undefined
+          }
+        />
+      </HandoffGate>
     );
   }
 
@@ -108,12 +149,28 @@ export function RoundThreeStudioHost() {
       pathname === "/round-3/borrowers"
         ? null
         : pathname.replace("/round-3/borrowers/", "").split("/")[0] || null;
+
     return (
-      <BorrowerMessagingApp
-        onReturnToDashboard={() => navigate("/round-3/dashboard")}
-        isLocked={Boolean(deskProps.borrowerLockedIn)}
-        initialBorrowerId={slug}
-      />
+      <HandoffGate
+        loading={bridge.loading}
+        error={bridge.error}
+        onRetry={() => void bridge.reload()}
+      >
+        {slug ? (
+          <BorrowerEpisodeScreen
+            slug={slug}
+            navigate={navigate}
+            borrowers={bridge.borrowers}
+            contract={bridge.contracts.find((c) => c.slug === slug) ?? null}
+          />
+        ) : (
+          <BorrowersDeskScreen
+            navigate={navigate}
+            borrowers={bridge.borrowers}
+            contracts={bridge.contracts}
+          />
+        )}
+      </HandoffGate>
     );
   }
 
@@ -134,49 +191,18 @@ export function RoundThreeStudioHost() {
     );
   }
 
-  if (bridge.loading) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center px-6 text-center text-[#EADFC4]">
-        <div>
-          <div className="font-serif text-xl text-[#D4AF37]">Loading Round 2 handoff…</div>
-          <p className="mt-2 text-sm opacity-80">
-            Confirming which borrowers your sealed contract funded.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (bridge.error) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center px-6 text-center text-[#EADFC4]">
-        <div className="max-w-lg">
-          <div className="font-serif text-xl text-[#D4AF37]">Round 2 handoff unavailable</div>
-          <p className="mt-2 text-sm opacity-90" role="alert">
-            {bridge.error}
-          </p>
-          <p className="mt-2 text-sm opacity-70">
-            Borrowers stay locked until a finalized Round 2 contract can be loaded. No local unlock
-            cache is used as a substitute.
-          </p>
-          <button
-            type="button"
-            className="mt-4 rounded border border-[#D4AF37] px-4 py-2 text-sm text-[#D4AF37]"
-            onClick={() => void bridge.reload()}
-          >
-            Retry handoff
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <DashboardRedesignScreen
-      navigate={navigate}
-      {...deskProps}
-      borrowers={bridge.borrowers}
-      requiredBorrowers={requiredBorrowers}
-    />
+    <HandoffGate
+      loading={bridge.loading}
+      error={bridge.error}
+      onRetry={() => void bridge.reload()}
+    >
+      <DashboardRedesignScreen
+        navigate={navigate}
+        {...deskProps}
+        borrowers={bridge.borrowers}
+        requiredBorrowers={requiredBorrowers}
+      />
+    </HandoffGate>
   );
 }

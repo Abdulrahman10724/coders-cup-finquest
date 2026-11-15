@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BORROWERS,
   ROUND3_DEADLINE_DURATION_MS,
   ROUND3_DEADLINE_TIMESTAMP,
   ROUND3_MENU_BACKGROUNDS,
@@ -121,7 +120,8 @@ export default function BorrowersDeskScreen({
   borrowers: borrowersProp,
 }: BorrowersDeskScreenProps) {
   const resultsMap = useBorrowerResults();
-  const visibleBorrowers = borrowersProp ?? BORROWERS;
+  // Never fall back to the static six-borrower catalog — unlock comes from Round 2 only.
+  const visibleBorrowers = borrowersProp ?? [];
 
   // Preload /images/round3/borrowers.webp
   const [bgLoaded, setBgLoaded] = useState<boolean>(false);

@@ -1,8 +1,9 @@
 """Round 2 → Round 3 loan import and borrower unlock sync.
 
-Reads the team's finalized loan_contracts / loan_contract_lines and maps Credit
-Council borrower keys onto Round 3 negotiation borrower ids. Positive
-allocations become loan overrides + assignments; zero allocations stay locked.
+Reads the team's latest finalized loan_contracts / loan_contract_lines and maps
+Credit Council borrower keys onto Round 3 negotiation borrower ids. Only
+APPROVED lines with approved_amount > 0 become loan overrides + assignments;
+zero, rejected, and stale seed assignments are revoked without deleting history.
 """
 
 from __future__ import annotations
@@ -88,8 +89,18 @@ def _outstanding_from_line(approved: Decimal, authoritative: dict[str, Any] | No
     return money(approved)
 
 
+def is_positively_funded_line(decision: Any, approved_amount: Any) -> bool:
+    """Round 3 unlock predicate: approved decision with principal strictly > 0."""
+    if str(decision or "").strip().upper() != "APPROVED":
+        return False
+    try:
+        return money(approved_amount or 0) > 0
+    except Exception:
+        return False
+
+
 def load_funded_loans_from_contract(connection: psycopg.Connection, team_id: UUID) -> list[Round2LoanRecord]:
-    """Load positive Round 2 allocations for one team from the sealed contract."""
+    """Load positive APPROVED Round 2 allocations for one team from the latest sealed contract."""
     contract = connection.execute(
         """select id from public.loan_contracts
            where team_id = %s
@@ -117,9 +128,9 @@ def load_funded_loans_from_contract(connection: psycopg.Connection, team_id: UUI
         if borrower_id is None:
             # Legacy / test scenarios use non-Credit-Council keys — skip mapping.
             continue
-        approved = money(row["approved_amount"] or 0)
-        if approved <= 0:
+        if not is_positively_funded_line(row.get("decision"), row.get("approved_amount")):
             continue
+        approved = money(row["approved_amount"] or 0)
         authoritative = row.get("authoritative_calculations") or {}
         if not isinstance(authoritative, dict):
             authoritative = {}
@@ -144,21 +155,38 @@ def load_funded_loans_from_contract(connection: psycopg.Connection, team_id: UUI
     return funded
 
 
+def _revoke_assignment(connection: psycopg.Connection, team_id: UUID, borrower_id: str) -> None:
+    """Remove unlock eligibility only. Sessions, messages, agreements, and ledger stay intact."""
+    connection.execute(
+        """delete from public.round3_borrower_assignments
+           where team_id = %s and borrower_id = %s""",
+        (team_id, borrower_id),
+    )
+    connection.execute(
+        """delete from public.round3_team_loan_overrides
+           where team_id = %s and borrower_id = %s and source = 'round2_import'""",
+        (team_id, borrower_id),
+    )
+
+
 def sync_team_round2_loans(connection: psycopg.Connection, team_id: UUID) -> dict[str, Any]:
     """Idempotently unlock funded borrowers and import their actual contracts.
 
-    - Positive Round 2 allocations → assignment + loan override (upsert).
-    - Zero / rejected allocations → assignment removed (if no negotiation session).
+    - Positive APPROVED Round 2 allocations → assignment + loan override (upsert).
+    - Zero / rejected / missing allocations → assignment always removed.
+    - Prior negotiation sessions/messages/agreements/ledger rows are preserved.
     - Safe to call repeatedly; does not credit liquidity.
-    - If no Round 2 contract exists, leaves assignments untouched (test-mode paths).
+    - If no Round 2 contract exists, all mapped assignments are revoked (seed cannot unlock).
     """
+    all_ids = set(ROUND2_KEY_TO_ROUND3_ID.values())
     try:
         funded = load_funded_loans_from_contract(connection, team_id)
+        no_contract = False
     except Round2NotAvailable:
-        return {"synced": False, "reason": "no_contract", "funded": [], "locked": []}
+        funded = []
+        no_contract = True
 
     funded_ids = {record.borrower_id for record in funded}
-    all_ids = set(ROUND2_KEY_TO_ROUND3_ID.values())
     locked_ids = sorted(all_ids - funded_ids)
 
     connection.execute(
@@ -175,27 +203,12 @@ def sync_team_round2_loans(connection: psycopg.Connection, team_id: UUID) -> dic
         )
 
     for borrower_id in locked_ids:
-        # Keep an in-progress negotiation if one already exists; otherwise lock.
-        active = connection.execute(
-            """select 1 from public.round3_borrower_sessions
-               where team_id = %s and borrower_id = %s""",
-            (team_id, borrower_id),
-        ).fetchone()
-        if active:
-            continue
-        connection.execute(
-            """delete from public.round3_borrower_assignments
-               where team_id = %s and borrower_id = %s""",
-            (team_id, borrower_id),
-        )
-        connection.execute(
-            """delete from public.round3_team_loan_overrides
-               where team_id = %s and borrower_id = %s and source = 'round2_import'""",
-            (team_id, borrower_id),
-        )
+        # Always revoke stale unlock — even if a leftover session exists from testing.
+        _revoke_assignment(connection, team_id, borrower_id)
 
     return {
-        "synced": True,
+        "synced": not no_contract,
+        "reason": "no_contract" if no_contract else None,
         "funded": sorted(funded_ids),
         "locked": locked_ids,
         "loans": [

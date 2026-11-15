@@ -54,6 +54,36 @@ describe("round2 bridge", () => {
     expect(filterBorrowersByUnlock(undefined)).toEqual([]);
   });
 
+  it("hides rejected borrowers even if allocatedAmount is positive", () => {
+    const contracts = contractsFromHandoff({
+      teamId: "team-a",
+      totalAllocated: "500",
+      remainingTreasury: "0",
+      borrowers: [
+        {
+          borrowerId: "elara",
+          borrowerName: "Elara",
+          decision: "REJECTED",
+          allocatedAmount: 500,
+          outstandingBalance: 500,
+        },
+        {
+          borrowerId: "rowan",
+          borrowerName: "Rowan",
+          decision: "APPROVED",
+          allocatedAmount: 200,
+          outstandingBalance: 200,
+        },
+      ],
+    });
+    expect(contracts.map((c) => c.slug)).toEqual(["rowan-thorne"]);
+  });
+
+  it("API failure path must not fall back to the full catalog", () => {
+    expect(filterBorrowersByUnlock([], false)).toEqual([]);
+    expect(filterBorrowersByUnlock(null, false)).toEqual([]);
+  });
+
   it("scales episode recovery cash from the actual outstanding (TEST F)", () => {
     const episode = scaleEpisodeForContract("rowan-thorne", 45);
     expect(episode.endings.good.immediateCash).toBe(23);

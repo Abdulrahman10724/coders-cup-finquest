@@ -129,7 +129,8 @@ export default function FinalTreasuryStatementScreen({
   requiredBorrowers,
   openingReserves,
 }: FinalTreasuryStatementScreenProps) {
-  const visibleBorrowers = borrowersProp ?? BORROWERS;
+  // Never fall back to the static catalog; empty means no positively funded borrowers.
+  const visibleBorrowers = borrowersProp ?? [];
   const openingCash =
     typeof openingReserves === 'number' && Number.isFinite(openingReserves)
       ? openingReserves

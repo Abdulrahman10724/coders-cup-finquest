@@ -47,9 +47,11 @@ def apply_effects(trust: int, resistance: int, disclosure: int, willingness: int
 
 def bank_greeting(borrower: Borrower) -> str:
     return (
-        f"Good day, {borrower.name}. I am a recovery officer at Gringotts. "
-        f"{borrower.business_name} still has an outstanding balance of { _g(borrower.outstanding) } G, "
-        "and I would like to reach a settlement the bank can rely on and the business can actually keep."
+        f"Good morning, {borrower.name}. I am representing Gringotts Wizarding Bank on behalf of FinQuest. "
+        f"We previously approved financing for {borrower.business_name} under an agreed repayment arrangement. "
+        f"The outstanding balance is currently {_g(borrower.outstanding)} G. "
+        "We would like to review your current financial position and discuss a mutually acceptable recovery plan. "
+        "Would you be willing to discuss your situation with us?"
     )
 
 

@@ -88,6 +88,38 @@ export function writeBorrowerResult(slug: string, entry: BorrowerResultEntry): v
   });
 }
 
+/** UI-only seal stamps from the authoritative negotiation inbox (not a second engine). */
+export function syncBorrowerResultsFromInbox(
+  cards: Array<{
+    borrower_id: string;
+    status: string;
+    closed: boolean;
+  }>,
+): void {
+  const next: BorrowerResultsMap = { ...readBorrowerResults() };
+  let changed = false;
+  for (const card of cards) {
+    const previous = next[card.borrower_id];
+    if (card.closed || card.status === "accepted" || card.status === "rejected") {
+      const type: BorrowerResultType = card.status === "rejected" ? "bad" : "good";
+      if (
+        !previous ||
+        previous.status !== "finished" ||
+        previous.type !== type
+      ) {
+        next[card.borrower_id] = { status: "finished", type };
+        changed = true;
+      }
+    } else if (card.status !== "unopened") {
+      if (!previous || previous.status === "finished") {
+        next[card.borrower_id] = { status: "in_progress" };
+        changed = true;
+      }
+    }
+  }
+  if (changed) writeBorrowerResultsMap(next);
+}
+
 /**
  * Clears all saved borrower results and episode progress from localStorage.
  */

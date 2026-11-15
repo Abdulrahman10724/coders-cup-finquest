@@ -73,7 +73,11 @@ export interface BorrowerSession {
   name: string;
   business_name: string;
   personality_type: string;
+  profile?: string;
+  tone?: string;
+  communication_style?: string;
   outstanding_debt: string;
+  approved_principal?: string | null;
   initials: string;
   accent: string;
   status: BorrowerCard["status"];
@@ -99,6 +103,10 @@ export interface BorrowerSession {
   can_negotiate: boolean;
   negotiation_choices: DialogueChoice[];
   shared_liquidity?: { available_liquidity: string; unrestricted_cash: string } | null;
+}
+
+export function isClosedSession(session: Pick<BorrowerSession, "status">): boolean {
+  return session.status === "accepted" || session.status === "rejected";
 }
 
 export interface OfferDraft {

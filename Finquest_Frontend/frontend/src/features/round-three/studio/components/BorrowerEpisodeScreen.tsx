@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BORROWERS,
   ROUND3_DEADLINE_DURATION_MS,
   ROUND3_DEADLINE_TIMESTAMP,
   ROUND3_MENU_BACKGROUNDS,
@@ -276,7 +275,8 @@ export default function BorrowerEpisodeScreen({
   borrowers: borrowersProp,
   contract = null,
 }: BorrowerEpisodeScreenProps) {
-  const borrowerList = borrowersProp ?? BORROWERS;
+  // Deep links must not invent unlock from the full catalog.
+  const borrowerList = borrowersProp ?? [];
   const borrower = borrowerList.find((b) => b.slug === slug) ?? null;
   const episode = useMemo(() => {
     if (!borrower) return null;
@@ -683,7 +683,8 @@ export default function BorrowerEpisodeScreen({
           Borrower Dossier Not Found
         </p>
         <p className="r3-garamond text-[18px] text-[#f1e4c3]/80">
-          No emergency credit record exists for this correspondence reference.
+          This borrower is not unlocked for your team. Only positively funded Round 2
+          loans can be opened in Round 3.
         </p>
         <button
           type="button"
