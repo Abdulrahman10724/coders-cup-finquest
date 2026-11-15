@@ -35,7 +35,8 @@ class TeamCreate(BaseModel):
     @field_validator("login_id")
     @classmethod
     def clean_login_id(cls, value: str) -> str:
-        cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", value.strip().lower()).strip("_")
+        cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", value.strip().lower())
+        cleaned = re.sub(r"^[^a-z0-9]+|[^a-z0-9]+$", "", cleaned)
         if not cleaned or len(cleaned) < 2:
             raise ValueError("Login ID must contain at least 2 alphanumeric characters.")
         return cleaned[:50]

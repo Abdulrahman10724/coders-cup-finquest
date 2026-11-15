@@ -85,7 +85,7 @@ export function TeamsConsole() {
       .toLowerCase()
       .trim()
       .replace(/[^a-z0-9_-]+/g, "_")
-      .replace(/^_+|_+$/g, "");
+      .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
     if (!isManualLoginId) {
       setNewLoginId(slug);
     }
@@ -134,7 +134,7 @@ export function TeamsConsole() {
     setError("");
     const f=new FormData(event.currentTarget);
     const name = newTeamName.trim();
-    const login_id = (newLoginId || name.toLowerCase().replace(/[^a-z0-9_-]+/g, "_")).replace(/^_+|_+$/g, "");
+    const login_id = (newLoginId || name.toLowerCase().replace(/[^a-z0-9_-]+/g, "_")).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
     const password = newPassword.trim() || login_id;
     try {
       const created=await adminApi.createTeam({
