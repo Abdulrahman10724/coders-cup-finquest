@@ -136,7 +136,7 @@ export interface AccountAuthority {
 }
 
 export const authorityApi = {
-  resolve: () => apiRequest<AccountAuthority>("/auth/authority"),
+  resolve: (signal?: AbortSignal) => apiRequest<AccountAuthority>("/auth/authority", { signal }),
 };
 
 export const executionApi = {

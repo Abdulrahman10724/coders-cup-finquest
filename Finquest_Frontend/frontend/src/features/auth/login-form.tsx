@@ -66,9 +66,12 @@ export function LoginForm() {
       return;
     }
 
-    // Direct resolution: resolve role inline and route directly to destination
+    // Direct resolution: resolve role inline with 2.5s safeguard timeout
     try {
-      const authority = await authorityApi.resolve();
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+      const authority = await authorityApi.resolve(controller.signal);
+      clearTimeout(timeoutId);
       if (authority?.destination) {
         navigateTo(authority.destination);
         return;
@@ -79,6 +82,7 @@ export function LoginForm() {
         setPending(false);
         return;
       }
+      // If network timed out or backend returned 5xx, proceed directly to role-based fallback destination
     }
 
     // Instant direct fallback without transit hops: Admin accounts go to /admin, teams go to /welcome

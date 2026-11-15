@@ -35,9 +35,6 @@ class TeamCreate(BaseModel):
     @field_validator("login_id")
     @classmethod
     def clean_login_id(cls, value: str) -> str:
-    @field_validator("login_id")
-    @classmethod
-    def clean_login_id(cls, value: str) -> str:
         cleaned = value.strip().lower()
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,49}", cleaned):
             raise ValueError(
