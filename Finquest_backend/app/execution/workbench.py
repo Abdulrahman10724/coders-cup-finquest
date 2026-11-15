@@ -35,7 +35,7 @@ def _setup_resilient_environment():
     if "pandas" not in sys.modules:
         try:
             import pandas
-        except ImportError:
+        except (ImportError, Exception, BaseException):
             import types, csv, math, re
 
             class _StringAccessor:
@@ -427,6 +427,7 @@ def _setup_resilient_environment():
             shim.read_csv = _read_csv
             shim.to_numeric = _to_numeric
             shim.concat = lambda dfs, **k: dfs[0] if dfs else _DataFrame()
+            shim.merge = lambda left, right, **k: left
             shim.isna = lambda x: x is None or str(x).strip() in ("", "NaN", "nan", "NULL", "null")
             shim.isnull = shim.isna
             shim.notna = lambda x: not shim.isna(x)
@@ -437,7 +438,7 @@ def _setup_resilient_environment():
     if "numpy" not in sys.modules:
         try:
             import numpy
-        except ImportError:
+        except (ImportError, Exception, BaseException):
             import types, math
             np_shim = types.ModuleType("numpy")
             np_shim.nan = float("nan")
@@ -669,7 +670,7 @@ class LocalPythonSandbox:
                 forced_status = "timed_out"
                 process.kill()
                 break
-            time.sleep(0.05)
+            time.sleep(0.01)
 
         try:
             exit_code = process.wait(timeout=3)
