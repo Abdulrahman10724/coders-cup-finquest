@@ -6,6 +6,7 @@ import {
 } from '../constants';
 import { readBorrowerResults } from './borrowerResults';
 import { readAuctionState } from './auctionStore';
+import { readUnlockedSlugs } from '../round2-bridge';
 
 export { REQUIRED_BORROWERS, REQUIRED_ASSET_SALES };
 
@@ -23,16 +24,24 @@ export interface FinalSubmissionRecord {
 }
 
 /**
- * Single helper isFinalUnlocked():
- * - count of borrowers with status 'finished' in localStorage "r3_borrower_results" == REQUIRED_BORROWERS (6), AND
- * - localStorage "r3_auction_state".status == 'sold' with soldSlugs.length == REQUIRED_ASSET_SALES (5).
- * Safe parse with try/catch; malformed or missing = locked (false).
+ * Final vault unlock:
+ * - finished count among unlocked (Round-2-funded) borrowers equals the required count, AND
+ * - auction sold with REQUIRED_ASSET_SALES lots.
+ * When Round 2 funded zero borrowers, the recovery track requirement is 0.
  */
-export function isFinalUnlocked(): boolean {
+export function isFinalUnlocked(
+  requiredBorrowers?: number,
+  unlockedSlugs?: string[],
+): boolean {
   if (typeof window === 'undefined') return false;
   try {
+    const storedUnlock = unlockedSlugs ?? readUnlockedSlugs() ?? BORROWERS.map((b) => b.slug);
+    const required =
+      typeof requiredBorrowers === 'number'
+        ? requiredBorrowers
+        : storedUnlock.length;
     const borrowerMap = readBorrowerResults();
-    const validBorrowerSlugs = new Set(BORROWERS.map((b) => b.slug));
+    const validBorrowerSlugs = new Set(storedUnlock);
     let finishedCount = 0;
     for (const [slug, entry] of Object.entries(borrowerMap)) {
       if (validBorrowerSlugs.has(slug) && entry && entry.status === 'finished') {
@@ -40,7 +49,7 @@ export function isFinalUnlocked(): boolean {
       }
     }
 
-    if (finishedCount !== REQUIRED_BORROWERS) {
+    if (finishedCount !== required) {
       return false;
     }
 

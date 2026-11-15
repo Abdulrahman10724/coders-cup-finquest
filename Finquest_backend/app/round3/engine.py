@@ -15,7 +15,16 @@ class CrisisRuleError(ValueError):
 
 
 def opening_state(baseline: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
-    """Build the canonical state only from persisted baseline and authored rules."""
+    """Build the canonical state only from persisted baseline and authored rules.
+
+    Round 3 opening liquidity (available) =
+      previous remaining liquidity (opening.unrestricted_cash)
+      + unused Round 2 lending allocation (baseline.remaining_treasury)
+      − committed_liquidity
+
+    Unused Round 2 allocation is treasury_amount − total_allocated and is stored
+    once as unallocated_round2_reserve. Re-entering Round 3 must not re-credit it.
+    """
     opening = config["opening"]
     total_allocated = money(baseline["total_allocated"])
     treasury = money(baseline.get("treasury_amount", total_allocated + money(baseline["remaining_treasury"])))
@@ -26,7 +35,7 @@ def opening_state(baseline: dict[str, Any], config: dict[str, Any]) -> dict[str,
     state = {
         "original_round2_treasury": treasury,
         "unrestricted_cash": money(opening["unrestricted_cash"]),
-        "unallocated_round2_reserve": money(baseline["remaining_treasury"]),
+        "unallocated_round2_reserve": remaining,
         "restricted_cash": money(opening["restricted_cash"]), "committed_liquidity": ZERO,
         "minimum_required_reserves": money(opening["minimum_required_reserves"]),
         "outstanding_withdrawals": money(opening["outstanding_withdrawals"]), "paid_withdrawals": ZERO,

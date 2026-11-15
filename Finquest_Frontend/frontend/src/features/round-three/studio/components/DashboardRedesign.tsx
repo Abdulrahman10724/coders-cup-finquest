@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BORROWERS,
   REQUIRED_ASSET_SALES,
@@ -47,6 +47,9 @@ export interface GringottsMainHallProps {
   assetLockedIn?: boolean;
   onAuditLedgerClick?: () => void;
   onFinalSubmissionClick?: () => void;
+  /** Round-2-funded borrowers only; defaults to the full catalog. */
+  borrowers?: typeof BORROWERS;
+  requiredBorrowers?: number;
 }
 
 interface MenuEntrySpec {
@@ -210,7 +213,14 @@ export default function DashboardRedesignScreen({
   reserves: propReserves,
   required: propRequired,
   onAuditLedgerClick,
+  borrowers: borrowersProp,
+  requiredBorrowers: requiredBorrowersProp,
 }: GringottsMainHallProps) {
+  const visibleBorrowers = borrowersProp ?? BORROWERS;
+  const requiredBorrowerFiles =
+    typeof requiredBorrowersProp === 'number'
+      ? requiredBorrowersProp
+      : REQUIRED_BORROWERS;
   const requiredReserves =
     typeof propRequired === 'number' && propRequired > 0
       ? propRequired
@@ -223,17 +233,24 @@ export default function DashboardRedesignScreen({
   const [auctionState, setAuctionState] = useState<PersistedAuctionState>(() =>
     readAuctionState()
   );
-  const [unlocked, setUnlocked] = useState<boolean>(() => isFinalUnlocked());
+  const [unlocked, setUnlocked] = useState<boolean>(() =>
+    isFinalUnlocked(requiredBorrowerFiles, visibleBorrowers.map((b) => b.slug)),
+  );
   const [finalSubmission, setFinalSubmission] =
     useState<FinalSubmissionRecord | null>(() => readFinalSubmission());
 
   // Re-evaluate all persisted tracks & unlock condition on storage events and screen focus
+  const unlockedSlugList = useMemo(
+    () => visibleBorrowers.map((b) => b.slug),
+    [visibleBorrowers],
+  );
+
   const syncAllStorage = useCallback(() => {
     setBorrowerResults(readBorrowerResults());
     setAuctionState(readAuctionState());
-    setUnlocked(isFinalUnlocked());
+    setUnlocked(isFinalUnlocked(requiredBorrowerFiles, unlockedSlugList));
     setFinalSubmission(readFinalSubmission());
-  }, []);
+  }, [requiredBorrowerFiles, unlockedSlugList]);
 
   useEffect(() => {
     syncAllStorage();
@@ -258,7 +275,7 @@ export default function DashboardRedesignScreen({
   }, [syncAllStorage]);
 
   // Compute live Track 01 (Borrowers) & Track 02 (Assets) counts and Galleons
-  const validBorrowerSlugs = new Set(BORROWERS.map((b) => b.slug));
+  const validBorrowerSlugs = new Set(visibleBorrowers.map((b) => b.slug));
   let finishedBorrowersCount = 0;
   let borrowerImmediateCash = 0;
 
@@ -275,7 +292,9 @@ export default function DashboardRedesignScreen({
   const assetProceedsGold =
     auctionState.status === 'sold' ? auctionState.cashRaised : 0;
 
-  const isTrack1Complete = finishedBorrowersCount >= REQUIRED_BORROWERS;
+  // Zero funded borrowers (TEST C) completes the recovery track immediately.
+  const isTrack1Complete =
+    requiredBorrowerFiles === 0 || finishedBorrowersCount >= requiredBorrowerFiles;
   const isTrack2Complete =
     auctionState.status === 'sold' && soldAssetsCount === REQUIRED_ASSET_SALES;
 
@@ -474,7 +493,7 @@ export default function DashboardRedesignScreen({
       title: 'BORROWER RECOVERY',
       backdropKey: 'borrowers',
       description: ROUND3_STATION_DESCRIPTIONS.borrowers,
-      statusLine: `${finishedBorrowersCount} / ${REQUIRED_BORROWERS} files closed · ${borrowerImmediateCash.toLocaleString()} G collected`,
+      statusLine: `${finishedBorrowersCount} / ${requiredBorrowerFiles} files closed · ${borrowerImmediateCash.toLocaleString()} G collected`,
       isComplete: isTrack1Complete,
       isLocked: false,
     },
@@ -611,7 +630,7 @@ export default function DashboardRedesignScreen({
         { type: 'middle', immediateCash: 60, futureCommitted: 30 },
         { type: 'bad', immediateCash: 25, futureCommitted: 0 },
       ];
-      BORROWERS.forEach((b, idx) => {
+      visibleBorrowers.forEach((b, idx) => {
         const sample = sampleEndings[idx % sampleEndings.length];
         demoMap[b.slug] = {
           status: 'finished',

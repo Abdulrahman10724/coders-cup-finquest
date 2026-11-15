@@ -177,6 +177,8 @@ export const financeApi = {
   finalize: (payload: { idempotency_key: string; expected_revision: number }) =>
     apiRequest<import("@/types/api").RoundTwoContract>("/round-2/finalize", { method: "POST", body: JSON.stringify(payload) }),
   contract: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundTwoContract>("/round-2/contract", { signal }),
+  handoff: (signal?: AbortSignal) =>
+    apiRequest<import("@/features/round-three/studio/round2-bridge").Round2Handoff>("/round-2/handoff", { signal }),
 };
 
 const treasuryQuery = (values: Record<string, string | undefined>) => {

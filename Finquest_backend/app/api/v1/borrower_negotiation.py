@@ -12,7 +12,7 @@ from app.repositories.borrower_negotiation import (
     assign_borrower,
     list_negotiation_records,
 )
-from app.round3.borrowers.round2_bridge import Round2LoanRecord, import_round2_loan
+from app.round3.borrowers.round2_bridge import Round2LoanRecord, import_round2_loan, sync_team_round2_loans
 from app.round3.borrowers.service import BorrowerService
 from app.schemas.borrower_negotiation import AssignmentSubmit, ChoiceSubmit, LoanImportSubmit, OfferSubmit, QuestionSubmit
 from app.services.round_access import round_access_dependency
@@ -30,7 +30,11 @@ def get_borrower_service(
     connection: psycopg.Connection = Depends(get_database),
     _access=Depends(round_three_access),
 ) -> BorrowerService:
-    return BorrowerService(PostgresBorrowerStore(connection, user))
+    store = PostgresBorrowerStore(connection, user)
+    # Idempotent unlock/import from the sealed Round 2 contract before any desk read.
+    with connection.transaction():
+        sync_team_round2_loans(connection, store.team_id())
+    return BorrowerService(store)
 
 
 def require_organizer(

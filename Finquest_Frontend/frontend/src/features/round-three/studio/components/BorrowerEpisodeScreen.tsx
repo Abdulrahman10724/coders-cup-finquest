@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BORROWERS,
   ROUND3_DEADLINE_DURATION_MS,
@@ -16,6 +16,7 @@ import {
   readBorrowerResults,
   writeBorrowerResult,
 } from '../state/borrowerResults';
+import { scaleEpisodeForContract } from '../round2-bridge';
 
 const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 const MAX_QUESTIONS_ALLOWED = 3;
@@ -23,6 +24,8 @@ const MAX_QUESTIONS_ALLOWED = 3;
 export interface BorrowerEpisodeScreenProps {
   slug: string;
   navigate: (to: string) => void;
+  borrowers?: import('../constants').BorrowerRecord[];
+  contract?: import('../round2-bridge').BorrowerContract | null;
 }
 
 interface DialogueHistoryItem {
@@ -270,9 +273,18 @@ function HoodedPortraitFallback({
 export default function BorrowerEpisodeScreen({
   slug,
   navigate,
+  borrowers: borrowersProp,
+  contract = null,
 }: BorrowerEpisodeScreenProps) {
-  const borrower = BORROWERS.find((b) => b.slug === slug) ?? null;
-  const episode = borrower ? BORROWER_EPISODES[borrower.slug] ?? null : null;
+  const borrowerList = borrowersProp ?? BORROWERS;
+  const borrower = borrowerList.find((b) => b.slug === slug) ?? null;
+  const episode = useMemo(() => {
+    if (!borrower) return null;
+    if (contract && contract.outstandingBalance > 0) {
+      return scaleEpisodeForContract(borrower.slug, contract.outstandingBalance);
+    }
+    return BORROWER_EPISODES[borrower.slug] ?? null;
+  }, [borrower, contract]);
 
   // Shared timestamp-based countdown (same deadline constant & storage key as dashboard & desk)
   const [deadlineTimestamp] = useState<number>(() => {

@@ -21,15 +21,16 @@ def action(kind,**values): return {"kind":kind,**values}
 def test_opening_gameplay_reconciles_round2_and_internal_vaults(config):
     state=bank(config)
     assert state["loan_exposure"]==Decimal("200")
-    assert state["vault_balances"]["cash-vault"]==Decimal("300")
+    # Previous remaining liquidity (story / Round 3 opening) is 200 G; unused R2 reserve is 200 G.
+    assert state["vault_balances"]["cash-vault"]==Decimal("200")
     assert state["vault_balances"]["reserve-vault"]==Decimal("200")
-    assert sum(state["vault_balances"].values())==Decimal("600") # includes restricted 100
+    assert sum(state["vault_balances"].values())==Decimal("500") # includes restricted 100
 
 def test_gold_flow_conserves_principal_charges_fee_and_enforces_capacity(config):
     state=bank(config); before=sum(state["vault_balances"].values())
     after,ledger=simulate(state,[action("route_gold",resource_id="cash-junction",source_id="cash-vault",target_id="junction",amount="100")],config,chapter_key="bells-of-gringotts",turn=1)
     assert sum(after["vault_balances"].values())==before-Decimal("2")
-    assert after["unrestricted_cash"]==Decimal("298")
+    assert after["unrestricted_cash"]==Decimal("198")
     assert ledger[0]["entry_type"]=="gold_transfer_committed"
     with pytest.raises(CrisisRuleError,match="capacity"):
         simulate(state,[action("route_gold",resource_id="cash-junction",source_id="cash-vault",target_id="junction",amount="221")],config,chapter_key="bells-of-gringotts",turn=1)
@@ -57,11 +58,11 @@ def test_recovery_and_auction_settle_only_on_authoritative_turn(config):
     state=bank(config)
     recovery,_=simulate(state,[action("recover_debt",borrower_id="65000000-0000-4000-8000-000000000001",option_id="restructure")],config,chapter_key="broken-promises",turn=1)
     auction,_=simulate(recovery,[action("sell_asset",asset_key="archive-bond")],config,chapter_key="broken-promises",turn=1)
-    assert auction["principal_recovered"]==0 and auction["unrestricted_cash"]==Decimal("298")
+    assert auction["principal_recovered"]==0 and auction["unrestricted_cash"]==Decimal("198")
     turn2,_=advance_turn(auction,config,1); assert turn2["principal_recovered"]==0
     turn3,events=advance_turn(turn2,config,2)
     assert turn3["principal_recovered"]==Decimal("85")
-    assert turn3["unrestricted_cash"]==Decimal("440") # 298 + 85 + net auction 57
+    assert turn3["unrestricted_cash"]==Decimal("340") # 198 + 85 + net auction 57
     assert {event["type"] for event in events}=={"loan_recovery_settled","asset_proceeds_settled","threat_resolved"}
     assert turn3["resolved_threats"][0]["protected"] is False
 
@@ -84,7 +85,7 @@ def test_station_contract_is_frontend_ready_and_chapter_locked(config):
 
 def test_objectives_are_facts_not_judge_scores(config):
     state=bank(config); results=objective_results(state,config["chapters"][0]["objectives"])
-    assert results==[{"key":"liquidity-floor","metric":"available_liquidity","actual":Decimal("500"),"threshold":Decimal("75"),"status":"met"}]
+    assert results==[{"key":"liquidity-floor","metric":"available_liquidity","actual":Decimal("400"),"threshold":Decimal("75"),"status":"met"}]
 
 def test_future_threat_is_hidden_then_resolves_deterministically(config):
     state=bank(config)

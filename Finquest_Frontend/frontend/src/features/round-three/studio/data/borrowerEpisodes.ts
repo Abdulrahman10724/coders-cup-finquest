@@ -243,18 +243,25 @@ const ELARA_VANCE_EPISODE: Episode = {
   ],
 };
 
-function createPlaceholderEpisode(
+function roundRecoveryCash(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  if (value >= 1000) return Math.round(value / 1000) * 1000;
+  if (value >= 10) return Math.round(value);
+  return Math.round(value * 100) / 100;
+}
+
+export function createPlaceholderEpisode(
   slug: string,
   name: string,
   company: string,
   tone: string,
   outstandingGalleons: number
 ): Episode {
-  const goodImmediate = Math.round((outstandingGalleons * 0.5) / 1000) * 1000;
-  const goodFuture = Math.round((outstandingGalleons * 0.28) / 1000) * 1000;
-  const midImmediate = Math.round((outstandingGalleons * 0.25) / 1000) * 1000;
-  const midFuture = Math.round((outstandingGalleons * 0.25) / 1000) * 1000;
-  const badImmediate = Math.round((outstandingGalleons * 0.22) / 1000) * 1000;
+  const goodImmediate = roundRecoveryCash(outstandingGalleons * 0.5);
+  const goodFuture = roundRecoveryCash(outstandingGalleons * 0.28);
+  const midImmediate = roundRecoveryCash(outstandingGalleons * 0.25);
+  const midFuture = roundRecoveryCash(outstandingGalleons * 0.25);
+  const badImmediate = roundRecoveryCash(outstandingGalleons * 0.22);
 
   return {
     slug,

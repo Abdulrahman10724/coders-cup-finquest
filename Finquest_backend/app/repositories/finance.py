@@ -655,25 +655,41 @@ class FinanceRepository:
         for line in contract["lines"]:
             authoritative = line.get("authoritative_calculations") or {}
             row = metadata[line["borrower_id"]]
+            allocated = line["approved_amount"]
+            total_repayment = authoritative.get("total_repayment", allocated)
             borrowers.append({
                 "borrowerId": row["borrower_key"], "borrowerName": row["display_name"],
-                "decision": line["decision"], "allocatedAmount": line["approved_amount"],
+                "decision": line["decision"], "allocatedAmount": allocated,
                 "annualInterestRate": line.get("annual_interest_rate"), "durationMonths": line.get("duration_months"),
                 "monthlyInstalment": authoritative.get("monthly_instalment", "0"),
                 "totalInterest": authoritative.get("total_interest", "0"),
+                "totalRepayment": total_repayment,
+                "outstandingBalance": total_repayment if Decimal(str(allocated or 0)) > 0 else "0",
                 "adjustedPD": authoritative.get("adjusted_pd_percent", "0"),
                 "LGD": authoritative.get("lgd_percent", "0"), "ECL": authoritative.get("ecl", "0"),
                 "expectedNetProfit": authoritative.get("expected_net_profit", "0"),
             })
         evaluation = contract.get("portfolio_evaluation") or {}
+        treasury = Decimal(str(contract["treasury_amount"]))
+        allocated_total = Decimal(str(contract["total_allocated"]))
+        remaining = Decimal(str(contract["remaining_treasury"]))
         return {
             "schemaVersion": "round2-handoff-v1", "teamId": contract["team_id"],
             "round2SubmissionId": contract["id"], "scenarioVersion": scenario[0]["version"],
             "rulesetVersion": contract["ruleset_version"], "totalAllocated": contract["total_allocated"],
             "remainingTreasury": contract["remaining_treasury"],
+            "round2MaxAllocation": contract["treasury_amount"],
+            "unusedRound2Allocation": remaining,
             "approvedBorrowerCount": evaluation.get("approved_borrower_count", 0),
             "rejectedBorrowerCount": evaluation.get("rejected_borrower_count", 0),
             "finalizedAt": contract["finalized_at"], "borrowers": borrowers,
+            # Convenience for Round 3 consumers: unused lending capacity cannot exceed the R2 cap.
+            "round3CarryForwardHint": {
+                "previousRemainingLiquiditySource": "crisis_opening.unrestricted_cash",
+                "unusedRound2Allocation": str(remaining),
+                "formula": "opening_liquidity = previous_remaining + (round2_max_allocation - total_allocated)",
+                "reconciles": treasury == allocated_total + remaining,
+            },
         }
 
     def results_after_release(self) -> dict:

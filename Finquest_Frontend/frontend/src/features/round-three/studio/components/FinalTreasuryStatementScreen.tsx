@@ -40,6 +40,9 @@ function readSharedDeadline(): number {
 
 interface FinalTreasuryStatementScreenProps {
   navigate: (to: string) => void;
+  borrowers?: typeof BORROWERS;
+  requiredBorrowers?: number;
+  openingReserves?: number;
 }
 
 type SealCeremonyPhase =
@@ -120,9 +123,24 @@ function LedgerCoverWaxSealSvg() {
 
 export default function FinalTreasuryStatementScreen({
   navigate,
+  borrowers: borrowersProp,
+  requiredBorrowers,
+  openingReserves,
 }: FinalTreasuryStatementScreenProps) {
+  const visibleBorrowers = borrowersProp ?? BORROWERS;
+  const openingCash =
+    typeof openingReserves === 'number' && Number.isFinite(openingReserves)
+      ? openingReserves
+      : ROUND3_OPENING_RESERVES;
   const initialExistingSubmission = useMemo(() => readFinalSubmission(), []);
-  const unlockedOnMount = useMemo(() => isFinalUnlocked(), []);
+  const unlockedOnMount = useMemo(
+    () =>
+      isFinalUnlocked(
+        requiredBorrowers,
+        visibleBorrowers.map((b) => b.slug),
+      ),
+    [requiredBorrowers, visibleBorrowers],
+  );
 
   // Access guard: if !isFinalUnlocked() and no submission exists, redirect to /round-3/dashboard
   useEffect(() => {
@@ -185,9 +203,9 @@ export default function FinalTreasuryStatementScreen({
   const borrowerResultsMap = useMemo(() => readBorrowerResults(), []);
   const auctionState = useMemo(() => readAuctionState(), []);
 
-  // Build the 6 borrower rows in standard BORROWERS order
+  // Build borrower rows for Round-2-funded borrowers only
   const borrowerRows = useMemo(() => {
-    return BORROWERS.map((b) => {
+    return visibleBorrowers.map((b) => {
       const entry = borrowerResultsMap[b.slug];
       const immediate =
         entry && typeof entry.immediateCash === 'number'
@@ -211,7 +229,7 @@ export default function FinalTreasuryStatementScreen({
         endingType,
       };
     });
-  }, [borrowerResultsMap]);
+  }, [borrowerResultsMap, visibleBorrowers]);
 
   const sumImmediate = useMemo(() => {
     if (submission) return submission.borrowerCash;
@@ -271,8 +289,8 @@ export default function FinalTreasuryStatementScreen({
 
   const totalReserves = useMemo(() => {
     if (submission) return submission.total;
-    return ROUND3_OPENING_RESERVES + sumImmediate + sumAssetProceeds;
-  }, [submission, sumAssetProceeds, sumImmediate]);
+    return openingCash + sumImmediate + sumAssetProceeds;
+  }, [openingCash, submission, sumAssetProceeds, sumImmediate]);
 
   // Escape key cancels confirmation modal
   useEffect(() => {
@@ -300,7 +318,7 @@ export default function FinalTreasuryStatementScreen({
       futureInstalments: sumFuture,
       assetProceeds: sumAssetProceeds,
       soldSlugs: activeSoldSlugs,
-      total: ROUND3_OPENING_RESERVES + sumImmediate + sumAssetProceeds,
+      total: openingCash + sumImmediate + sumAssetProceeds,
     };
 
     // Step 1: Close book cover (600ms)

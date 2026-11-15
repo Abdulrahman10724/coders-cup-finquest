@@ -3,6 +3,7 @@
 /**
  * Hosts the round3-frontend studio screens inside FinQuest Round 3.
  * Navigation uses Next.js App Router; reserves/targets come from the live desk API when available.
+ * Borrower availability and contract amounts come from the team's finalized Round 2 handoff.
  */
 import { useCallback, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -14,11 +15,13 @@ import AssetInvestigationRecordScreen from "./studio/components/AssetInvestigati
 import FinalTreasuryStatementScreen from "./studio/components/FinalTreasuryStatementScreen";
 import { getAssetRecordBySlug } from "./studio/data/auctionLots";
 import { useRound3Desk } from "./use-round3-desk";
+import { useRound2Bridge } from "./use-round2-bridge";
 
 export function RoundThreeStudioHost() {
   const pathname = usePathname() || "/round-3/dashboard";
   const router = useRouter();
   const { desk } = useRound3Desk(true);
+  const bridge = useRound2Bridge(true);
 
   const navigate = useCallback(
     (to: string) => {
@@ -44,22 +47,63 @@ export function RoundThreeStudioHost() {
       required,
       agreements,
       sales,
-      borrowerLockedIn: desk.inbox.borrowers.length > 0 && desk.inbox.borrowers.every((b) => b.closed),
+      borrowerLockedIn:
+        desk.inbox.borrowers.length > 0 && desk.inbox.borrowers.every((b) => b.closed),
       assetLockedIn: Boolean(desk.liquidity.completed),
     };
   }, [desk]);
 
+  const unlockedSet = useMemo(
+    () => (bridge.unlockedSlugs ? new Set(bridge.unlockedSlugs) : null),
+    [bridge.unlockedSlugs],
+  );
+
   if (pathname === "/round-3/final" || pathname === "/round-3/review") {
-    return <FinalTreasuryStatementScreen navigate={navigate} />;
+    return (
+      <FinalTreasuryStatementScreen
+        navigate={navigate}
+        borrowers={bridge.borrowers}
+        requiredBorrowers={bridge.requiredBorrowers}
+        openingReserves={
+          deskProps.reserves != null && Number.isFinite(deskProps.reserves)
+            ? Number(deskProps.reserves)
+            : undefined
+        }
+      />
+    );
   }
 
   if (pathname === "/round-3/borrowers") {
-    return <BorrowersDeskScreen navigate={navigate} />;
+    return (
+      <BorrowersDeskScreen
+        navigate={navigate}
+        borrowers={bridge.borrowers}
+        contracts={bridge.contracts}
+      />
+    );
   }
 
   if (pathname.startsWith("/round-3/borrowers/")) {
     const slug = pathname.replace("/round-3/borrowers/", "").split("/")[0] ?? "";
-    return <BorrowerEpisodeScreen slug={slug} navigate={navigate} />;
+    // Block direct URL access to borrowers that received zero Round 2 funding.
+    if (unlockedSet && slug && !unlockedSet.has(slug)) {
+      return (
+        <BorrowersDeskScreen
+          navigate={navigate}
+          borrowers={bridge.borrowers}
+          contracts={bridge.contracts}
+        />
+      );
+    }
+    const contract = bridge.contracts.find((c) => c.slug === slug) ?? null;
+    return (
+      <BorrowerEpisodeScreen
+        slug={slug}
+        navigate={navigate}
+        borrowers={bridge.borrowers}
+        contract={contract}
+      />
+    );
   }
 
   if (pathname === "/round-3/assets" || pathname === "/round-3/assets/briefing") {
@@ -79,5 +123,12 @@ export function RoundThreeStudioHost() {
     );
   }
 
-  return <DashboardRedesignScreen navigate={navigate} {...deskProps} />;
+  return (
+    <DashboardRedesignScreen
+      navigate={navigate}
+      {...deskProps}
+      borrowers={bridge.borrowers}
+      requiredBorrowers={bridge.requiredBorrowers}
+    />
+  );
 }

@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from app.core.security import AuthenticatedUser
 from app.repositories.finance import FinanceRepository
+from app.round3.borrowers.round2_bridge import sync_team_round2_loans
 from app.round3.engine import CrisisRuleError, available_liquidity, opening_state, simulate
 from app.round3.living_vault import LivingVaultError, advance_turn as advance_game_turn, objective_results, station_contract
 
@@ -67,6 +68,9 @@ class Round3Repository:
             columns="session_id,original_round2_treasury,unrestricted_cash,unallocated_round2_reserve,restricted_cash,minimum_required_reserves,outstanding_withdrawals,loan_exposure,"+",".join(json_keys)
             values=(session["id"],initial["original_round2_treasury"],initial["unrestricted_cash"],initial["unallocated_round2_reserve"],initial["restricted_cash"],initial["minimum_required_reserves"],initial["outstanding_withdrawals"],initial["loan_exposure"],*[Jsonb(self._snapshot(initial[key])) for key in json_keys])
             state=self.connection.execute(f"insert into public.round3_financial_states({columns}) values({','.join(['%s']*len(values))}) returning *",values).fetchone()
+            # Idempotent Round 2 → Round 3 borrower unlock + actual loan import.
+            # Does not alter liquidity; opening cash already includes unused R2 allocation.
+            sync_team_round2_loans(self.connection, team)
             return self._response({**session,**state},scenario)
     def state(self, scenario_id):
         scenario=self.scenario(scenario_id); row=self._session(scenario_id)
