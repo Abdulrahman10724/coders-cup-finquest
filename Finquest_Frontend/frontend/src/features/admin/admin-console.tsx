@@ -831,18 +831,40 @@ function RoundOneReview({ value }: { value: unknown }) {
               <strong>Evidence Files Attached: </strong>
               {rows(item.files).length
                 ? rows(item.files).map((f) => (
-                    <span key={text(f.id)} style={{
-                      display: "inline-block",
-                      background: "rgba(30, 41, 59, 0.7)",
-                      border: "1px solid #334155",
-                      padding: "2px 8px",
-                      borderRadius: "4px",
-                      marginRight: "6px",
-                      color: "#38bdf8",
-                      fontSize: "0.75rem"
-                    }}>
-                      📁 {text(f.original_filename)} ({Math.round(Number(f.size_bytes ?? 0) / 1024)} KB)
-                    </span>
+                    <button
+                      key={text(f.id)}
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const data = await adminApi.submissionFileDownloadUrl(text(f.id));
+                          const a = document.createElement("a");
+                          a.href = data.url;
+                          a.download = data.filename || text(f.original_filename, "cleaned_ledger.csv");
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                        } catch (e) {
+                          alert(e instanceof Error ? e.message : "Failed to download submission file.");
+                        }
+                      }}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        background: "rgba(13, 148, 136, 0.2)",
+                        border: "1px solid #14b8a6",
+                        padding: "3px 10px",
+                        borderRadius: "4px",
+                        marginRight: "6px",
+                        color: "#2dd4bf",
+                        fontSize: "0.78rem",
+                        cursor: "pointer",
+                        fontWeight: 600,
+                      }}
+                      title="Click to download the actual submitted cleaned ledger file"
+                    >
+                      <span>📥 <strong>{text(f.original_filename)}</strong> ({Math.max(1, Math.round(Number(f.size_bytes ?? 0) / 1024))} KB)</span>
+                    </button>
                   ))
                 : "None"}
             </div>

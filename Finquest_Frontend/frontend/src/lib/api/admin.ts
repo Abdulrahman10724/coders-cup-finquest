@@ -106,6 +106,8 @@ export const adminApi = {
   control: (roundId: string, payload: { action: string; expected_revision: number; reason: string; extension_minutes?: number }) =>
     apiRequest<RoundControl>(`/admin/round-control/${roundId}`, { method: "POST", body: JSON.stringify(payload) }),
   review: (teamId: string) => apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}/submissions`),
+  submissionFileDownloadUrl: (fileId: string) =>
+    apiRequest<{ url: string; filename: string }>(`/admin/submissions/files/${fileId}/download-url`),
   judging: (teamId: string, roundId: string) => apiRequest<Record<string, unknown>>(`/admin/judging?team_id=${encodeURIComponent(teamId)}&round_id=${encodeURIComponent(roundId)}`),
   saveEvaluation: (assignmentId: string, payload: { scores: Record<string, string>; comments: string; expected_revision: number | null; submit: boolean }) =>
     apiRequest<Record<string, unknown>>(`/admin/judging/${assignmentId}`, { method: "PUT", body: JSON.stringify(payload) }),

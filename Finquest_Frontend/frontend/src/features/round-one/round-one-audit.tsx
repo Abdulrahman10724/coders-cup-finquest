@@ -626,7 +626,6 @@ export function RoundOneAuditInterface({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const stage8FileInputRef = useRef<HTMLInputElement>(null);
   const pipelineFileInputRef = useRef<HTMLInputElement>(null);
-  const workbenchCsvInputRef = useRef<HTMLInputElement>(null);
   const answerInputId = useId();
 
   // Safely clamped activeStepIndex and activeQuestion — GUARANTEED never undefined
@@ -932,7 +931,7 @@ export function RoundOneAuditInterface({
 
     try {
       const formData = new FormData();
-      formData.set("file", file);
+      formData.append("file", file, file.name);
       await apiRequest(`/submissions/${challengeId}/files`, { method: "POST", body: formData });
       setUploadStatus(`✓ ${file.name} attached to vault.`);
     } catch {
@@ -947,15 +946,15 @@ export function RoundOneAuditInterface({
     const file = new File([blob], "cleaned_ledger.csv", { type: "text/csv" });
     setUploadedFile(file);
     playSound("seal");
-    setWorkbenchNotice(`✓ Generated cleaned_ledger.csv (${generatedEvidenceCsv.rowCount} rows) attached as Stage 8 Evidence!`);
+    setWorkbenchNotice(`✓ Generated cleaned_ledger.csv attached as Stage 8 Evidence!`);
 
     try {
       const formData = new FormData();
-      formData.set("file", file);
+      formData.append("file", file, "cleaned_ledger.csv");
       await apiRequest(`/submissions/${challengeId}/files`, { method: "POST", body: formData });
-      setUploadStatus(`✓ cleaned_ledger.csv (${generatedEvidenceCsv.rowCount} rows) attached to vault.`);
+      setUploadStatus(`✓ cleaned_ledger.csv attached to vault.`);
     } catch {
-      setUploadStatus(`Locally attached: cleaned_ledger.csv (${generatedEvidenceCsv.rowCount} rows)`);
+      setUploadStatus(`Locally attached: cleaned_ledger.csv`);
     }
   }
 
@@ -1178,6 +1177,24 @@ export function RoundOneAuditInterface({
     playSound("seal");
 
     try {
+      // 0. Ensure evidence file is uploaded to the backend before final seal
+      let fileToUpload = uploadedFile;
+      if (!fileToUpload && generatedEvidenceCsv) {
+        const blob = new Blob([generatedEvidenceCsv.content], { type: "text/csv;charset=utf-8;" });
+        fileToUpload = new File([blob], "cleaned_ledger.csv", { type: "text/csv" });
+        setUploadedFile(fileToUpload);
+      }
+
+      if (fileToUpload) {
+        try {
+          const formData = new FormData();
+          formData.append("file", fileToUpload, fileToUpload.name || "cleaned_ledger.csv");
+          await apiRequest(`/submissions/${challengeId}/files`, { method: "POST", body: formData });
+        } catch (uploadErr) {
+          console.warn("Evidence upload prior to finalize:", uploadErr);
+        }
+      }
+
       // 1. Await draft save first (with single official workbenchCode)
       await saveDraftAsync(questions);
 
@@ -1324,6 +1341,7 @@ export function RoundOneAuditInterface({
     a.href = url;
     a.download = target.filename || "cleaned_ledger.csv";
     document.body.appendChild(a);
+    a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     setWorkbenchNotice(`Downloaded ${target.filename} to your computer.`);
@@ -2193,35 +2211,9 @@ export function RoundOneAuditInterface({
                     title="Attach generated cleaned_ledger.csv directly as Stage 8 Evidence"
                   >
                     <FileSpreadsheet size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
-                    <span>Attach Cleaned CSV to Stage 8 ({generatedEvidenceCsv.rowCount} rows)</span>
+                    <span>Attach Cleaned CSV to Stage 8</span>
                   </button>
                 ) : null}
-
-                {/* Attach Local CSV from PC */}
-                <input
-                  ref={workbenchCsvInputRef}
-                  type="file"
-                  accept=".csv"
-                  style={{ display: "none" }}
-                  disabled={isSubmitted}
-                  onChange={(e) => {
-                    void handleFileUpload(e.target.files);
-                    if (e.target.files?.[0]) {
-                      setWorkbenchNotice(`✓ Attached ${e.target.files[0].name} to Stage 8 Evidence!`);
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="r1-wb-btn-attach"
-                  style={{ background: "#1e293b", borderColor: "#94a3b8", color: "#f1f5f9" }}
-                  onClick={() => workbenchCsvInputRef.current?.click()}
-                  disabled={isSubmitted}
-                  title="Attach a CSV file (.csv) from your computer to Stage 8 Evidence"
-                >
-                  <Paperclip size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
-                  <span>Attach CSV</span>
-                </button>
 
                 <button
                   type="button"
@@ -2270,117 +2262,83 @@ export function RoundOneAuditInterface({
               {/* Right Column: Terminal Console */}
               <div className="r1-wb-inspector-pane">
                 <div className="r1-wb-tabs-bar">
-                  <button
-                    type="button"
-                    className={`r1-wb-tab-btn ${workbenchTab === "console" ? "active" : ""}`}
-                    onClick={() => setWorkbenchTab("console")}
-                  >
+                  <div className="r1-wb-tab-btn active" style={{ cursor: "default" }}>
                     Terminal Output {workbenchOutput?.exitCode === 0 ? "✓" : ""}
-                  </button>
-                  <button
-                    type="button"
-                    className={`r1-wb-tab-btn ${workbenchTab === "dataset" ? "active" : ""}`}
-                    onClick={() => setWorkbenchTab("dataset")}
-                  >
-                    Dataset (1,067 rows mounted)
-                  </button>
+                  </div>
                 </div>
 
                 <div className="r1-wb-tab-content">
-                  {workbenchTab === "console" ? (
-                    <div className="r1-wb-terminal">
-                      <div className="r1-terminal-meta">
-                        <span>
-                          <strong>Runtime:</strong> Isolated CPython 3.12+ (Gringotts Workbench)
-                        </span>
-                        {workbenchOutput ? (
-                          <span
-                            className={`r1-terminal-status ${
-                              workbenchOutput.exitCode === 0 ? "success" : "error"
-                            }`}
-                          >
-                            Exit Code: {workbenchOutput.exitCode} · {workbenchOutput.durationMs}ms
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {workbenchOutput?.stdout ? (
-                        <div className="r1-terminal-stdout">{workbenchOutput.stdout}</div>
-                      ) : null}
-
-                      {workbenchOutput?.stderr ? (
-                        <div className="r1-terminal-stderr">{workbenchOutput.stderr}</div>
-                      ) : null}
-
-                      {exportedCsvFiles.length > 0 ? (
-                        <div
-                          style={{
-                            marginTop: "0.9rem",
-                            padding: "0.75rem 0.9rem",
-                            background: "rgba(20, 73, 68, 0.35)",
-                            border: "1px solid #38b2a3",
-                            borderRadius: "6px",
-                            display: "grid",
-                            gap: "0.5rem",
-                          }}
+                  <div className="r1-wb-terminal">
+                    <div className="r1-terminal-meta">
+                      <span>
+                        <strong>Runtime:</strong> Isolated CPython 3.12+ (Gringotts Workbench)
+                      </span>
+                      {workbenchOutput ? (
+                        <span
+                          className={`r1-terminal-status ${
+                            workbenchOutput.exitCode === 0 ? "success" : "error"
+                          }`}
                         >
-                          <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "#9ffcf0", letterSpacing: "0.05em" }}>
-                            EXPORTED CSV ARTIFACTS ({exportedCsvFiles.length})
-                          </div>
-                          {exportedCsvFiles.map((file) => (
-                            <div
-                              key={file.filename}
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                flexWrap: "wrap",
-                                gap: "0.5rem",
-                                fontSize: "0.78rem",
-                                color: "#e2f8f3",
-                              }}
-                            >
-                              <span>
-                                <strong>{file.filename}</strong> · {file.row_count} rows ·{" "}
-                                {Math.max(1, Math.round(file.size_bytes / 1024))} KB
-                              </span>
-                              <div style={{ display: "flex", gap: "0.45rem" }}>
-                                <button
-                                  type="button"
-                                  className="r1-btn-view-code"
-                                  onClick={() => handleDownloadExportedCsv(file)}
-                                >
-                                  <Download size={11} style={{ display: "inline", marginRight: "4px" }} />
-                                  Download CSV
-                                </button>
-                              </div>
-                            </div>
-                          ))}
+                          Exit Code: {workbenchOutput.exitCode} · {workbenchOutput.durationMs}ms
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {workbenchOutput?.stdout ? (
+                      <div className="r1-terminal-stdout">{workbenchOutput.stdout}</div>
+                    ) : null}
+
+                    {workbenchOutput?.stderr ? (
+                      <div className="r1-terminal-stderr">{workbenchOutput.stderr}</div>
+                    ) : null}
+
+                    {exportedCsvFiles.length > 0 ? (
+                      <div
+                        style={{
+                          marginTop: "0.9rem",
+                          padding: "0.75rem 0.9rem",
+                          background: "rgba(20, 73, 68, 0.35)",
+                          border: "1px solid #38b2a3",
+                          borderRadius: "6px",
+                          display: "grid",
+                          gap: "0.5rem",
+                        }}
+                      >
+                        <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "#9ffcf0", letterSpacing: "0.05em" }}>
+                          EXPORTED CSV ARTIFACTS ({exportedCsvFiles.length})
                         </div>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <div className="r1-wb-dataset-inspector">
-                      <div className="r1-wb-dataset-info">
-                        <span>
-                          <strong>gringotts_ledger_r1.csv</strong> · 1,067 records
-                        </span>
-                        <button
-                          type="button"
-                          className="r1-btn-view-code"
-                          onClick={handleDownloadCSV}
-                        >
-                          <Download size={11} style={{ display: "inline", marginRight: "3px" }} />
-                          Download CSV
-                        </button>
+                        {exportedCsvFiles.map((file) => (
+                          <div
+                            key={file.filename}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: "0.5rem",
+                              fontSize: "0.78rem",
+                              color: "#e2f8f3",
+                            }}
+                          >
+                            <span>
+                              <strong>{file.filename}</strong> · {file.row_count} rows ·{" "}
+                              {Math.max(1, Math.round(file.size_bytes / 1024))} KB
+                            </span>
+                            <div style={{ display: "flex", gap: "0.45rem" }}>
+                              <button
+                                type="button"
+                                className="r1-btn-view-code"
+                                onClick={() => handleDownloadExportedCsv(file)}
+                              >
+                                <Download size={11} style={{ display: "inline", marginRight: "4px" }} />
+                                Download CSV
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                      <div style={{ padding: "1rem", fontFamily: "var(--r1-font-mono)", fontSize: "0.78rem", color: "#cbd5e1", lineHeight: 1.6 }}>
-                        The master dataset is accessible directly by opening <code>gringotts_ledger_r1.csv</code> in your Python script.
-                        <br /><br />
-                        Columns: <code>tx_code, tx_date, vault_id, account_holder, counterparty_entity, tx_type, amount_galleons, balance_before, balance_after</code>
-                      </div>
-                    </div>
-                  )}
+                    ) : null}
+                  </div>
                 </div>
               </div>
             </div>
@@ -2553,36 +2511,58 @@ export function RoundOneAuditInterface({
             <div style={{ display: "flex", gap: "0.75rem", width: "100%", justifyContent: "center" }}>
               <Link
                 href="/dashboard"
-                className="r1-prev-question-btn"
                 style={{
                   flex: 1,
+                  height: "44px",
                   display: "inline-flex",
                   justifyContent: "center",
                   alignItems: "center",
                   textDecoration: "none",
                   whiteSpace: "nowrap",
                   textAlign: "center",
-                  padding: "10px 16px",
-                  fontSize: "0.85rem",
+                  padding: "0 18px",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  fontFamily: "var(--r1-font-sans)",
+                  letterSpacing: "0.04em",
+                  textTransform: "uppercase",
+                  background: "linear-gradient(180deg, #3d2f21 0%, #241b12 100%)",
+                  color: "#ecd9b7",
+                  border: "1.5px solid #8b6538",
+                  borderRadius: "5px",
+                  boxShadow: "0 2px 6px rgba(0, 0, 0, 0.4)",
+                  cursor: "pointer",
                   boxSizing: "border-box",
+                  transition: "all 0.15s ease",
                 }}
               >
                 Return to Vault Dashboard
               </Link>
               <button
                 type="button"
-                className="r1-prev-question-btn"
                 onClick={() => setIsCompletionOpen(false)}
                 style={{
                   flex: 1,
+                  height: "44px",
                   display: "inline-flex",
                   justifyContent: "center",
                   alignItems: "center",
                   whiteSpace: "nowrap",
                   textAlign: "center",
-                  padding: "10px 16px",
-                  fontSize: "0.85rem",
+                  padding: "0 18px",
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                  fontFamily: "var(--r1-font-sans)",
+                  letterSpacing: "0.04em",
+                  textTransform: "uppercase",
+                  background: "linear-gradient(180deg, #3d2f21 0%, #241b12 100%)",
+                  color: "#ecd9b7",
+                  border: "1.5px solid #8b6538",
+                  borderRadius: "5px",
+                  boxShadow: "0 2px 6px rgba(0, 0, 0, 0.4)",
+                  cursor: "pointer",
                   boxSizing: "border-box",
+                  transition: "all 0.15s ease",
                 }}
               >
                 View Sealed Dossier
