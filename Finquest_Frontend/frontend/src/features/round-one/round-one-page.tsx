@@ -17,6 +17,7 @@ export function RoundOnePageClient() {
     try {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get("cinematic") === "true") return true;
+      if (urlParams.get("cinematic") === "false") return false;
       const seen = sessionStorage.getItem(`finquest_r1_cinematic_seen_${summary?.id || "r1"}`);
       return !seen;
     } catch {
@@ -27,6 +28,11 @@ export function RoundOnePageClient() {
   const handleCinematicComplete = () => {
     try {
       sessionStorage.setItem(`finquest_r1_cinematic_seen_${summary?.id || "r1"}`, "true");
+      if (typeof window !== "undefined" && window.history?.replaceState) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("cinematic");
+        window.history.replaceState({}, "", url.pathname + (url.search ? url.search : ""));
+      }
     } catch {
       // ignore
     }

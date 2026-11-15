@@ -2617,7 +2617,7 @@ export function RoundOneAuditInterface({
 
           <div style={{ display: "flex", justifyContent: "center", marginBottom: "0.75rem" }}>
             <img
-              src="/assets/gringotts-lion-crest-hd.png"
+              src="/assets/gringotts-welcome-shield.svg"
               alt="Gringotts Crest"
               style={{ width: "64px", height: "68px", objectFit: "contain", filter: "drop-shadow(0 3px 6px rgba(0,0,0,0.4))" }}
             />

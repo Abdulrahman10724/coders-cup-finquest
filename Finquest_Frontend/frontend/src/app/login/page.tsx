@@ -63,33 +63,22 @@ export default function LoginPage() {
           </div>
         </aside>
 
-        {/* Right Credentials Card: Beautiful, Centered, Ornate Parchment */}
-        <section className="login-card-wrapper" aria-label="Credentials Verification Card">
-          <div className="login-card-parchment">
-            {/* Ultra-Sharp Emerald Wax Seal at Top */}
-            <div className="login-card-seal-container" aria-hidden="true">
-              <Image
-                src="/assets/gringotts-emerald-seal-ultra.svg"
-                alt="Gringotts Bank Emerald Wax Seal"
-                width={78}
-                height={78}
-                priority
-                className="login-card-seal-img"
-              />
-            </div>
+        {/* Bottom Left Corner "N" Compass Logo Button */}
+        <div className="login-corner-compass-block" aria-hidden="true">
+          <span className="login-compass-badge">N</span>
+        </div>
 
-            {/* Card Header */}
-            <div className="login-card-header-clean">
-              <p className="login-card-kicker">IDENTITY VERIFICATION</p>
-              <h2 className="login-card-heading">ENTER YOUR CREDENTIALS</h2>
-              <p className="login-card-subtext">
-                Access is monitored and recorded in the official audit ledger.
-              </p>
-            </div>
-
-            {/* Form: Center-aligned fields & button */}
-            <LoginForm />
+        {/* Right Certificate Card Inner Stage: Perfectly Centered */}
+        <section className="login-certificate-stage" aria-label="Credentials Verification Card">
+          <div className="login-card-header-clean">
+            <p className="login-card-kicker">IDENTITY VERIFICATION</p>
+            <h2 className="login-card-heading">ENTER YOUR CREDENTIALS</h2>
+            <p className="login-card-subtext">
+              Access is monitored and recorded in the official audit ledger.
+            </p>
           </div>
+
+          <LoginForm />
         </section>
       </div>
     </main>

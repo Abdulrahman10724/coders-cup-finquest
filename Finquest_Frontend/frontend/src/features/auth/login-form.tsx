@@ -160,7 +160,7 @@ export function LoginForm() {
         ) : (
           <span className="login-submit-content">
             <Key size={15} className="login-submit-key-icon" aria-hidden="true" />
-            <span className="login-submit-text">Enter investigation</span>
+            <span className="login-submit-text">ENTER INVESTIGATION</span>
           </span>
         )}
       </button>

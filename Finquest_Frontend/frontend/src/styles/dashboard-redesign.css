@@ -653,12 +653,12 @@
 }
 
 /* --------------------------------------------------------------------------
-   Row 3: Owl Dispatch + Submission Tracker (Lower Grid)
+   Row 3: Owl Dispatch (Full Width Victorian Letter)
    -------------------------------------------------------------------------- */
 .desk-lower-grid {
   width: 100%;
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
+  grid-template-columns: 1fr;
   gap: 18px;
   box-sizing: border-box;
 }
@@ -1025,4 +1025,277 @@
     grid-template-columns: 1fr;
     gap: 14px;
   }
+}
+
+/* ==========================================================================
+   Permanent Fixed Bottom-Left Investigator Unit Badge & Parchment Dossier Modal
+   ========================================================================== */
+.desk-corner-team-badge {
+  position: fixed;
+  left: 20px;
+  bottom: 18px;
+  z-index: 999;
+  pointer-events: auto;
+}
+
+.desk-corner-team-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(18, 14, 10, 0.88);
+  border: 1.5px solid rgba(212, 175, 55, 0.55);
+  border-radius: 20px;
+  padding: 4px 12px 4px 6px;
+  cursor: pointer;
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.8),
+    inset 0 1px 2px rgba(255, 235, 175, 0.25);
+  transition: all 0.18s ease;
+  backdrop-filter: blur(6px);
+}
+
+.desk-corner-team-btn:hover {
+  background: rgba(30, 22, 14, 0.96);
+  border-color: #fce29c;
+  transform: translateY(-2px);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.9),
+    0 0 12px rgba(212, 175, 55, 0.45);
+}
+
+.desk-corner-n-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid #d4af37;
+  background: radial-gradient(circle at 35% 35%, #4a3618 0%, #1c150c 100%);
+  color: #fceda6;
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+.desk-corner-team-name {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #ecd49b;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+/* Authentic Parchment Dossier Modal */
+.desk-dossier-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 6, 9, 0.85);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.desk-dossier-parchment {
+  position: relative;
+  width: 100%;
+  max-width: 460px;
+  background: linear-gradient(180deg, #f7eed8 0%, #ecd9b7 100%);
+  border: 4px solid #8b6538;
+  border-radius: 8px;
+  padding: 32px 30px 28px;
+  text-align: center;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.95),
+    inset 0 0 40px rgba(139, 101, 56, 0.22),
+    0 0 0 1px rgba(212, 175, 55, 0.4);
+  box-sizing: border-box;
+  animation: dossierFadeIn 0.2s ease-out;
+}
+
+@keyframes dossierFadeIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.desk-dossier-close-btn {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  background: transparent;
+  border: none;
+  font-size: 18px;
+  font-weight: 700;
+  color: #5c3d18;
+  cursor: pointer;
+  line-height: 1;
+  padding: 4px;
+  transition: color 0.15s ease;
+}
+
+.desk-dossier-close-btn:hover {
+  color: #1a1006;
+}
+
+.desk-dossier-crest-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.desk-dossier-crest-img {
+  width: 70px;
+  height: 80px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
+}
+
+.desk-dossier-kicker {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: #6b4920;
+  text-transform: uppercase;
+  margin: 0 0 4px;
+}
+
+.desk-dossier-title {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #24180c;
+  margin: 0 0 18px;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.4);
+}
+
+.desk-dossier-team-box {
+  background: rgba(255, 255, 255, 0.5);
+  border: 1.5px solid #bfa576;
+  border-radius: 6px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.desk-dossier-team-label {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  color: #7d592a;
+}
+
+.desk-dossier-team-name {
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 18px;
+  font-weight: 800;
+  color: #1a1006;
+  letter-spacing: 0.06em;
+}
+
+.desk-dossier-status-pill {
+  font-family: 'Inter', sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  color: #15803d;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.desk-dossier-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.desk-dossier-meta-item {
+  background: rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(191, 165, 118, 0.6);
+  border-radius: 4px;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.desk-dossier-meta-label {
+  display: block;
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #7d592a;
+  margin-bottom: 2px;
+}
+
+.desk-dossier-meta-val {
+  display: block;
+  font-family: 'Inter', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: #24180c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-dossier-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.desk-dossier-signout-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(180deg, #6b1414 0%, #450a0a 100%);
+  border: 1.5px solid #a82020;
+  border-radius: 4px;
+  padding: 11px 18px;
+  color: #fff0f0;
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  transition: all 0.15s ease;
+}
+
+.desk-dossier-signout-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #821818 0%, #570e0e 100%);
+  border-color: #d63c3c;
+  box-shadow: 0 4px 16px rgba(168, 32, 32, 0.45);
+}
+
+.desk-dossier-return-btn {
+  width: 100%;
+  background: transparent;
+  border: 1.5px solid #8b6538;
+  border-radius: 4px;
+  padding: 9px 18px;
+  color: #4a3319;
+  font-family: var(--font-display), 'Cinzel', serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.desk-dossier-return-btn:hover {
+  background: rgba(139, 101, 56, 0.15);
+  color: #24180c;
 }

@@ -8,7 +8,6 @@ import { useCompetition } from "@/features/competition/competition-provider";
 import { createClient } from "@/lib/supabase/client";
 import { VaultMission } from "./vault-mission";
 import { OwlDispatch } from "./owl-dispatch";
-import { SubmissionTracker } from "./submission-tracker";
 import { IntelligenceBulletin } from "./intelligence-bulletin";
 import { OfficialCountdown } from "./official-countdown";
 
@@ -36,10 +35,10 @@ export function DashboardOverview() {
       {/* Top Header with Authentic Victorian Crest */}
       <header className="desk-header-wrap">
         <Image
-          src="/assets/gringotts-lion-crest-hd.png"
-          alt="Gringotts Bank Lion Crest"
-          width={54}
-          height={58}
+          src="/assets/gringotts-welcome-shield.svg"
+          alt="Gringotts Bank Lion Shield"
+          width={44}
+          height={50}
           priority
           className="desk-header-crest-top"
           style={{ objectFit: "contain", filter: "drop-shadow(0 4px 10px rgba(0, 0, 0, 0.75))" }}
@@ -78,10 +77,9 @@ export function DashboardOverview() {
         progressionEnforced={roundAccess?.progression_enforced ?? true}
       />
 
-      {/* Row 3: Owl Dispatch + Submission Tracker */}
+      {/* Row 3: Owl Dispatch */}
       <div className="desk-lower-grid">
         <OwlDispatch message={displayMessage} refresh={refreshMessages} />
-        <SubmissionTracker activeRound={activeRound} />
       </div>
 
       {/* Row 4: Intelligence Bulletin Scroll — Pure CSS */}

@@ -9,64 +9,23 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 
 export default function DashboardPreviewPage() {
   const [owlOpen, setOwlOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   return (
-    <div className="competition-shell">
-      {/* Gothic Bolted Brass Sidebar */}
-      <aside className="desk-sidebar-bolted">
-        <div>
-          <Link className="desk-sidebar-brand" href="/dashboard-preview">
-            <span className="desk-sidebar-title">FINQUEST:</span>
-            <span className="desk-sidebar-subtitle">THE GRINGOTTS CHRONICLES</span>
-          </Link>
-
-          <nav className="desk-sidebar-nav" aria-label="Competition navigation">
-            <Link href="/round-1" className="desk-sidebar-link active">
-              <span className="desk-sidebar-dot" aria-hidden="true" />
-              <span>Round 1</span>
-            </Link>
-            <Link href="/datasets" className="desk-sidebar-link">
-              <Database size={15} aria-hidden="true" />
-              <span>Dataset Explorer</span>
-            </Link>
-            <Link href="/submissions" className="desk-sidebar-link">
-              <FileCheck2 size={15} aria-hidden="true" />
-              <span>Submissions</span>
-            </Link>
-          </nav>
-        </div>
-
-        <div className="desk-sidebar-footer">
-          <Image
-            src="/assets/gringotts-lion-crest-hd.png"
-            alt="Gringotts Lion Crest"
-            width={38}
-            height={42}
-            className="desk-sidebar-crest-img"
-          />
-          <button
-            type="button"
-            className="desk-sidebar-compass-btn"
-            title="Investigation Compass"
-            aria-label="Investigation Compass"
-          >
-            N
-          </button>
-        </div>
-      </aside>
-
+    <div className="competition-shell full-width-shell">
       {/* Main Workspace with Dungeon Arch Background */}
       <main id="main-content" className="competition-workspace">
         <div className="dashboard-desk-container">
           {/* Top Header with Authentic Victorian Crest */}
           <header className="desk-header-wrap">
             <Image
-              src="/assets/gringotts-top-crest-ultra.png"
-              alt="Gringotts Victorian Filigree Crest"
-              width={86}
-              height={40}
+              src="/assets/gringotts-welcome-shield.svg"
+              alt="Gringotts Bank Lion Shield"
+              width={44}
+              height={50}
               priority
               className="desk-header-crest-top"
+              style={{ objectFit: "contain", filter: "drop-shadow(0 4px 10px rgba(0, 0, 0, 0.75))" }}
             />
             <span className="desk-header-kicker">GRINGOTTS SPECIAL INVESTIGATIONS</span>
             <div className="desk-header-main-row">
@@ -235,30 +194,6 @@ export default function DashboardPreviewPage() {
 
               <span className="desk-owl-time">1 Oct 2026, 15:45</span>
             </div>
-
-            {/* Submission Tracker Card — Pure CSS Iron */}
-            <div className="desk-tracker-card">
-              <div className="desk-tracker-header">
-                <span className="desk-tracker-kicker">OFFICIAL FILING STATE</span>
-                <h3 className="desk-tracker-title">SUBMISSION TRACKER</h3>
-              </div>
-
-              <div className="desk-tracker-content">
-                <Lock className="desk-tracker-lock-icon" aria-hidden="true" />
-                <p className="desk-tracker-msg">
-                  No active challenge is available for submission.
-                </p>
-              </div>
-
-              <Link
-                href="/submissions"
-                className="desk-tracker-link"
-                title="Open Official Submission Ledger"
-              >
-                <span>OPEN SUBMISSION LEDGER</span>
-                <ArrowRight size={13} aria-hidden="true" />
-              </Link>
-            </div>
           </div>
 
           {/* Row 4: Intelligence Bulletin Scroll — Pure CSS */}
@@ -300,6 +235,81 @@ export default function DashboardPreviewPage() {
           </Dialog>
         </div>
       </main>
+
+      {/* Permanent Fixed Bottom-Left Investigator Unit Badge */}
+      <aside className="desk-corner-team-badge" aria-label="Investigator Unit Badge">
+        <button
+          type="button"
+          className="desk-corner-team-btn"
+          onClick={() => setProfileOpen(true)}
+          title="Investigator Unit: RI TEAM2"
+          aria-label="Investigator Unit: RI TEAM2"
+        >
+          <span className="desk-corner-n-logo" aria-hidden="true">N</span>
+          <span className="desk-corner-team-name">RI TEAM2</span>
+        </button>
+      </aside>
+
+      {/* Investigator Unit Dossier Modal */}
+      {profileOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="desk-dossier-overlay"
+          onClick={() => setProfileOpen(false)}
+        >
+          <div
+            className="desk-dossier-parchment"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="desk-dossier-close-btn"
+              onClick={() => setProfileOpen(false)}
+              title="Close Dossier"
+            >
+              ✕
+            </button>
+
+            <div className="desk-dossier-crest-wrap">
+              <Image
+                src="/assets/gringotts-welcome-shield.svg"
+                alt="Gringotts Lion Shield"
+                width={70}
+                height={80}
+                priority
+                className="desk-dossier-crest-img"
+              />
+            </div>
+
+            <p className="desk-dossier-kicker">GRINGOTTS SPECIAL INVESTIGATIONS</p>
+            <h2 className="desk-dossier-title">INVESTIGATOR UNIT DOSSIER</h2>
+
+            <div className="desk-dossier-team-box">
+              <span className="desk-dossier-team-label">REGISTERED UNIT</span>
+              <span className="desk-dossier-team-name">RI TEAM2</span>
+              <span className="desk-dossier-status-pill">✓ ACTIVE CLEARANCE</span>
+            </div>
+
+            <div className="desk-dossier-actions">
+              <Link
+                href="/login"
+                className="desk-dossier-signout-btn"
+                style={{ textDecoration: "none" }}
+              >
+                SIGN OUT OF UNIT
+              </Link>
+              <button
+                type="button"
+                className="desk-dossier-return-btn"
+                onClick={() => setProfileOpen(false)}
+              >
+                RETURN TO INVESTIGATION
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

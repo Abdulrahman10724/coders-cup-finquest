@@ -1,88 +1,147 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
   <defs>
-    <radialGradient id="waxBase" cx="38%" cy="34%" r="65%">
-      <stop offset="0%" stop-color="#2ee59d" />
-      <stop offset="25%" stop-color="#15803d" />
-      <stop offset="70%" stop-color="#0a4422" />
-      <stop offset="100%" stop-color="#042211" />
+    <!-- Deep Emerald Wax Radial Shading -->
+    <radialGradient id="waxBody" cx="36%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#4ade80" />
+      <stop offset="18%" stop-color="#22c55e" />
+      <stop offset="45%" stop-color="#15803d" />
+      <stop offset="80%" stop-color="#0e4b25" />
+      <stop offset="100%" stop-color="#052813" />
     </radialGradient>
-    <radialGradient id="innerDepth" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#062e17" />
-      <stop offset="75%" stop-color="#0e4f2a" />
-      <stop offset="100%" stop-color="#166534" />
+
+    <!-- Inner Well Inset Shading -->
+    <radialGradient id="innerWell" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0a3f20" />
+      <stop offset="65%" stop-color="#14532d" />
+      <stop offset="90%" stop-color="#166534" />
+      <stop offset="100%" stop-color="#22c55e" />
     </radialGradient>
-    <linearGradient id="goldEmboss" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#fde68a" />
-      <stop offset="50%" stop-color="#d97706" />
-      <stop offset="100%" stop-color="#78350f" />
+
+    <!-- Glossy Specular Wax Highlight -->
+    <linearGradient id="waxHighlight" x1="0%" y1="0%" x2="70%" y2="70%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45" />
+      <stop offset="40%" stop-color="#ffffff" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
     </linearGradient>
-    <filter id="waxShadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000000" flood-opacity="0.75" />
+
+    <!-- Embossed Gold/Mint Relief Gradient for Bank Facade & Text -->
+    <linearGradient id="embossMint" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#bbf7d0" />
+      <stop offset="50%" stop-color="#86efac" />
+      <stop offset="100%" stop-color="#22c55e" />
+    </linearGradient>
+
+    <!-- Realistic Drop Shadow for Wax Seal -->
+    <filter id="sealShadow" x="-20%" y="-15%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#000000" flood-opacity="0.8" />
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000000" flood-opacity="0.6" />
     </filter>
-    <filter id="embossRelief" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="1.5" stdDeviation="1" flood-color="#000000" flood-opacity="0.85" />
+
+    <!-- Crisp Relief Bevel for Engraving -->
+    <filter id="crispEngrave" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="0.8" flood-color="#04200e" flood-opacity="0.95" />
+      <feDropShadow dx="0" dy="-1" stdDeviation="0.5" flood-color="#dcfce7" flood-opacity="0.45" />
     </filter>
   </defs>
-  
-  <!-- Outer Organic Wax Seal Shape with Drops -->
-  <path filter="url(#waxShadow)" fill="url(#waxBase)" d="
-    M 60,6 
-    C 72,5 78,11 86,13 
-    C 94,15 104,18 108,26 
-    C 112,34 110,44 114,53 
-    C 118,62 116,72 112,80 
-    C 108,88 101,95 94,101 
-    C 87,107 77,112 68,114 
-    C 59,116 49,115 41,111 
-    C 33,107 24,104 18,97 
-    C 12,90 9,80 7,71 
-    C 5,62 7,51 9,42 
-    C 11,33 16,24 24,18 
-    C 32,12 40,8 49,6 
-    Z
-  " />
 
-  <!-- Inner Recessed Wax Ring -->
-  <circle cx="60" cy="60" r="42" fill="url(#innerDepth)" stroke="#166534" stroke-width="1.5" />
-  <circle cx="60" cy="60" r="39" fill="none" stroke="#22c55e" stroke-width="0.75" stroke-opacity="0.5" stroke-dasharray="3,2" />
+  <g filter="url(#sealShadow)">
+    <!-- Wax Droplet at Bottom-Left (authentic wax seal imperfection) -->
+    <path d="M 68,198 C 62,192 60,205 64,212 C 67,218 76,217 78,211 C 80,205 73,202 68,198 Z" fill="url(#waxBody)" />
 
-  <!-- Center Emblem: Ornate Gringotts 'G' and Crest Filigree -->
-  <g filter="url(#embossRelief)">
-    <!-- Outer Star/Fleur accents -->
-    <circle cx="60" cy="27" r="2" fill="#86efac" opacity="0.8" />
-    <circle cx="60" cy="93" r="2" fill="#86efac" opacity="0.8" />
-    <circle cx="27" cy="60" r="2" fill="#86efac" opacity="0.8" />
-    <circle cx="93" cy="60" r="2" fill="#86efac" opacity="0.8" />
-    
-    <!-- Ornate Gringotts Monogram G -->
-    <path fill="url(#goldEmboss)" d="
-      M 74 43 
-      C 69 37 60 36 53 38 
-      C 44 41 38 49 38 60 
-      C 38 71 44 80 54 82 
-      C 63 84 72 80 76 72 
-      C 77 69 77 67 77 64 
-      L 58 64 
-      L 58 57 
-      L 84 57 
-      C 84 65 84 72 80 78 
-      C 74 87 63 90 52 88 
-      C 38 86 31 74 31 60 
-      C 31 46 40 33 55 31 
-      C 64 30 74 33 80 40 
+    <!-- 8-Lobe Scalloped Organic Wax Seal Outer Rim -->
+    <path d="
+      M 120,16
+      C 142,15 158,25 174,32
+      C 190,39 208,44 214,64
+      C 220,84 214,102 216,122
+      C 218,142 222,160 208,176
+      C 194,192 176,192 158,204
+      C 140,216 122,224 102,220
+      C 82,216 70,202 54,192
+      C 38,182 20,174 18,154
+      C 16,134 26,118 24,98
+      C 22,78 18,62 30,46
+      C 42,30 60,34 78,24
+      C 96,14 108,17 120,16
       Z
-    " />
-    <!-- Bank Key & Scale Micro Inset -->
-    <circle cx="60" cy="49" r="3" fill="#fde68a" />
-    <rect x="59" y="49" width="2" height="12" fill="#fde68a" />
-    <rect x="56" y="58" width="8" height="2" fill="#fde68a" />
+    " fill="url(#waxBody)" stroke="#166534" stroke-width="2.5" stroke-linejoin="round" />
+
+    <!-- Specular Crescent on Top-Left Wax Rim -->
+    <path d="
+      M 50,42
+      C 76,26 112,22 146,24
+      C 134,30 106,32 80,44
+      C 58,54 44,72 36,94
+      C 36,80 40,58 50,42
+      Z
+    " fill="url(#waxHighlight)" />
+
+    <!-- Inner Recessed Wax Medallion -->
+    <circle cx="120" cy="118" r="74" fill="url(#innerWell)" stroke="#14532d" stroke-width="3" />
+    <circle cx="120" cy="118" r="70" fill="none" stroke="#4ade80" stroke-width="1.2" stroke-opacity="0.4" stroke-dasharray="3,2" />
+
+    <!-- Circular Ring for Text Alignment -->
+    <circle cx="120" cy="118" r="62" fill="none" stroke="#22c55e" stroke-width="1.5" stroke-opacity="0.6" />
+
+    <!-- Arched Text: GRINGOTTS (Top) -->
+    <g filter="url(#crispEngrave)" fill="url(#embossMint)" font-family="'Cinzel', 'Trajan Pro', Georgia, serif" font-size="10" font-weight="900" letter-spacing="1">
+      <text x="89.03" y="73.77" transform="rotate(-35.00 89.03 73.77)" text-anchor="middle">G</text>
+      <text x="96.12" y="69.57" transform="rotate(-26.25 96.12 69.57)" text-anchor="middle">R</text>
+      <text x="103.76" y="66.50" transform="rotate(-17.50 103.76 66.50)" text-anchor="middle">I</text>
+      <text x="111.79" y="64.63" transform="rotate(-8.75 111.79 64.63)" text-anchor="middle">N</text>
+      <text x="120.00" y="64.00" transform="rotate(0.00 120.00 64.00)" text-anchor="middle">G</text>
+      <text x="128.21" y="64.63" transform="rotate(8.75 128.21 64.63)" text-anchor="middle">O</text>
+      <text x="136.24" y="66.50" transform="rotate(17.50 136.24 66.50)" text-anchor="middle">T</text>
+      <text x="143.88" y="69.57" transform="rotate(26.25 143.88 69.57)" text-anchor="middle">T</text>
+      <text x="150.97" y="73.77" transform="rotate(35.00 150.97 73.77)" text-anchor="middle">S</text>
+    </g>
+
+    <!-- Arched Text: DEPOSITUM (Bottom) -->
+    <g filter="url(#crispEngrave)" fill="url(#embossMint)" font-family="'Cinzel', 'Trajan Pro', Georgia, serif" font-size="9" font-weight="900" letter-spacing="1">
+      <text x="90.59" y="163.29" transform="rotate(33.00 90.59 163.29)" text-anchor="middle">D</text>
+      <text x="97.39" y="167.04" transform="rotate(24.75 97.39 167.04)" text-anchor="middle">E</text>
+      <text x="104.66" y="169.78" transform="rotate(16.50 104.66 169.78)" text-anchor="middle">P</text>
+      <text x="112.25" y="171.44" transform="rotate(8.25 112.25 171.44)" text-anchor="middle">O</text>
+      <text x="120.00" y="172.00" transform="rotate(0.00 120.00 172.00)" text-anchor="middle">S</text>
+      <text x="127.75" y="171.44" transform="rotate(-8.25 127.75 171.44)" text-anchor="middle">I</text>
+      <text x="135.34" y="169.78" transform="rotate(-16.50 135.34 169.78)" text-anchor="middle">T</text>
+      <text x="142.61" y="167.04" transform="rotate(-24.75 142.61 167.04)" text-anchor="middle">U</text>
+      <text x="149.41" y="163.29" transform="rotate(-33.00 149.41 163.29)" text-anchor="middle">M</text>
+    </g>
+
+    <!-- Classical Gringotts Bank Facade (Pediment + 4 Columns + Stylobate) -->
+    <g filter="url(#crispEngrave)" fill="url(#embossMint)" transform="translate(120, 118)">
+      <!-- Triangular Pediment Tympanum -->
+      <polygon points="0,-27 -26,-13 26,-13" />
+      <!-- Cornice / Entablature Layer -->
+      <rect x="-28" y="-12.5" width="56" height="3" rx="0.8" />
+      <rect x="-25" y="-9" width="50" height="2" rx="0.5" />
+
+      <!-- 4 Classical Columns -->
+      <!-- Column 1 (Left Outer) -->
+      <rect x="-23" y="-6.5" width="6.5" height="17" rx="0.8" />
+      <rect x="-24.5" y="-7.5" width="9.5" height="1.8" rx="0.4" />
+      <rect x="-24.5" y="9.5" width="9.5" height="1.8" rx="0.4" />
+
+      <!-- Column 2 (Left Inner) -->
+      <rect x="-9.5" y="-6.5" width="6.5" height="17" rx="0.8" />
+      <rect x="-11" y="-7.5" width="9.5" height="1.8" rx="0.4" />
+      <rect x="-11" y="9.5" width="9.5" height="1.8" rx="0.4" />
+
+      <!-- Column 3 (Right Inner) -->
+      <rect x="3" y="-6.5" width="6.5" height="17" rx="0.8" />
+      <rect x="1.5" y="-7.5" width="9.5" height="1.8" rx="0.4" />
+      <rect x="1.5" y="9.5" width="9.5" height="1.8" rx="0.4" />
+
+      <!-- Column 4 (Right Outer) -->
+      <rect x="16.5" y="-6.5" width="6.5" height="17" rx="0.8" />
+      <rect x="15" y="-7.5" width="9.5" height="1.8" rx="0.4" />
+      <rect x="15" y="9.5" width="9.5" height="1.8" rx="0.4" />
+
+      <!-- Stepped Stylobate / Podium Base -->
+      <rect x="-27" y="11.5" width="54" height="2.8" rx="0.6" />
+      <rect x="-30" y="14.5" width="60" height="3.2" rx="0.8" />
+      <rect x="-33" y="18" width="66" height="3.5" rx="1" />
+    </g>
   </g>
-  
-  <!-- Gloss Sheen Overlay -->
-  <path fill="#ffffff" opacity="0.14" d="
-    M 30,28 
-    C 42,16 66,16 80,24 
-    C 66,22 42,26 30,38 
-    Z
-  " />
 </svg>

@@ -52,7 +52,7 @@ describe("authoritative dashboard", () => {
     expect(screen.queryByText("Secret future round")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Enter Round 1/ })).toHaveAttribute("href", "/round-1");
     expect(screen.getAllByText("Sealed")).toHaveLength(2);
-    expect(await screen.findByText("Draft · Revision 3")).toBeVisible();
+    expect(screen.queryByText("SUBMISSION TRACKER")).not.toBeInTheDocument();
     expect(screen.queryByText("Old dispatch")).not.toBeInTheDocument();
   });
 

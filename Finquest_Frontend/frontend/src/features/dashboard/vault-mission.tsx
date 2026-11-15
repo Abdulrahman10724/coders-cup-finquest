@@ -75,6 +75,19 @@ export function VaultMission({
     : (activeRound.objective ?? "Analyze the ledger and file your findings.");
   const missionHref = roundNum === 1 ? "/round-1" : roundNum === 2 ? "/round-2" : "/round-3";
 
+  const handleEnterRound = (seq: number) => {
+    try {
+      if (seq === 1) {
+        sessionStorage.removeItem("finquest_r1_cinematic_seen_r1");
+        if (activeRound?.id) {
+          sessionStorage.removeItem(`finquest_r1_cinematic_seen_${activeRound.id}`);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <section className="desk-mission-frame" aria-labelledby="active-mission-title">
       {/* Left: Active Mission Summary */}
@@ -106,6 +119,7 @@ export function VaultMission({
           <Link
             className="desk-mission-action"
             href={missionHref}
+            onClick={() => handleEnterRound(roundNum)}
             aria-label={`Enter Round ${roundNum}`}
           >
             <span>ENTER ROUND {roundNum}</span>
@@ -160,6 +174,7 @@ export function VaultMission({
               <Link
                 key={vault.sequence}
                 href={vault.href}
+                onClick={() => handleEnterRound(vault.sequence)}
                 className="desk-vault-card interactive"
                 title={`Enter Vault ${vault.sequence}: ${displayTitle}`}
               >

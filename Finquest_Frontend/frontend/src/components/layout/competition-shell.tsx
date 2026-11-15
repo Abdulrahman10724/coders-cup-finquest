@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -50,6 +51,8 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
   const { me, activeRound } = useCompetition();
   const showOverallPoints = path === "/dashboard" || path.startsWith("/team") || path.startsWith("/submissions");
   const { summary: scoreSummary, loading: scoreLoading } = useRound3Score(showOverallPoints);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   const immersiveWorkspace = path.startsWith("/round-3");
   const unframedWorkspace = path === "/round-1" || path === "/round-2" || path === "/round-3";
@@ -117,11 +120,11 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
                 </strong>
               </div>
               <div className="topbar-actions">
-                <button className="account-button" onClick={signOut}>
+                <button className="account-button" onClick={() => setProfileOpen(true)}>
                   <CircleUserRound aria-hidden="true" />
                   <span>
                     {me.profile.display_name}
-                    <small>Sign out</small>
+                    <small>Investigator</small>
                   </span>
                   <LogOut aria-hidden="true" />
                 </button>
@@ -141,6 +144,100 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
           >
             {children}
           </main>
+        </div>
+      )}
+
+      {/* Permanent Fixed Bottom-Left Investigator Unit Badge */}
+      <aside className="desk-corner-team-badge" aria-label="Investigator Unit Badge">
+        <button
+          type="button"
+          className="desk-corner-team-btn"
+          onClick={() => setProfileOpen(true)}
+          title={`Investigator Unit: ${me?.team?.name || "Participant"} — Click to view dossier & sign out`}
+          aria-label={`Investigator Unit: ${me?.team?.name || "Participant"}`}
+        >
+          <span className="desk-corner-n-logo" aria-hidden="true">N</span>
+          <span className="desk-corner-team-name">{me?.team?.name || "Investigator Unit"}</span>
+        </button>
+      </aside>
+
+      {/* Investigator Unit Dossier Modal (Authentic Parchment matching questions) */}
+      {profileOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dossier-modal-title"
+          className="desk-dossier-overlay"
+          onClick={() => setProfileOpen(false)}
+        >
+          <div
+            className="desk-dossier-parchment"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="desk-dossier-close-btn"
+              onClick={() => setProfileOpen(false)}
+              title="Close Dossier"
+            >
+              ✕
+            </button>
+
+            <div className="desk-dossier-crest-wrap">
+              <Image
+                src="/assets/gringotts-welcome-shield.svg"
+                alt="Gringotts Lion Shield"
+                width={70}
+                height={80}
+                priority
+                className="desk-dossier-crest-img"
+              />
+            </div>
+
+            <p className="desk-dossier-kicker">GRINGOTTS SPECIAL INVESTIGATIONS</p>
+            <h2 id="dossier-modal-title" className="desk-dossier-title">
+              INVESTIGATOR UNIT DOSSIER
+            </h2>
+
+            <div className="desk-dossier-team-box">
+              <span className="desk-dossier-team-label">REGISTERED UNIT</span>
+              <span className="desk-dossier-team-name">{me?.team?.name || "UNIT UNASSIGNED"}</span>
+              <span className="desk-dossier-status-pill">✓ ACTIVE CLEARANCE</span>
+            </div>
+
+            <div className="desk-dossier-meta-grid">
+              <div className="desk-dossier-meta-item">
+                <span className="desk-dossier-meta-label">INVESTIGATOR</span>
+                <span className="desk-dossier-meta-val">{me?.profile?.display_name || "Investigator"}</span>
+              </div>
+              <div className="desk-dossier-meta-item">
+                <span className="desk-dossier-meta-label">ROLE</span>
+                <span className="desk-dossier-meta-val">Auditor</span>
+              </div>
+            </div>
+
+            <div className="desk-dossier-actions">
+              <button
+                type="button"
+                className="desk-dossier-signout-btn"
+                disabled={signingOut}
+                onClick={async () => {
+                  setSigningOut(true);
+                  await signOut();
+                }}
+              >
+                <LogOut size={14} aria-hidden="true" />
+                <span>{signingOut ? "SIGNING OUT..." : "SIGN OUT OF UNIT"}</span>
+              </button>
+              <button
+                type="button"
+                className="desk-dossier-return-btn"
+                onClick={() => setProfileOpen(false)}
+              >
+                RETURN TO INVESTIGATION
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
