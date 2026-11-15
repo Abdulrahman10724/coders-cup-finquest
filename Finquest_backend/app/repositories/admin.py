@@ -229,6 +229,62 @@ class AdminRepository:
         except UniqueViolation as exc:
             raise HTTPException(409, "The team name or login identifier is already in use.") from exc
 
+    def _execute_team_cascade_flush(self, team_id: UUID) -> None:
+        tid = str(team_id)
+        batch_sql = f"""
+            DELETE FROM public.round3_borrower_messages WHERE session_id IN (SELECT id FROM public.round3_borrower_sessions WHERE team_id = '{tid}');
+            DELETE FROM public.round3_borrower_negotiation_turns WHERE session_id IN (SELECT id FROM public.round3_borrower_sessions WHERE team_id = '{tid}');
+            DELETE FROM public.round3_borrower_offers WHERE session_id IN (SELECT id FROM public.round3_borrower_sessions WHERE team_id = '{tid}');
+            DELETE FROM public.round3_borrower_counteroffers WHERE session_id IN (SELECT id FROM public.round3_borrower_sessions WHERE team_id = '{tid}');
+            DELETE FROM public.round3_borrower_decisions WHERE session_id IN (SELECT id FROM public.round3_borrower_sessions WHERE team_id = '{tid}');
+            DELETE FROM public.round3_borrower_agreements WHERE session_id IN (SELECT id FROM public.round3_borrower_sessions WHERE team_id = '{tid}');
+            DELETE FROM public.round3_borrower_scheduled_payments WHERE session_id IN (SELECT id FROM public.round3_borrower_sessions WHERE team_id = '{tid}');
+            DELETE FROM public.round3_borrower_scores WHERE session_id IN (SELECT id FROM public.round3_borrower_sessions WHERE team_id = '{tid}');
+            DELETE FROM public.round3_borrower_questions WHERE session_id IN (SELECT id FROM public.round3_borrower_sessions WHERE team_id = '{tid}');
+            DELETE FROM public.round3_borrower_sessions WHERE team_id = '{tid}';
+            DELETE FROM public.round3_borrower_assignments WHERE team_id = '{tid}';
+
+            DELETE FROM public.evaluation_jobs WHERE submission_id IN (SELECT id FROM public.submissions WHERE team_id = '{tid}');
+            DELETE FROM public.evaluation_results WHERE submission_id IN (SELECT id FROM public.submissions WHERE team_id = '{tid}');
+            DELETE FROM public.submission_files WHERE submission_id IN (SELECT id FROM public.submissions WHERE team_id = '{tid}');
+            DELETE FROM public.submissions WHERE team_id = '{tid}';
+
+            DELETE FROM public.submission_draft_files WHERE draft_id IN (SELECT id FROM public.submission_drafts WHERE team_id = '{tid}');
+            DELETE FROM public.submission_drafts WHERE team_id = '{tid}';
+
+            DELETE FROM public.execution_results WHERE execution_id IN (SELECT id FROM public.execution_jobs WHERE team_id = '{tid}');
+            DELETE FROM public.execution_job_datasets WHERE execution_id IN (SELECT id FROM public.execution_jobs WHERE team_id = '{tid}');
+            DELETE FROM public.execution_artifacts WHERE team_id = '{tid}';
+            DELETE FROM public.execution_jobs WHERE team_id = '{tid}';
+
+            DELETE FROM public.loan_contract_lines WHERE contract_id IN (SELECT id FROM public.loan_contracts WHERE team_id = '{tid}');
+            DELETE FROM public.loan_contracts WHERE team_id = '{tid}';
+
+            DELETE FROM public.scores WHERE team_id = '{tid}';
+            DELETE FROM public.competition_round_scores WHERE team_id = '{tid}';
+            DELETE FROM public.financial_decision_drafts WHERE team_id = '{tid}';
+            DELETE FROM public.round2_team_sessions WHERE team_id = '{tid}';
+            DELETE FROM public.treasury_audit_progress WHERE team_id = '{tid}';
+            DELETE FROM public.treasury_clue_receipts WHERE team_id = '{tid}';
+            DELETE FROM public.treasury_hearing_transcripts WHERE team_id = '{tid}';
+            DELETE FROM public.treasury_strategies WHERE team_id = '{tid}';
+            DELETE FROM public.treasury_tool_receipts WHERE team_id = '{tid}';
+            DELETE FROM public.clue_releases WHERE team_id = '{tid}';
+            DELETE FROM public.investigation_notes WHERE team_id = '{tid}';
+            DELETE FROM public.simulation_states WHERE team_id = '{tid}';
+            DELETE FROM public.team_decisions WHERE team_id = '{tid}';
+            DELETE FROM public.round3_action_receipts WHERE team_id = '{tid}';
+            DELETE FROM public.round3_asset_liquidation_evaluations WHERE team_id = '{tid}';
+            DELETE FROM public.round3_asset_sales WHERE team_id = '{tid}';
+            DELETE FROM public.round3_chapter_results WHERE team_id = '{tid}';
+            DELETE FROM public.round3_financial_baselines WHERE team_id = '{tid}';
+            DELETE FROM public.round3_game_sessions WHERE team_id = '{tid}';
+            DELETE FROM public.round3_team_asset_states WHERE team_id = '{tid}';
+            DELETE FROM public.round3_team_loan_overrides WHERE team_id = '{tid}';
+            DELETE FROM public.round3_team_scores WHERE team_id = '{tid}';
+        """
+        self.connection.execute(batch_sql, prepare=False)
+
     def flush_team_submissions(self, team_id: UUID) -> dict:
         self.require("teams.write")
         with self.connection.transaction():
@@ -239,101 +295,13 @@ class AdminRepository:
             if not team:
                 raise HTTPException(404, "Team not found.")
 
-            # 1. Submissions & Evaluations
-            sub_ids = [
-                r["id"]
-                for r in self.connection.execute(
-                    "select id from public.submissions where team_id=%s", (team_id,)
-                ).fetchall()
-            ]
-            if sub_ids:
-                for q in [
-                    ("delete from public.evaluation_jobs where submission_id = any(%s)", (sub_ids,)),
-                    ("delete from public.evaluation_results where submission_id = any(%s)", (sub_ids,)),
-                    ("delete from public.submission_files where submission_id = any(%s)", (sub_ids,)),
-                ]:
-                    try:
-                        with self.connection.transaction():
-                            self.connection.execute(q[0], q[1])
-                    except Exception:
-                        pass
-
-            # 2. Drafts & Files
-            draft_ids = [
-                r["id"]
-                for r in self.connection.execute(
-                    "select id from public.submission_drafts where team_id=%s", (team_id,)
-                ).fetchall()
-            ]
-            if draft_ids:
-                try:
-                    with self.connection.transaction():
-                        self.connection.execute(
-                            "delete from public.submission_draft_files where draft_id = any(%s)", (draft_ids,)
-                        )
-                except Exception:
-                    pass
-
-            # 3. Loan Contracts & Disbursements
-            contract_ids = [
-                r["id"]
-                for r in self.connection.execute(
-                    "select id from public.loan_contracts where team_id=%s", (team_id,)
-                ).fetchall()
-            ]
-            if contract_ids:
-                try:
-                    with self.connection.transaction():
-                        self.connection.execute(
-                            "delete from public.loan_contract_disbursements where contract_id = any(%s)", (contract_ids,)
-                        )
-                except Exception:
-                    pass
-
-            # 4. Flush all competition activity tables for this team
-            for query in [
-                "delete from public.submission_files where team_id=%s",
-                "delete from public.submissions where team_id=%s",
-                "delete from public.submission_drafts where team_id=%s",
-                "delete from public.scores where team_id=%s",
-                "delete from public.competition_round_scores where team_id=%s",
-                "delete from public.execution_artifacts where team_id=%s",
-                "delete from public.execution_jobs where team_id=%s",
-                "delete from public.loan_contracts where team_id=%s",
-                "delete from public.round2_team_sessions where team_id=%s",
-                "delete from public.financial_decision_drafts where team_id=%s",
-                "delete from public.treasury_audit_progress where team_id=%s",
-                "delete from public.treasury_clue_receipts where team_id=%s",
-                "delete from public.treasury_hearing_transcripts where team_id=%s",
-                "delete from public.treasury_strategies where team_id=%s",
-                "delete from public.treasury_tool_receipts where team_id=%s",
-                "delete from public.round3_action_receipts where team_id=%s",
-                "delete from public.round3_asset_liquidation_evaluations where team_id=%s",
-                "delete from public.round3_asset_sales where team_id=%s",
-                "delete from public.round3_borrower_assignments where team_id=%s",
-                "delete from public.round3_borrower_sessions where team_id=%s",
-                "delete from public.round3_chapter_results where team_id=%s",
-                "delete from public.round3_financial_baselines where team_id=%s",
-                "delete from public.round3_game_sessions where team_id=%s",
-                "delete from public.round3_team_asset_states where team_id=%s",
-                "delete from public.round3_team_loan_overrides where team_id=%s",
-                "delete from public.round3_team_scores where team_id=%s",
-                "delete from public.clue_releases where team_id=%s",
-                "delete from public.investigation_notes where team_id=%s",
-                "delete from public.simulation_states where team_id=%s",
-                "delete from public.team_decisions where team_id=%s",
-            ]:
-                try:
-                    with self.connection.transaction():
-                        self.connection.execute(query, (team_id,))
-                except Exception:
-                    pass
+            self._execute_team_cascade_flush(team_id)
 
             self.audit(
                 "admin.team.flushed_submissions",
                 "team",
                 team_id,
-                {"name": team["name"], "flushed_submissions": len(sub_ids), "flushed_drafts": len(draft_ids)},
+                {"name": team["name"]},
             )
             return {
                 "flushed": True,
@@ -344,6 +312,7 @@ class AdminRepository:
 
     def delete_team(self, team_id: UUID) -> dict:
         self.require("teams.write")
+        tid = str(team_id)
         with self.connection.transaction():
             self.connection.execute("SET LOCAL session_replication_role = 'replica'")
             team = self.connection.execute(
@@ -352,24 +321,16 @@ class AdminRepository:
             if not team:
                 raise HTTPException(404, "Team not found.")
 
-            # Flush submissions and related competition data
-            self.flush_team_submissions(team_id)
+            self._execute_team_cascade_flush(team_id)
 
-            # Flush team members, roster, login account
-            for query in [
-                "delete from public.judge_assignments where team_id=%s",
-                "delete from public.team_roster where team_id=%s",
-                "delete from public.team_members where team_id=%s",
-                "delete from private.team_login_accounts where team_id=%s",
-            ]:
-                try:
-                    with self.connection.transaction():
-                        self.connection.execute(query, (team_id,))
-                except Exception:
-                    pass
-
-            # Finally delete the team itself
-            self.connection.execute("delete from public.teams where id=%s", (team_id,))
+            cleanup_sql = f"""
+                DELETE FROM public.judge_assignments WHERE team_id = '{tid}';
+                DELETE FROM public.team_roster WHERE team_id = '{tid}';
+                DELETE FROM public.team_members WHERE team_id = '{tid}';
+                DELETE FROM private.team_login_accounts WHERE team_id = '{tid}';
+                DELETE FROM public.teams WHERE id = '{tid}';
+            """
+            self.connection.execute(cleanup_sql, prepare=False)
 
             self.audit(
                 "admin.team.deleted",
@@ -390,11 +351,66 @@ class AdminRepository:
             self.connection.execute("SET LOCAL session_replication_role = 'replica'")
             teams = self.connection.execute("select id, name from public.teams").fetchall()
             count = len(teams)
-            for t in teams:
-                try:
-                    self.delete_team(t["id"])
-                except Exception:
-                    pass
+            if count > 0:
+                flush_all_sql = """
+                    DELETE FROM public.round3_borrower_messages;
+                    DELETE FROM public.round3_borrower_negotiation_turns;
+                    DELETE FROM public.round3_borrower_offers;
+                    DELETE FROM public.round3_borrower_counteroffers;
+                    DELETE FROM public.round3_borrower_decisions;
+                    DELETE FROM public.round3_borrower_agreements;
+                    DELETE FROM public.round3_borrower_scheduled_payments;
+                    DELETE FROM public.round3_borrower_scores;
+                    DELETE FROM public.round3_borrower_questions;
+                    DELETE FROM public.round3_borrower_sessions;
+                    DELETE FROM public.round3_borrower_assignments;
+                    DELETE FROM public.evaluation_jobs;
+                    DELETE FROM public.evaluation_results;
+                    DELETE FROM public.submission_files;
+                    DELETE FROM public.submissions;
+                    DELETE FROM public.submission_draft_files;
+                    DELETE FROM public.submission_drafts;
+                    DELETE FROM public.execution_results;
+                    DELETE FROM public.execution_job_datasets;
+                    DELETE FROM public.execution_artifacts;
+                    DELETE FROM public.execution_jobs;
+                    DELETE FROM public.loan_contract_lines;
+                    DELETE FROM public.loan_contracts;
+                    DELETE FROM public.scores;
+                    DELETE FROM public.competition_round_scores;
+                    DELETE FROM public.financial_decision_drafts;
+                    DELETE FROM public.round2_team_sessions;
+                    DELETE FROM public.treasury_audit_progress;
+                    DELETE FROM public.treasury_clue_receipts;
+                    DELETE FROM public.treasury_hearing_transcripts;
+                    DELETE FROM public.treasury_strategies;
+                    DELETE FROM public.treasury_tool_receipts;
+                    DELETE FROM public.clue_releases;
+                    DELETE FROM public.investigation_notes;
+                    DELETE FROM public.simulation_states;
+                    DELETE FROM public.team_decisions;
+                    DELETE FROM public.round3_action_receipts;
+                    DELETE FROM public.round3_asset_liquidation_evaluations;
+                    DELETE FROM public.round3_asset_sales;
+                    DELETE FROM public.round3_chapter_results;
+                    DELETE FROM public.round3_financial_baselines;
+                    DELETE FROM public.round3_game_sessions;
+                    DELETE FROM public.round3_team_asset_states;
+                    DELETE FROM public.round3_team_loan_overrides;
+                    DELETE FROM public.round3_team_scores;
+                    DELETE FROM public.judge_assignments;
+                    DELETE FROM public.team_roster;
+                    DELETE FROM public.team_members;
+                    DELETE FROM private.team_login_accounts;
+                    DELETE FROM public.teams;
+                """
+                self.connection.execute(flush_all_sql, prepare=False)
+
+            self.audit("admin.teams.flushed_all", "teams", None, {"flushed_count": count})
+            return {
+                "flushed_count": count,
+                "message": f"Successfully deleted all {count} teams and wiped all submissions across the competition.",
+            }
 
             self.audit("admin.teams.flushed_all", "teams", None, {"flushed_count": count})
             return {

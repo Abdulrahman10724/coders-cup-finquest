@@ -40,6 +40,8 @@
   background: var(--r3-mahogany-night);
   color: var(--r3-text-on-dark);
   font-family: var(--r3-font-body);
+  font-size: 16px;
+  line-height: 1.5;
 }
 
 /* The shared Gringotts navigation remains dark, but now reads as a wood fascia. */
@@ -532,3 +534,23 @@
   .r3-air-caret { animation: none; }
   .r3-brass-button, .r3-air-btn-gold, .r3-air-btn-mute { transition: none; }
 }
+
+/* Readability floor for Round 3 chrome + Night Desk copy */
+.r3-topbar-title { font-size: 14px !important; }
+.r3-topbar-meta,
+.r3-topbar-dash-btn,
+.r3-brass-button,
+.r3-air-btn-gold,
+.r3-air-btn-mute { font-size: 13px !important; }
+.r3-air-fields dt,
+.r3-air-specs dt,
+.r3-air-findings dt,
+.r3-air-lock-note,
+.r3-air-credits strong,
+.r3-air-staged-note { font-size: 13px !important; }
+.r3-air-fields dd,
+.r3-air-specs dd,
+.r3-air-findings dd { font-size: 15px !important; }
+.r3-dossier-kicker,
+.r3-air-stamp,
+.r3-air-mini-stamp { font-size: 12px !important; }

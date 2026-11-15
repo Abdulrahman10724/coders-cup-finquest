@@ -58,11 +58,11 @@ export interface AssetRecord {
 }
 
 export const IMAGES = {
-  gringottsNightAlley: '/src/assets/images/gringotts_night_alley_1794599135528.jpg',
-  trackBorrowerRecovery: '/src/assets/images/track_borrower_recovery_1794599137508.jpg',
-  trackAssetLiquidation: '/src/assets/images/track_asset_liquidation_1794599138438.jpg',
-  trackStrategyFinalization: '/src/assets/images/track_strategy_finalization_1794599140342.jpg',
-  assetSilverBullion: '/src/assets/images/asset_silver_bullion_1794599138447.jpg',
+  gringottsNightAlley: '/round-3/gringotts_night_alley_1794599135528.jpg',
+  trackBorrowerRecovery: '/round-3/track_borrower_recovery_1794599137508.jpg',
+  trackAssetLiquidation: '/round-3/track_asset_liquidation_1794599138438.jpg',
+  trackStrategyFinalization: '/round-3/track_strategy_finalization_1794599140342.jpg',
+  assetSilverBullion: '/round-3/asset_silver_bullion_1794599138447.jpg',
 };
 
 export const DEFAULT_BORROWER_RESPONSES: [string, string, string] = [

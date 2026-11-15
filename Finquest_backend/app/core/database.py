@@ -67,7 +67,7 @@ def _connection_options(dsn: str) -> dict:
     options = conninfo_to_dict(dsn)
     options.update(
         sslmode=options.get("sslmode", "require"),
-        connect_timeout=10,
+        connect_timeout=25,
         keepalives=1,
         keepalives_idle=30,
         keepalives_interval=10,
@@ -91,10 +91,10 @@ def _get_pool(dsn: str, max_size: int):
         if _PsycopgPool is not None:
             pool = _PsycopgPool(
                 kwargs={**options, "row_factory": dict_row},
-                min_size=1,
+                min_size=2,
                 max_size=max_size,
                 max_idle=300.0,
-                timeout=10.0,
+                timeout=25.0,
                 open=True,
             )
         else:
@@ -131,4 +131,10 @@ def get_database(settings: Settings = Depends(get_settings)) -> Iterator[psycopg
             finally:
                 lifo_pool.release(connection)
     except psycopg.Error as exc:
+        # Surface the driver error in server logs; clients still get a stable 503.
+        import logging
+
+        logging.getLogger("finquest.db").exception(
+            "Competition DB request failed: %s", exc
+        )
         raise HTTPException(503, "Competition data is temporarily unavailable.") from exc

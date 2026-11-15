@@ -24,7 +24,7 @@ describe("participant login", () => {
     await user.type(screen.getByLabelText("Access phrase"), "private phrase");
     await user.click(screen.getByRole("button", { name: "Enter investigation" }));
     expect(mocks.signIn).toHaveBeenCalledWith({ email: "ada@example.com", password: "private phrase" });
-    expect(mocks.replace).toHaveBeenCalledWith("/auth/resolve");
+    expect(mocks.replace).toHaveBeenCalledWith("/admin");
     expect(mocks.refresh).toHaveBeenCalled();
   });
 
@@ -69,6 +69,6 @@ describe("participant login", () => {
     await user.type(screen.getByLabelText("Team Login ID or admin email"), "admin@example.com");
     await user.type(screen.getByLabelText("Access phrase"), "private phrase");
     await user.click(screen.getByRole("button", { name: "Enter investigation" }));
-    expect(mocks.replace).toHaveBeenCalledWith("/auth/resolve");
+    expect(mocks.replace).toHaveBeenCalledWith("/admin");
   });
 });

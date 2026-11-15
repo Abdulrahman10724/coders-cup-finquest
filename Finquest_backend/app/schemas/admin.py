@@ -1,4 +1,5 @@
 from datetime import datetime
+import re
 from typing import Literal
 from uuid import UUID
 
@@ -22,13 +23,23 @@ class TeamMemberInput(BaseModel):
 
 class TeamCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    login_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{2,49}$")
+    login_id: str = Field(min_length=2, max_length=50)
+    password: str | None = None
     members: list[TeamMemberInput] = Field(min_length=1, max_length=20)
 
     @field_validator("name")
     @classmethod
     def clean_name(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("login_id")
+    @classmethod
+    def clean_login_id(cls, value: str) -> str:
+        cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", value.strip().lower())
+        cleaned = re.sub(r"^[^a-z0-9]+|[^a-z0-9]+$", "", cleaned)
+        if not cleaned or len(cleaned) < 2:
+            raise ValueError("Login ID must contain at least 2 alphanumeric characters.")
+        return cleaned[:50]
 
     @model_validator(mode="after")
     def one_captain(self):

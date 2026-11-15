@@ -61,8 +61,16 @@ def compute_round1_evaluation(
         total_score += 5.0
 
     # Q5: Shell company & Galleons (MORSMORDRE HOLDINGS, 3100)
-    q5_ans = str(structured.get("q5_answer", "")).upper()
-    q5_correct = "MORSMORDRE" in q5_ans
+    q5_raw = (
+        str(structured.get("q5_answer", ""))
+        + " "
+        + str(structured.get("q5_answer_part2", ""))
+        + " "
+        + str(structured.get("q5_part1", ""))
+        + " "
+        + str(structured.get("q5_part2", ""))
+    ).upper()
+    q5_correct = "MORSMORDRE" in q5_raw or "3100" in q5_raw.replace(",", "")
     details["q5"] = {
         "title": "Rogue Shell Entity",
         "user_answer": structured.get("q5_answer", ""),
@@ -73,9 +81,17 @@ def compute_round1_evaluation(
         total_score += 5.0
 
     # Q6: Feeder vaults & Top feeder (5 vaults, VLT-711, 1600)
-    q6_ans = str(structured.get("q6_answer", "")).upper()
-    has_feeder = "711" in q6_ans or "1600" in q6_ans or "1,600" in q6_ans
-    has_count = "5" in q6_ans or "VLT" in q6_ans
+    q6_raw = (
+        str(structured.get("q6_answer", ""))
+        + " "
+        + str(structured.get("q6_answer_part2", ""))
+        + " "
+        + str(structured.get("q6_part1", ""))
+        + " "
+        + str(structured.get("q6_part2", ""))
+    ).upper()
+    has_feeder = "711" in q6_raw or "1600" in q6_raw or "1,600" in q6_raw
+    has_count = "5" in q6_raw or "VLT" in q6_raw or "FIVE" in q6_raw
     if has_feeder and has_count:
         q6_points = 5.0
         q6_correct = True
@@ -94,9 +110,17 @@ def compute_round1_evaluation(
     total_score += q6_points
 
     # Q7: Round 2 Loan Applicant Bridge (AETHELGARD ARCANE RESEARCH, TX-1950 / TX-992, 850)
-    q7_ans = str(structured.get("q7_answer", "")).upper()
-    has_borrower = "AETHELGARD" in q7_ans
-    has_tx = "1950" in q7_ans or "992" in q7_ans or "850" in q7_ans
+    q7_raw = (
+        str(structured.get("q7_answer", ""))
+        + " "
+        + str(structured.get("q7_answer_part2", ""))
+        + " "
+        + str(structured.get("q7_part1", ""))
+        + " "
+        + str(structured.get("q7_part2", ""))
+    ).upper()
+    has_borrower = "AETHELGARD" in q7_raw
+    has_tx = "1950" in q7_raw or "992" in q7_raw or "850" in q7_raw
     if has_borrower and has_tx:
         q7_points = 5.0
         q7_correct = True

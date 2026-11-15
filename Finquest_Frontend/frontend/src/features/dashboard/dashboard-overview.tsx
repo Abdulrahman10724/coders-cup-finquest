@@ -10,7 +10,7 @@ import { IntelligenceBulletin } from "./intelligence-bulletin";
 import { OfficialCountdown } from "./official-countdown";
 
 export function DashboardOverview() {
-  const { me, activeRound, rounds, messages, refreshMessages } = useCompetition();
+  const { me, activeRound, rounds, messages, refreshMessages, roundAccess } = useCompetition();
 
   const displayMessage = messages[0];
 
@@ -48,7 +48,11 @@ export function DashboardOverview() {
       </section>
 
       {/* Row 2: Grand Mission & Vaults Panel — BOLTED BRONZE FRAME */}
-      <VaultMission activeRound={activeRound} rounds={rounds} />
+      <VaultMission
+        activeRound={activeRound}
+        rounds={rounds}
+        progressionEnforced={roundAccess?.progression_enforced ?? false}
+      />
 
       {/* Row 3: Owl Dispatch + Submission Tracker */}
       <div className="desk-lower-grid">

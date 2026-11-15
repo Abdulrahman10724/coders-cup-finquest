@@ -69,7 +69,7 @@ export const adminApi = {
   team: (teamId: string) => apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}`),
   setTeamStatus: (teamId: string, status: "active" | "suspended", reason: string) =>
     apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}/status`, { method: "POST", body: JSON.stringify({ status, reason }) }),
-  createTeam: (payload: { name: string; login_id: string; members: { display_name: string; designation: "captain" | "member"; contact_email?: string }[] }) =>
+  createTeam: (payload: { name: string; login_id: string; password?: string; members: { display_name: string; designation: "captain" | "member"; contact_email?: string }[] }) =>
     apiRequest<CredentialIssue>("/admin/teams", { method: "POST", body: JSON.stringify(payload) }),
   resetCredentials: (teamId: string) => apiRequest<CredentialIssue>(`/admin/teams/${teamId}/credentials/reset`, { method: "POST" }),
   deleteTeam: async (teamId: string) => {

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { LoaderCircle, Eye, EyeOff, Key } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { authorityApi } from "@/lib/api/client";
 
 export function LoginForm() {
   const router = useRouter();
@@ -17,17 +18,18 @@ export function LoginForm() {
     setError("");
     setPending(true);
     const data = new FormData(event.currentTarget);
-    const identifier = String(data.get("identifier") ?? "").trim().toLowerCase();
+    const rawIdentifier = String(data.get("identifier") ?? "").trim().toLowerCase();
+    const identifier = rawIdentifier.includes("@")
+      ? rawIdentifier
+      : rawIdentifier.replace(/\s+/g, "_");
     const email = identifier.includes("@") ? identifier : `${identifier}@teams.finquest.invalid`;
     const password = String(data.get("password") ?? "");
     let authError: { status?: number } | null = null;
-    let authSession: { access_token?: string } | null = null;
     try {
       const res = await createClient().auth.signInWithPassword({
         email, password,
       });
       authError = res.error;
-      authSession = res.data?.session ?? null;
     } catch {
       setError("The authentication service is temporarily unavailable. Try again.");
       setPending(false); return;
@@ -40,35 +42,51 @@ export function LoginForm() {
     }
     sessionStorage.removeItem("finquest-welcome-deadline");
 
-    const isAdmin = email.includes("admin") || email === "admin@finquest.com";
-    if (isAdmin && authSession?.access_token) {
-      try {
-        localStorage.setItem("finquest_admin_token", authSession.access_token);
-        localStorage.setItem("finquest_admin_email", email);
-      } catch { /* ignore */ }
-    }
-
-    // Support redirect to requested next destination
+    // Never guess admin vs participant from the email string.
+    // /auth/resolve calls GET /api/v1/auth/authority (organizer_roles / team_members).
     const nextParam = typeof window !== "undefined"
       ? new URLSearchParams(window.location.search).get("next")
       : null;
 
-    if (isAdmin) {
-      const dest = (nextParam && nextParam.startsWith("/admin")) ? nextParam : "/admin";
-      router.replace(dest);
+    const navigateTo = (destination: string) => {
+      router.replace(destination);
       router.refresh();
+      if (typeof window !== "undefined" && typeof window.location?.assign === "function") {
+        try {
+          window.location.assign(destination);
+        } catch {
+          // jsdom testing environment
+        }
+      }
+    };
+
+    if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")) {
+      // Preserve deep-links; authority pages still enforce the real role.
+      navigateTo(nextParam);
       return;
     }
 
-    if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("/admin")) {
-      router.replace(nextParam);
-      router.refresh();
-      return;
+    // Direct resolution: resolve role inline and route directly to destination
+    try {
+      const authority = await authorityApi.resolve();
+      if (authority?.destination) {
+        navigateTo(authority.destination);
+        return;
+      }
+    } catch (resolveErr: any) {
+      if (resolveErr?.status === 403) {
+        setError("This account is authenticated, but not assigned to an active competition team or admin role.");
+        setPending(false);
+        return;
+      }
     }
 
-    // Participant default: resolve authorization on dedicated screen
-    router.replace("/auth/resolve");
-    router.refresh();
+    // Instant direct fallback without transit hops: Admin accounts go to /admin, teams go to /welcome
+    const fallbackDestination =
+      identifier.includes("@") && !identifier.endsWith(".invalid")
+        ? "/admin"
+        : "/welcome";
+    navigateTo(fallbackDestination);
   }
 
   return (

@@ -1,18 +1,9 @@
-@import "tailwindcss";
-
-@layer base {
-  :root {
-    --font-cinzel: 'Cinzel', Georgia, serif;
-    --font-serif: 'Cormorant Garamond', Georgia, serif;
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
-  }
-
-  body {
-    font-family: var(--font-sans);
-    background-color: #0e0b08;
-    color: #efe5d4;
-  }
+/* Scoped into FinQuest — do not re-import Tailwind here (globals.css already does). */
+:root {
+  --font-cinzel: 'Cinzel', Georgia, serif;
+  --font-serif: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
 }
 
 .font-cinzel {
@@ -1640,6 +1631,57 @@
   .r3-ribbon-bookmark:hover:not(:disabled) {
     transform: none !important;
   }
+}
+
+/* ── Readability: studio screens were shipping 10–12px type ── */
+.r3-game-menu-scope {
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.r3-game-menu-scope .r3-garamond {
+  font-size: 18px;
+}
+
+.r3-game-menu-scope .text-\[9px\],
+.r3-game-menu-scope .text-\[10px\] {
+  font-size: 13px !important;
+}
+
+.r3-game-menu-scope .text-\[11px\] {
+  font-size: 14px !important;
+}
+
+.r3-game-menu-scope .text-\[12px\] {
+  font-size: 15px !important;
+}
+
+.r3-game-menu-scope .text-\[13px\] {
+  font-size: 16px !important;
+}
+
+.r3-game-menu-scope .text-\[14px\] {
+  font-size: 16px !important;
+}
+
+.r3-game-menu-scope .text-\[15px\] {
+  font-size: 17px !important;
+}
+
+.r3-game-menu-scope .text-\[16px\] {
+  font-size: 18px !important;
+}
+
+.r3-game-menu-scope .text-\[18px\] {
+  font-size: 20px !important;
+}
+
+.r3-game-menu-scope .text-\[20px\] {
+  font-size: 22px !important;
+}
+
+.r3-game-menu-scope .text-\[24px\] {
+  font-size: 26px !important;
 }
 
 

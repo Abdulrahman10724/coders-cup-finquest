@@ -71,7 +71,11 @@ def create_team(
     settings: Settings = Depends(get_settings),
 ):
     repo.require("teams.write")
-    password = generate_temporary_password()
+    password = (
+        payload.password.strip()
+        if payload.password and payload.password.strip()
+        else payload.login_id
+    )
     credentials = CredentialService(settings)
     auth_user_id = credentials.create_team_identity(payload.login_id, password)
     try:
