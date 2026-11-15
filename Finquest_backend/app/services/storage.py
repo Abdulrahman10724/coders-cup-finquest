@@ -16,7 +16,7 @@ MAX_SUBMISSION_BYTES = 10 * 1024 * 1024
 ALLOWED_FILES = {
     ".py": {"text/x-python", "text/plain", "application/octet-stream"},
     ".ipynb": {"application/json", "application/x-ipynb+json", "application/octet-stream"},
-    ".csv": {"text/csv", "text/plain", "application/vnd.ms-excel", "application/octet-stream"},
+    ".csv": {"text/csv", "text/plain", "application/vnd.ms-excel", "application/octet-stream", "application/csv", "text/x-csv", "text/comma-separated-values"},
     ".pdf": {"application/pdf", "application/octet-stream"},
 }
 
@@ -85,6 +85,22 @@ def signed_treasury_document(settings: Settings, path: str) -> str:
         raise
     except Exception as exc:
         raise HTTPException(502, "The treasury record is temporarily unavailable.") from exc
+
+
+def signed_submission_file(settings: Settings, path: str) -> str:
+    """Sign one authoritative participant submission file for 3600 seconds."""
+    try:
+        response: Any = storage_client(settings).storage.from_("finquest-submissions").create_signed_url(
+            path, 3600, {"download": True}
+        )
+        url = response.get("signedURL") or response.get("signedUrl") or response.get("signed_url")
+        if not url:
+            raise ValueError("Missing signed URL")
+        return url
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, "A secure download link could not be created.") from exc
 
 
 async def validate_upload(file: UploadFile) -> tuple[str, str, bytes, str]:

@@ -63,9 +63,16 @@ export default function LoginPage() {
           </div>
         </aside>
 
-        {/* Bottom Left Corner "N" Compass Logo Button */}
-        <div className="login-corner-compass-block" aria-hidden="true">
-          <span className="login-compass-badge">N</span>
+        {/* Ultra-Sharp 4K Vector Emerald Wax Seal directly overlaying the certificate stamp */}
+        <div className="login-card-emerald-seal-overlay" aria-hidden="true">
+          <Image
+            src="/assets/gringotts-emerald-seal-ultra.svg"
+            alt="Gringotts Bank Emerald Wax Seal"
+            width={104}
+            height={104}
+            priority
+            className="login-card-seal-vector-img"
+          />
         </div>
 
         {/* Right Certificate Card Inner Stage: Perfectly Centered */}

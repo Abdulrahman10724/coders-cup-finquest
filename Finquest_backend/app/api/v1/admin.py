@@ -268,6 +268,24 @@ def team_submissions(team_id: UUID, repo: AdminRepository = Depends(admin_reposi
     return repo.team_submission_review(team_id)
 
 
+@router.get("/submissions/files/{file_id}/download-url")
+def submission_file_download_url(
+    file_id: UUID,
+    repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    repo.require("submissions.read")
+    file_row = repo.connection.execute(
+        "select storage_path, original_filename from public.submission_files where id=%s", (file_id,)
+    ).fetchone()
+    if not file_row:
+        from fastapi import HTTPException
+        raise HTTPException(404, "Submission file not found.")
+    from app.services.storage import signed_submission_file
+    url = signed_submission_file(settings, file_row["storage_path"])
+    return {"url": url, "filename": file_row["original_filename"]}
+
+
 @router.get("/judging")
 def judging(team_id: UUID, round_id: UUID, repo: AdminRepository = Depends(admin_repository)):
     return repo.judging_context(team_id, round_id)

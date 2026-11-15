@@ -156,7 +156,15 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
           title={`Investigator Unit: ${me?.team?.name || "Participant"} — Click to view dossier & sign out`}
           aria-label={`Investigator Unit: ${me?.team?.name || "Participant"}`}
         >
-          <span className="desk-corner-n-logo" aria-hidden="true">N</span>
+          <span className="desk-corner-crest-badge" aria-hidden="true">
+            <Image
+              src="/assets/gringotts-welcome-shield.svg"
+              alt=""
+              width={16}
+              height={18}
+              className="desk-corner-crest-img"
+            />
+          </span>
           <span className="desk-corner-team-name">{me?.team?.name || "Investigator Unit"}</span>
         </button>
       </aside>
