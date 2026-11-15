@@ -4,7 +4,16 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronRight, CircleUserRound, Database, FileCheck2, LogOut, Shield } from "lucide-react";
+import {
+  ChevronRight,
+  CircleUserRound,
+  Database,
+  FileCheck2,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Shield,
+} from "lucide-react";
 import { useCompetition } from "@/features/competition/competition-provider";
 import { formatPoints } from "@/features/round-three/score-session";
 import { useRound3Score } from "@/features/round-three/use-round3-score";
@@ -41,12 +50,37 @@ function Countdown({ end, serverTime }: { end: string | null | undefined; server
   );
 }
 
+const NAV_STORAGE_KEY = "finquest-desk-nav-open";
+
 export function CompetitionShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const { me, activeRound, roundAccess } = useCompetition();
   const showOverallPoints = path === "/dashboard" || path.startsWith("/team") || path.startsWith("/submissions");
   const { summary: scoreSummary, loading: scoreLoading } = useRound3Score(showOverallPoints);
+  const [navOpen, setNavOpen] = useState(true);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(NAV_STORAGE_KEY);
+      if (stored === "0") setNavOpen(false);
+      if (stored === "1") setNavOpen(true);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  function toggleNav() {
+    setNavOpen((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(NAV_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
 
   const immersiveWorkspace = path === "/round-1" || path === "/round-3";
   const unframedWorkspace = path === "/round-1" || path === "/round-2" || path === "/round-3";
@@ -87,15 +121,32 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="competition-shell">
-      <aside className="desk-sidebar-bolted">
+    <div className={`competition-shell${navOpen ? "" : " is-nav-collapsed"}`}>
+      <aside
+        className={`desk-sidebar-bolted${navOpen ? "" : " is-collapsed"}`}
+        aria-hidden={!navOpen}
+        {...(!navOpen ? { inert: true } : {})}
+      >
         <div>
-          <Link className="desk-sidebar-brand" href="/dashboard" aria-label="Return to dashboard">
-            <span className="desk-sidebar-title">FINQUEST:</span>
-            <span className="desk-sidebar-subtitle">THE GRINGOTTS CHRONICLES</span>
-          </Link>
+          <div className="desk-sidebar-head">
+            <Link className="desk-sidebar-brand" href="/dashboard" aria-label="Return to dashboard">
+              <span className="desk-sidebar-title">FINQUEST:</span>
+              <span className="desk-sidebar-subtitle">THE GRINGOTTS CHRONICLES</span>
+            </Link>
+            <button
+              type="button"
+              className="desk-sidebar-toggle"
+              onClick={toggleNav}
+              aria-expanded={navOpen}
+              aria-controls="competition-desk-nav"
+              title="Hide rounds navigation"
+            >
+              <PanelLeftClose size={16} aria-hidden="true" />
+              <span className="sr-only">Hide navigation</span>
+            </button>
+          </div>
 
-          <nav className="desk-sidebar-nav" aria-label="Competition navigation">
+          <nav id="competition-desk-nav" className="desk-sidebar-nav" aria-label="Competition navigation">
             {nav.map(([href, label, Icon]) => {
               const active = path === href || path.startsWith(`${href}/`);
               return (
@@ -136,6 +187,20 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
           </button>
         </div>
       </aside>
+
+      {!navOpen ? (
+        <button
+          type="button"
+          className="desk-nav-reopen"
+          onClick={toggleNav}
+          aria-expanded={false}
+          aria-controls="competition-desk-nav"
+          title="Show rounds navigation"
+        >
+          <PanelLeftOpen size={18} aria-hidden="true" />
+          <span>Rounds</span>
+        </button>
+      ) : null}
 
       {dashboard ? (
         <main id="main-content" className="competition-workspace">

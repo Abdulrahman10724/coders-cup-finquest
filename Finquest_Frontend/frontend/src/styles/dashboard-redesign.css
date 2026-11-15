@@ -11,14 +11,19 @@
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-columns: 196px minmax(0, 1fr);
   background-color: #05070a;
+  transition: grid-template-columns 220ms ease;
+}
+
+.competition-shell.is-nav-collapsed {
+  grid-template-columns: 0 minmax(0, 1fr);
 }
 
 .desk-sidebar-bolted {
-  width: 168px;
-  min-width: 168px;
-  max-width: 168px;
+  width: 196px;
+  min-width: 196px;
+  max-width: 196px;
   height: 100vh;
   height: 100dvh;
   position: sticky;
@@ -32,23 +37,95 @@
   padding: 20px 14px 16px;
   box-sizing: border-box;
   z-index: 50;
+  overflow: hidden;
+  transition: width 220ms ease, min-width 220ms ease, max-width 220ms ease,
+    padding 220ms ease, opacity 180ms ease, border-color 180ms ease;
+}
+
+.desk-sidebar-bolted.is-collapsed {
+  width: 0;
+  min-width: 0;
+  max-width: 0;
+  padding: 0;
+  opacity: 0;
+  border-right-color: transparent;
+  pointer-events: none;
+}
+
+.desk-sidebar-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.25);
+  margin-bottom: 16px;
 }
 
 .desk-sidebar-brand {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid rgba(212, 175, 55, 0.25);
-  margin-bottom: 16px;
+  flex: 1;
+  min-width: 0;
   text-decoration: none;
+}
+
+.desk-sidebar-toggle {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #e0ba5e;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.desk-sidebar-toggle:hover {
+  color: #eed69d;
+  border-color: #eed69d;
+  background: rgba(212, 175, 55, 0.14);
+}
+
+.desk-nav-reopen {
+  position: fixed;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 12px 8px 10px;
+  border: 1px solid rgba(212, 175, 55, 0.5);
+  border-radius: 6px;
+  background: linear-gradient(180deg, #1c1712 0%, #100e0c 100%);
+  color: #eed69d;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.desk-nav-reopen:hover {
+  color: #fae8be;
+  border-color: #fae8be;
+  transform: translateY(-50%) translateX(2px);
 }
 
 .desk-sidebar-title {
   font-family: var(--font-display), 'Cinzel', Georgia, serif;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   color: #eed69d;
   text-transform: uppercase;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
@@ -56,8 +133,8 @@
 
 .desk-sidebar-subtitle {
   font-family: var(--font-display), 'Cinzel', Georgia, serif;
-  font-size: 8px;
-  letter-spacing: 0.12em;
+  font-size: 10px;
+  letter-spacing: 0.1em;
   color: #8c7e6c;
   text-transform: uppercase;
 }
@@ -72,10 +149,10 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 10px 10px;
   border-radius: 4px;
   font-family: var(--font-display), 'Cinzel', Georgia, serif;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.05em;
   color: #b5a48e;
@@ -899,11 +976,26 @@
 }
 
 @media (max-width: 1024px) {
-  .competition-shell {
+  .competition-shell,
+  .competition-shell.is-nav-collapsed {
     grid-template-columns: 1fr;
   }
   .desk-sidebar-bolted {
+    position: fixed;
+    inset: 0 auto 0 0;
+    height: 100dvh;
+    z-index: 80;
+  }
+  .desk-sidebar-bolted.is-collapsed {
     display: none;
+  }
+  .desk-nav-reopen {
+    top: auto;
+    bottom: 18px;
+    transform: none;
+  }
+  .desk-nav-reopen:hover {
+    transform: translateX(2px);
   }
   .dashboard-desk-container {
     padding: 14px 12px 28px;

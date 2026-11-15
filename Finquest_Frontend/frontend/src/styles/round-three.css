@@ -6131,3 +6131,22 @@
 .r3-score-panel h3 { margin: 0; color: #f0ede6; }
 .r3-score-panel ul, .r3-score-panel ol { margin: 0; padding-left: 18px; color: #d9d0bf; }
 .r3-score-notes { font-size: 13px; }
+
+/* Readability floor for Round 3 living-vault chrome */
+.r3-master-container {
+  font-size: 16px;
+  line-height: 1.5;
+}
+.r3-master-container .r3-switcher-tag { font-size: 12px; }
+.r3-master-container .r3-step-item strong { font-size: 14px; }
+.r3-master-container .r3-step-item small,
+.r3-master-container .r3-ws-header small,
+.r3-master-container .r3-dossier-card small,
+.r3-master-container .r3-asset-type,
+.r3-master-container .r3-sacrifice-tag { font-size: 12px; }
+.r3-master-container .r3-channel-box p,
+.r3-master-container .r3-ws-desc,
+.r3-master-container .r3-drawer-desc,
+.r3-master-container .r3-slider-row label { font-size: 14px; line-height: 1.55; }
+.r3-master-container .r3-parchment-notice p { font-size: 15px; }
+.r3-master-container .r3-gauge-value small { font-size: 18px; }
