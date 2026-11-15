@@ -414,8 +414,22 @@ class PostgresBorrowerStore:
             raise HTTPException(404, "Round 3 session has not been initialized.")
         if session.team_id != self.team_id():
             raise HTTPException(403, "This conversation belongs to another team.")
+        # Ledger Archive sale softens recovery efficiency (delayed exclusive agreements).
+        from app.round3.asset_relationships import apply_recovery_efficiency
+
+        sold_keys = {
+            str(item["asset_key"])
+            for item in self.connection.execute(
+                """select a.asset_key
+                   from public.round3_asset_sales s
+                   join public.round3_liquidation_assets a on a.id = s.asset_id
+                   where s.team_id = %s""",
+                (session.team_id,),
+            ).fetchall()
+        }
+        credited_immediate = apply_recovery_efficiency(immediate, sold_keys)
         before = money(row["unrestricted_cash"])
-        after = money(before + immediate)
+        after = money(before + credited_immediate)
         available_before = before + money(row["unallocated_round2_reserve"]) - money(row["committed_liquidity"])
         receipt_id = uuid4()
         idempotency_key = uuid5(RECOVERY_NAMESPACE, f"borrower-recovery:{session.session_id}")
@@ -425,8 +439,10 @@ class PostgresBorrowerStore:
             "borrower_id": session.borrower_id,
             "agreement_session_id": str(session.session_id),
             "immediate_payment": format(immediate, "f"),
+            "credited_immediate_payment": format(credited_immediate, "f"),
+            "archive_efficiency_applied": credited_immediate != immediate,
             "future_commitment": format(future, "f"),
-            "collected_cash": format(immediate, "f"),
+            "collected_cash": format(credited_immediate, "f"),
         }
         before_state = {
             "unrestricted_cash": format(before, "f"),
@@ -434,7 +450,7 @@ class PostgresBorrowerStore:
         }
         after_state = {
             "unrestricted_cash": format(after, "f"),
-            "available_liquidity": format(available_before + immediate, "f"),
+            "available_liquidity": format(available_before + credited_immediate, "f"),
             "future_commitment": format(future, "f"),
         }
         try:
@@ -462,7 +478,7 @@ class PostgresBorrowerStore:
                 """update public.round3_financial_states
                    set unrestricted_cash = unrestricted_cash + %s, updated_at = now()
                    where session_id = %s""",
-                (immediate, row["session_id"]),
+                (credited_immediate, row["session_id"]),
             )
             if credited.rowcount != 1:
                 raise HTTPException(404, "Round 3 session has not been initialized.")
@@ -470,7 +486,7 @@ class PostgresBorrowerStore:
                 """insert into public.round3_financial_ledger_entries(
                      session_id, receipt_id, action_index, entry_type, resource_key, amount, direction, metadata)
                    values (%s,%s,0,'borrower_recovery',%s,%s,'credit',%s)""",
-                (row["session_id"], receipt_id, session.borrower_id, immediate, Jsonb(metadata)),
+                (row["session_id"], receipt_id, session.borrower_id, credited_immediate, Jsonb(metadata)),
             )
             if future > 0:
                 self.connection.execute(

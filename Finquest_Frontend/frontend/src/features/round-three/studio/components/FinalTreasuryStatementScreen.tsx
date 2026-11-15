@@ -12,11 +12,13 @@ import { ASSET_INVESTIGATIONS } from '../data/assetInvestigations';
 import { readBorrowerResults, type BorrowerResultType } from '../state/borrowerResults';
 import { readAuctionState } from '../state/auctionStore';
 import {
+  hydrateFinalSubmissionFromBackend,
   isFinalUnlocked,
   readFinalSubmission,
-  writeFinalSubmission,
+  submitFinalOnBackend,
   type FinalSubmissionRecord,
 } from '../state/finalSubmission';
+import { hydrateAuctionFromBackend } from '../state/auctionStore';
 
 const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 
@@ -199,9 +201,32 @@ export default function FinalTreasuryStatementScreen({
   ).padStart(2, '0')}`;
   const isCriticalTime = remainingSeconds <= 120;
 
-  // Read borrower and auction results
+  // Read borrower and auction results (auction hydrated from backend below)
   const borrowerResultsMap = useMemo(() => readBorrowerResults(), []);
-  const auctionState = useMemo(() => readAuctionState(), []);
+  const [auctionState, setAuctionState] = useState(() => readAuctionState());
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const next = await hydrateAuctionFromBackend();
+      const hydrated = await hydrateFinalSubmissionFromBackend({
+        borrowerCash: Object.values(readBorrowerResults()).reduce((sum, entry) => {
+          if (entry?.status === 'finished' && typeof entry.immediateCash === 'number') {
+            return sum + entry.immediateCash;
+          }
+          return sum;
+        }, 0),
+        assetProceeds: next.cashRaised,
+        soldSlugs: next.soldSlugs,
+      });
+      if (cancelled) return;
+      setAuctionState(next);
+      if (hydrated) setSubmission(hydrated);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Build borrower rows for Round-2-funded borrowers only
   const borrowerRows = useMemo(() => {
@@ -340,11 +365,13 @@ export default function FinalTreasuryStatementScreen({
       ceremonyTimersRef.current.push(tFlashOff);
     }, 1100);
 
-    // Step 4: At 1600ms, save localStorage["r3_final_submission"] and settle in read-only state
+    // Step 4: Persist evaluation via backend, then settle read-only.
     const tDone = window.setTimeout(() => {
-      const saved = writeFinalSubmission(recordToSave);
-      setSubmission(saved);
-      setCeremonyPhase('sealed-readonly');
+      void (async () => {
+        const result = await submitFinalOnBackend(recordToSave);
+        setSubmission(result.record);
+        setCeremonyPhase('sealed-readonly');
+      })();
     }, 1600);
 
     ceremonyTimersRef.current.push(tSeal, tStamp, tDone);

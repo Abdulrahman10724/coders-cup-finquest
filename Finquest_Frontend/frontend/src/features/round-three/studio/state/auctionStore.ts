@@ -1,10 +1,11 @@
+import { assetLiquidationApi } from '@/lib/api/client';
 import { AUCTION_LOTS } from '../data/auctionLots';
 
 export const AUCTION_STATE_STORAGE_KEY = 'r3_auction_state';
 export const ASSET_RESULTS_STORAGE_KEY = 'r3_asset_results';
 const AUCTION_STATE_CHANGE_EVENT = 'r3_auction_state_changed';
 
-export const MAX_AUCTION_SLOTS = 5;
+export const MAX_AUCTION_SLOTS = 3;
 export const MAX_APPRAISAL_HINTS = 3;
 
 export type AuctionStatus = 'selecting' | 'sold';
@@ -15,6 +16,8 @@ export interface PersistedAuctionState {
   soldSlugs: string[];
   cashRaised: number;
   appraisedSlugs: string[];
+  /** True when last hydrate came from backend marketplace. */
+  serverSynced?: boolean;
 }
 
 export interface PersistedAssetResults {
@@ -31,6 +34,7 @@ const DEFAULT_AUCTION_STATE: PersistedAuctionState = {
   soldSlugs: [],
   cashRaised: 0,
   appraisedSlugs: [],
+  serverSynced: false,
 };
 
 function sanitizeSlugArray(input: unknown, maxLen: number): string[] {
@@ -49,28 +53,18 @@ function sanitizeSlugArray(input: unknown, maxLen: number): string[] {
   return result;
 }
 
-const AUCTION_REFRESH_VERSION_KEY = 'r3_auction_refresh_v2';
-
-function ensureFreshAuctionSession(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    if (window.localStorage.getItem(AUCTION_REFRESH_VERSION_KEY) !== '1') {
-      window.localStorage.removeItem(AUCTION_STATE_STORAGE_KEY);
-      window.localStorage.removeItem(ASSET_RESULTS_STORAGE_KEY);
-      window.localStorage.setItem(AUCTION_REFRESH_VERSION_KEY, '1');
-    }
-  } catch {
-    // Ignore storage errors
-  }
+function cashFromSlugs(slugs: string[]): number {
+  return slugs.reduce((sum, slug) => {
+    const lot = AUCTION_LOTS.find((l) => l.slug === slug);
+    return sum + (lot ? lot.offer : 0);
+  }, 0);
 }
 
 /**
- * Safely reads "r3_auction_state" from localStorage.
- * Handles missing or malformed JSON without crashing.
+ * Cache-only read for instant UI paint. Prefer hydrateAuctionFromBackend().
  */
 export function readAuctionState(): PersistedAuctionState {
   if (typeof window === 'undefined') return { ...DEFAULT_AUCTION_STATE };
-  ensureFreshAuctionSession();
   try {
     const raw = window.localStorage.getItem(AUCTION_STATE_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_AUCTION_STATE };
@@ -79,100 +73,156 @@ export function readAuctionState(): PersistedAuctionState {
       return { ...DEFAULT_AUCTION_STATE };
     }
     const rec = parsed as Record<string, unknown>;
-    const rawStatus: AuctionStatus = rec.status === 'sold' ? 'sold' : 'selecting';
-    const appraisedSlugs = sanitizeSlugArray(rec.appraisedSlugs, MAX_APPRAISAL_HINTS);
-
-    if (rawStatus === 'sold') {
-      const soldSlugs = sanitizeSlugArray(rec.soldSlugs ?? rec.selectedSlugs, MAX_AUCTION_SLOTS);
-      // Only keep 'sold' lock if all 5 required lots were actually sold
-      if (soldSlugs.length === MAX_AUCTION_SLOTS) {
-        const computedCash = soldSlugs.reduce((sum, slug) => {
-          const lot = AUCTION_LOTS.find((l) => l.slug === slug);
-          return sum + (lot ? lot.offer : 0);
-        }, 0);
-        const cashRaised =
-          typeof rec.cashRaised === 'number' && Number.isFinite(rec.cashRaised) && rec.cashRaised >= 0
-            ? rec.cashRaised
-            : computedCash;
-
-        return {
-          status: 'sold',
-          selectedSlugs: soldSlugs,
-          soldSlugs,
-          cashRaised,
-          appraisedSlugs,
-        };
-      }
-
-      // Otherwise unlock back to 'selecting' so the remaining lots are not stuck locked
-      return {
-        status: 'selecting',
-        selectedSlugs: soldSlugs,
-        soldSlugs: [],
-        cashRaised: 0,
-        appraisedSlugs,
-      };
-    }
-
-    const selectedSlugs = sanitizeSlugArray(rec.selectedSlugs, MAX_AUCTION_SLOTS);
+    const soldSlugs = sanitizeSlugArray(rec.soldSlugs ?? [], MAX_AUCTION_SLOTS);
+    const selectedSlugs = sanitizeSlugArray(
+      rec.selectedSlugs ?? soldSlugs,
+      MAX_AUCTION_SLOTS
+    );
+    const status: AuctionStatus =
+      rec.status === 'sold' && soldSlugs.length >= 1 ? 'sold' : 'selecting';
     return {
-      status: 'selecting',
-      selectedSlugs,
-      soldSlugs: [],
-      cashRaised: 0,
-      appraisedSlugs,
+      status,
+      selectedSlugs: status === 'sold' ? soldSlugs : selectedSlugs,
+      soldSlugs: status === 'sold' ? soldSlugs : [],
+      cashRaised:
+        typeof rec.cashRaised === 'number' && Number.isFinite(rec.cashRaised)
+          ? rec.cashRaised
+          : cashFromSlugs(soldSlugs),
+      appraisedSlugs: sanitizeSlugArray(rec.appraisedSlugs, MAX_APPRAISAL_HINTS),
+      serverSynced: rec.serverSynced === true,
     };
   } catch {
     return { ...DEFAULT_AUCTION_STATE };
   }
 }
 
-/**
- * Writes "r3_auction_state" to localStorage.
- */
 export function writeAuctionState(next: PersistedAuctionState): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(AUCTION_STATE_STORAGE_KEY, JSON.stringify(next));
     window.dispatchEvent(new CustomEvent(AUCTION_STATE_CHANGE_EVENT));
   } catch {
-    // Ignore storage quota errors in restricted environments
+    // ignore
   }
 }
 
-/**
- * Writes "r3_asset_results" to localStorage when the sale is confirmed
- * so the dashboard can read { sold, cashRaised, soldSlugs } later.
- */
 export function writeAssetResults(results: PersistedAssetResults): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(ASSET_RESULTS_STORAGE_KEY, JSON.stringify(results));
     window.dispatchEvent(new CustomEvent(AUCTION_STATE_CHANGE_EVENT));
   } catch {
-    // Ignore storage errors
+    // ignore
   }
 }
 
 /**
- * Resets the auction back to a clean 'selecting' state with all 10 lots unlocked.
+ * Authoritative hydrate from Supabase-backed Round 3 APIs.
+ * Sold assets + proceeds come from the team's persisted marketplace/liquidity.
  */
+export async function hydrateAuctionFromBackend(): Promise<PersistedAuctionState> {
+  try {
+    const [market, liquidity] = await Promise.all([
+      assetLiquidationApi.marketplace(),
+      assetLiquidationApi.liquidity().catch(() => null),
+    ]);
+    const soldSlugs = market.assets
+      .filter((card) => card.sale_status === 'sold')
+      .map((card) => card.asset_id)
+      .filter((id) => VALID_LOT_SLUGS.has(id))
+      .slice(0, MAX_AUCTION_SLOTS);
+
+    const completed = Boolean(liquidity?.completed) || market.assets_sold >= 1;
+    const cashRaised =
+      soldSlugs.length > 0
+        ? cashFromSlugs(soldSlugs)
+        : 0;
+
+    const next: PersistedAuctionState = {
+      status: completed && soldSlugs.length >= 1 ? 'sold' : 'selecting',
+      selectedSlugs: soldSlugs,
+      soldSlugs: completed && soldSlugs.length >= 1 ? soldSlugs : [],
+      cashRaised,
+      appraisedSlugs: [],
+      serverSynced: true,
+    };
+    writeAuctionState(next);
+    if (next.status === 'sold') {
+      writeAssetResults({
+        sold: next.soldSlugs.length,
+        cashRaised: next.cashRaised,
+        soldSlugs: next.soldSlugs,
+      });
+    }
+    return next;
+  } catch {
+    return readAuctionState();
+  }
+}
+
+/**
+ * Confirm sales on the backend (1–3 assets). Local cache updates only after success.
+ */
+export async function confirmSalesOnBackend(
+  slugs: string[]
+): Promise<{ ok: boolean; state: PersistedAuctionState; message?: string }> {
+  const unique = sanitizeSlugArray(slugs, MAX_AUCTION_SLOTS);
+  if (unique.length < 1 || unique.length > MAX_AUCTION_SLOTS) {
+    return {
+      ok: false,
+      state: readAuctionState(),
+      message: 'Select between 1 and 3 assets to sell.',
+    };
+  }
+
+  try {
+    // Sell any not already sold on the server.
+    const market = await assetLiquidationApi.marketplace();
+    const alreadySold = new Set(
+      market.assets.filter((a) => a.sale_status === 'sold').map((a) => a.asset_id)
+    );
+
+    for (const slug of unique) {
+      if (alreadySold.has(slug)) continue;
+      const key =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `${slug}-${Date.now()}`;
+      await assetLiquidationApi.sell(slug, key);
+    }
+
+    // Mark asset desk complete when at least one sale exists.
+    try {
+      await assetLiquidationApi.complete();
+    } catch {
+      // complete may already be done or borrower desk incomplete — sales still persist
+    }
+
+    const state = await hydrateAuctionFromBackend();
+    return { ok: true, state };
+  } catch (error) {
+    return {
+      ok: false,
+      state: readAuctionState(),
+      message: error instanceof Error ? error.message : 'Sale could not be persisted.',
+    };
+  }
+}
+
 export function resetAuctionState(): PersistedAuctionState {
-  const fresh: PersistedAuctionState = {
-    status: 'selecting',
-    selectedSlugs: [],
-    soldSlugs: [],
-    cashRaised: 0,
-    appraisedSlugs: [],
-  };
+  const fresh: PersistedAuctionState = { ...DEFAULT_AUCTION_STATE };
+  writeAuctionState(fresh);
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(AUCTION_STATE_STORAGE_KEY, JSON.stringify(fresh));
       window.localStorage.removeItem(ASSET_RESULTS_STORAGE_KEY);
-      window.dispatchEvent(new CustomEvent(AUCTION_STATE_CHANGE_EVENT));
     } catch {
-      // Ignore storage errors
+      // ignore
     }
   }
   return fresh;
+}
+
+export function useAuctionStateChange(listener: () => void): void {
+  if (typeof window === 'undefined') return;
+  window.addEventListener(AUCTION_STATE_CHANGE_EVENT, listener);
 }

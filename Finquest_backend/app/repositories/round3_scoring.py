@@ -127,7 +127,9 @@ class Round3ScoringRepository:
             notes=row["notes"],
         )
 
-    def load_asset_inputs(self, team_id: UUID) -> tuple[EvaluationMetrics | None, list[SaleSnapshot], bool, Decimal | None]:
+    def load_asset_inputs(
+        self, team_id: UUID
+    ) -> tuple[EvaluationMetrics | None, list[SaleSnapshot], bool, Decimal | None, set[str]]:
         evaluation = self.connection.execute(
             """select * from public.round3_asset_liquidation_evaluations
                where team_id = %s
@@ -136,18 +138,19 @@ class Round3ScoringRepository:
             (team_id,),
         ).fetchone()
         sales_rows = self.connection.execute(
-            """select id, asset_id, book_value_snapshot, sale_price_snapshot, immediate_loss_snapshot,
-                      annual_income_snapshot, annual_maintenance_snapshot, annual_net_contribution_snapshot,
-                      operational_impact_snapshot, future_growth_rate_snapshot, idempotency_key
-               from public.round3_asset_sales
-               where team_id = %s
-               order by sold_at""",
+            """select s.id, a.asset_key, s.book_value_snapshot, s.sale_price_snapshot, s.immediate_loss_snapshot,
+                      s.annual_income_snapshot, s.annual_maintenance_snapshot, s.annual_net_contribution_snapshot,
+                      s.operational_impact_snapshot, s.future_growth_rate_snapshot, s.idempotency_key
+               from public.round3_asset_sales s
+               join public.round3_liquidation_assets a on a.id = s.asset_id
+               where s.team_id = %s
+               order by s.sold_at""",
             (team_id,),
         ).fetchall()
         sales = [
             SaleSnapshot(
                 sale_id=row["id"],
-                asset_key=str(row["asset_id"]),
+                asset_key=str(row["asset_key"]),
                 book_value=quantize(Decimal(row["book_value_snapshot"])),
                 net_selling_price=quantize(Decimal(row["sale_price_snapshot"])),
                 immediate_loss=quantize(Decimal(row["immediate_loss_snapshot"])),
@@ -160,8 +163,18 @@ class Round3ScoringRepository:
             )
             for row in sales_rows
         ]
+        investigated = {
+            str(row["asset_key"])
+            for row in self.connection.execute(
+                """select a.asset_key
+                   from public.round3_team_asset_states st
+                   join public.round3_liquidation_assets a on a.id = st.asset_id
+                   where st.team_id = %s and st.is_investigated = true""",
+                (team_id,),
+            ).fetchall()
+        }
         if evaluation is None:
-            return None, sales, False, None
+            return None, sales, False, None, investigated
         gap = evaluation["remaining_liquidity_gap"]
         metrics = EvaluationMetrics(
             total_net_cash_raised=quantize(Decimal(evaluation["total_net_cash_raised"])),
@@ -192,7 +205,7 @@ class Round3ScoringRepository:
         target = None
         if target_row and target_row["liquidity_target"] is not None:
             target = quantize(Decimal(target_row["liquidity_target"]))
-        return metrics, sales, bool(evaluation["is_complete"]), target
+        return metrics, sales, bool(evaluation["is_complete"]), target, investigated
 
     def load_borrower_rows(self, team_id: UUID) -> list[BorrowerScoreRow]:
         rows = self.connection.execute(
@@ -229,13 +242,14 @@ class Round3ScoringRepository:
     def compute_summary(self, team_id: UUID | None = None) -> ScoreSummary:
         tid = team_id or self.team_id()
         config = self.active_config()
-        metrics, sales, asset_complete, target = self.load_asset_inputs(tid)
+        metrics, sales, asset_complete, target, investigated = self.load_asset_inputs(tid)
         asset = score_asset_liquidation(
             metrics,
             sales,
             complete=asset_complete,
             liquidity_target=target,
             config=config,
+            investigated_asset_ids=investigated,
         )
         borrower_rows = self.load_borrower_rows(tid)
         borrower = aggregate_borrower_scores(borrower_rows)

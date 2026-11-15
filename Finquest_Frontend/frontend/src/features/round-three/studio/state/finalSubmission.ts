@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
+import { assetLiquidationApi } from '@/lib/api/client';
 import {
   BORROWERS,
+  MAX_ASSET_SALES,
   REQUIRED_ASSET_SALES,
   REQUIRED_BORROWERS,
 } from '../constants';
 import { readBorrowerResults } from './borrowerResults';
-import { readAuctionState } from './auctionStore';
+import { hydrateAuctionFromBackend, readAuctionState } from './auctionStore';
 import { readUnlockedSlugs } from '../round2-bridge';
 
 export { REQUIRED_BORROWERS, REQUIRED_ASSET_SALES };
@@ -26,7 +28,7 @@ export interface FinalSubmissionRecord {
 /**
  * Final vault unlock:
  * - finished count among unlocked (Round-2-funded) borrowers equals the required count, AND
- * - auction sold with REQUIRED_ASSET_SALES lots.
+ * - auction sold with between REQUIRED_ASSET_SALES and MAX_ASSET_SALES lots.
  * When Round 2 funded zero borrowers, the recovery track requirement is 0.
  */
 export function isFinalUnlocked(
@@ -54,10 +56,11 @@ export function isFinalUnlocked(
     }
 
     const auction = readAuctionState();
+    const soldCount = Array.isArray(auction.soldSlugs) ? auction.soldSlugs.length : 0;
     if (
       auction.status !== 'sold' ||
-      !Array.isArray(auction.soldSlugs) ||
-      auction.soldSlugs.length !== REQUIRED_ASSET_SALES
+      soldCount < REQUIRED_ASSET_SALES ||
+      soldCount > MAX_ASSET_SALES
     ) {
       return false;
     }
@@ -139,7 +142,7 @@ export function readFinalSubmission(): FinalSubmissionRecord | null {
 }
 
 /**
- * Writes "r3_final_submission" to localStorage.
+ * Cache a final submission locally for UX. Prefer submitFinalOnBackend().
  * Does NOT overwrite if a valid submission already exists.
  */
 export function writeFinalSubmission(
@@ -161,6 +164,87 @@ export function writeFinalSubmission(
     }
   }
   return record;
+}
+
+/**
+ * Restore final submission from backend evaluation when already complete.
+ */
+export async function hydrateFinalSubmissionFromBackend(
+  fallback?: Partial<FinalSubmissionRecord>
+): Promise<FinalSubmissionRecord | null> {
+  const existing = readFinalSubmission();
+  try {
+    const [evaluation, auction] = await Promise.all([
+      assetLiquidationApi.evaluation().catch(() => null),
+      hydrateAuctionFromBackend(),
+    ]);
+    if (!evaluation?.completed) {
+      return existing;
+    }
+    const evalCash = Number(evaluation.total_net_cash_raised ?? NaN);
+    const assetProceeds =
+      existing?.assetProceeds ??
+      fallback?.assetProceeds ??
+      (auction.cashRaised > 0
+        ? auction.cashRaised
+        : Number.isFinite(evalCash)
+          ? evalCash
+          : 0);
+    const borrowerCash = existing?.borrowerCash ?? fallback?.borrowerCash ?? 0;
+    const record: FinalSubmissionRecord = {
+      submittedAt: existing?.submittedAt ?? new Date().toISOString(),
+      borrowerCash,
+      futureInstalments: existing?.futureInstalments ?? fallback?.futureInstalments ?? 0,
+      assetProceeds,
+      soldSlugs:
+        existing?.soldSlugs?.length
+          ? existing.soldSlugs
+          : auction.soldSlugs.length
+            ? auction.soldSlugs
+            : (fallback?.soldSlugs ?? []),
+      total: existing?.total ?? fallback?.total ?? borrowerCash + assetProceeds,
+    };
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(FINAL_SUBMISSION_STORAGE_KEY, JSON.stringify(record));
+      window.dispatchEvent(new CustomEvent(FINAL_SUBMISSION_CHANGE_EVENT));
+    }
+    return record;
+  } catch {
+    return existing;
+  }
+}
+
+/**
+ * Persist Round 3 asset completion + evaluation on the backend, then cache locally.
+ */
+export async function submitFinalOnBackend(
+  record: FinalSubmissionRecord
+): Promise<{ ok: boolean; record: FinalSubmissionRecord; message?: string }> {
+  const existing = readFinalSubmission();
+  if (existing) {
+    return { ok: true, record: existing };
+  }
+  try {
+    await assetLiquidationApi.complete();
+    const saved = writeFinalSubmission(record);
+    return { ok: true, record: saved };
+  } catch (error) {
+    // Sales may already be complete; still cache the treasury statement for the UI.
+    try {
+      const evaluation = await assetLiquidationApi.evaluation();
+      if (evaluation?.completed) {
+        const saved = writeFinalSubmission(record);
+        return { ok: true, record: saved };
+      }
+    } catch {
+      // fall through
+    }
+    return {
+      ok: false,
+      record,
+      message: error instanceof Error ? error.message : 'Could not submit Round 3 evaluation.',
+    };
+  }
 }
 
 /**

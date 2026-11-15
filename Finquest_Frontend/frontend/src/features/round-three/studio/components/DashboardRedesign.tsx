@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BORROWERS,
+  MAX_ASSET_SALES,
   REQUIRED_ASSET_SALES,
   REQUIRED_BORROWERS,
   ROUND3_DEADLINE_DURATION_MS,
@@ -18,6 +19,7 @@ import {
   type BorrowerResultsMap,
 } from '../state/borrowerResults';
 import {
+  hydrateAuctionFromBackend,
   readAuctionState,
   writeAssetResults,
   writeAuctionState,
@@ -27,6 +29,7 @@ import {
   FINAL_SUBMISSION_STORAGE_KEY,
   VAULT3_UNLOCK_SEEN_KEY,
   hasSeenVault3Unlock,
+  hydrateFinalSubmissionFromBackend,
   isFinalUnlocked,
   markVault3UnlockSeen,
   readFinalSubmission,
@@ -274,6 +277,19 @@ export default function DashboardRedesignScreen({
     };
   }, [syncAllStorage]);
 
+  // Authoritative restore of sold assets + completion from Supabase-backed APIs.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      await hydrateAuctionFromBackend();
+      await hydrateFinalSubmissionFromBackend();
+      if (!cancelled) syncAllStorage();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [syncAllStorage]);
+
   // Compute live Track 01 (Borrowers) & Track 02 (Assets) counts and Galleons
   const validBorrowerSlugs = new Set(visibleBorrowers.map((b) => b.slug));
   let finishedBorrowersCount = 0;
@@ -296,7 +312,9 @@ export default function DashboardRedesignScreen({
   const isTrack1Complete =
     requiredBorrowerFiles === 0 || finishedBorrowersCount >= requiredBorrowerFiles;
   const isTrack2Complete =
-    auctionState.status === 'sold' && soldAssetsCount === REQUIRED_ASSET_SALES;
+    auctionState.status === 'sold' &&
+    soldAssetsCount >= REQUIRED_ASSET_SALES &&
+    soldAssetsCount <= MAX_ASSET_SALES;
 
   // Dev-only ?demo=1 timer helper
   const [demoUrgentTimer, setDemoUrgentTimer] = useState<boolean>(false);
@@ -503,7 +521,7 @@ export default function DashboardRedesignScreen({
       title: 'ASSET LIQUIDATION',
       backdropKey: 'auction',
       description: ROUND3_STATION_DESCRIPTIONS.auction,
-      statusLine: `${soldAssetsCount} / ${REQUIRED_ASSET_SALES} sold · ${assetProceedsGold.toLocaleString()} G proceeds`,
+      statusLine: `${soldAssetsCount} / ${MAX_ASSET_SALES} sold · ${assetProceedsGold.toLocaleString()} G proceeds`,
       isComplete: isTrack2Complete,
       isLocked: false,
     },

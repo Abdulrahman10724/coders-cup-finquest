@@ -14,6 +14,8 @@ from app.round3.scoring.scoring_config import (
     require_round3_weights,
 )
 
+ASSET_SCORE_MAXIMUM = Decimal("50")
+
 
 @dataclass(frozen=True)
 class Round3AggregateResult:
@@ -59,8 +61,10 @@ def combine_round3(
     asset_weighted = None
     borrower_weighted = None
     if asset_score is not None:
-        asset_weighted = clamp_score(asset_score * weights.asset_liquidation)
+        # Asset scoring is already out of 50 (selection 25 + value 15 + hints 10).
+        asset_weighted = clamp_score(asset_score, maximum=ASSET_SCORE_MAXIMUM)
     if borrower_score is not None:
+        # Borrower individual averages remain on a 0–100 scale; map to 50.
         borrower_weighted = clamp_score(borrower_score * weights.borrower_recovery)
 
     complete = (
@@ -74,13 +78,14 @@ def combine_round3(
         round3_score = clamp_score(asset_weighted + borrower_weighted)  # type: ignore[operator]
 
     breakdown = {
-        "method": "equal_weight_subrounds_out_of_100",
+        "method": "asset_out_of_50_plus_borrower_half_of_100",
         "weights": {
             "asset_liquidation": text_money(weights.asset_liquidation),
             "borrower_recovery": text_money(weights.borrower_recovery),
         },
         "notes": [
-            "Round 3 maximum is 100, not 200.",
+            "Round 3 maximum is 100 (asset 50 + borrower 50).",
+            "Asset decisions use selection / value preservation / hint interpretation.",
             "A final Round 3 score is null until both sub-rounds are complete.",
             "Provisional component scores may still be shown when incomplete.",
             f"Config version {cfg.version} ({cfg.notes})",

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  MAX_ASSET_SALES,
   REQUIRED_ASSET_SALES,
   ROUND3_DEADLINE_DURATION_MS,
   ROUND3_DEADLINE_TIMESTAMP,
@@ -7,20 +8,23 @@ import {
 } from '../constants';
 import { AUCTION_LOTS, type Lot } from '../data/auctionLots';
 import {
+  confirmSalesOnBackend,
+  hydrateAuctionFromBackend,
   MAX_AUCTION_SLOTS,
   readAuctionState,
   resetAuctionState,
-  writeAssetResults,
   writeAuctionState,
 } from '../state/auctionStore';
 import { readBorrowerResults } from '../state/borrowerResults';
 import {
+  hydrateHintsFromBackend,
   MAX_INVESTIGATION_CREDITS,
   useInvestigationState,
 } from '../state/investigationStore';
 
 const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
-const TARGET_RESERVES_GALLEONS = 1000;
+/** Display-only liquidity goal for the auction HUD — not an API sale cap. */
+const TARGET_RESERVES_GALLEONS = 800;
 
 interface AuctionHallScreenProps {
   navigate: (to: string) => void;
@@ -178,8 +182,8 @@ function LotObjectVisual({
         alt={lot.name}
         className={
           compact
-            ? 'w-7 h-7 object-contain select-none pointer-events-none'
-            : 'w-[70px] h-[64px] xl:w-[80px] xl:h-[72px] object-contain select-none pointer-events-none'
+            ? 'w-8 h-8 object-cover rounded-sm select-none pointer-events-none'
+            : 'w-[78px] h-[72px] xl:w-[92px] xl:h-[84px] object-cover rounded-md border border-[#c9a45c]/35 select-none pointer-events-none shadow-[0_4px_12px_rgba(0,0,0,0.45)]'
         }
       />
     );
@@ -189,13 +193,16 @@ function LotObjectVisual({
 }
 
 export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) {
-  // Restore persisted state from localStorage["r3_auction_state"]
+  // Cache-first paint; authoritative restore comes from Supabase-backed APIs below.
   const initialPersisted = useMemo(() => readAuctionState(), []);
   const { creditsRemaining } = useInvestigationState();
 
   const [status, setStatus] = useState<'selecting' | 'sold'>(initialPersisted.status);
   const [selectedSlugs, setSelectedSlugs] = useState<string[]>(initialPersisted.selectedSlugs);
   const [appraisedSlugs] = useState<string[]>(initialPersisted.appraisedSlugs);
+  const [saleError, setSaleError] = useState<string | null>(null);
+  const [salePersisting, setSalePersisting] = useState(false);
+  const [serverHydrated, setServerHydrated] = useState(initialPersisted.serverSynced === true);
 
   // Focus & touch-first-tap tracking
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
@@ -204,6 +211,22 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
   // Confirmation modal & gavel ceremony states
   const [confirmDialogOpen, setConfirmDialogOpen] = useState<boolean>(false);
   const [gavelStriking, setGavelStriking] = useState<boolean>(false);
+
+  // Authoritative hydrate: sold lots + investigation credits from backend (survives refresh).
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      await hydrateHintsFromBackend().catch(() => undefined);
+      const next = await hydrateAuctionFromBackend();
+      if (cancelled) return;
+      setStatus(next.status);
+      setSelectedSlugs(next.selectedSlugs);
+      setServerHydrated(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Animated fly-out / return states per slug
   const [lotMotions, setLotMotions] = useState<Record<string, LotMotionState>>({});
@@ -359,19 +382,21 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     return () => window.cancelAnimationFrame(rafId);
   }, [selectedOfferSum, status]);
 
-  // Persist to localStorage["r3_auction_state"] whenever selection or status changes
+  // Cache draft selection locally for UX; sold status is only authoritative after backend confirm.
   useEffect(() => {
+    if (status === 'sold') return;
     writeAuctionState({
-      status,
+      status: 'selecting',
       selectedSlugs,
-      soldSlugs: status === 'sold' ? selectedSlugs : [],
-      cashRaised: status === 'sold' ? selectedOfferSum : 0,
+      soldSlugs: [],
+      cashRaised: 0,
       appraisedSlugs,
+      serverSynced: serverHydrated,
     });
-  }, [status, selectedSlugs, selectedOfferSum, appraisedSlugs]);
+  }, [status, selectedSlugs, appraisedSlugs, serverHydrated]);
 
   const isBlockFull = selectedSlugs.length >= MAX_AUCTION_SLOTS;
-  const isReadOnly = status === 'sold';
+  const isReadOnly = status === 'sold' || salePersisting;
 
   const stillNeededGalleons = Math.max(
     0,
@@ -450,37 +475,37 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     [computeFlyVector, handleReturnLot, isReadOnly, selectedSlugs]
   );
 
-  // Confirm sale ceremony (requires exactly REQUIRED_ASSET_SALES = 5 lots)
+  // Confirm sale: persist to Supabase first, then run gavel ceremony on success.
   const handleConfirmSale = useCallback(() => {
-    if (isReadOnly || selectedSlugs.length !== REQUIRED_ASSET_SALES) return;
+    if (
+      isReadOnly ||
+      salePersisting ||
+      selectedSlugs.length < REQUIRED_ASSET_SALES ||
+      selectedSlugs.length > MAX_ASSET_SALES
+    ) {
+      return;
+    }
     setConfirmDialogOpen(false);
+    setSaleError(null);
+    setSalePersisting(true);
     setGavelStriking(true);
-    setStatus('sold');
 
-    const finalCash = selectedSlugs.reduce((sum, slug) => {
-      const lot = AUCTION_LOTS.find((l) => l.slug === slug);
-      return sum + (lot ? lot.offer : 0);
-    }, 0);
-
-    // Persist both r3_auction_state and r3_asset_results immediately
-    writeAuctionState({
-      status: 'sold',
-      selectedSlugs,
-      soldSlugs: selectedSlugs,
-      cashRaised: finalCash,
-      appraisedSlugs,
-    });
-
-    writeAssetResults({
-      sold: selectedSlugs.length,
-      cashRaised: finalCash,
-      soldSlugs: selectedSlugs,
-    });
-
-    window.setTimeout(() => {
-      setGavelStriking(false);
-    }, 850);
-  }, [appraisedSlugs, isReadOnly, selectedSlugs]);
+    void (async () => {
+      const result = await confirmSalesOnBackend(selectedSlugs);
+      if (!result.ok) {
+        setGavelStriking(false);
+        setSalePersisting(false);
+        setSaleError(result.message ?? 'Sale could not be saved. Try again.');
+        return;
+      }
+      setStatus(result.state.status);
+      setSelectedSlugs(result.state.selectedSlugs);
+      setSalePersisting(false);
+      window.setTimeout(() => {
+        setGavelStriking(false);
+      }, 850);
+    })();
+  }, [isReadOnly, salePersisting, selectedSlugs]);
 
   // Reset/reopen the auction so all 10 lots are unlocked and selectable again
   const handleResetAuction = useCallback(() => {
@@ -1007,6 +1032,9 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
 
           {/* Right: Gold CONFIRM SALE button + Reset/Reopen option */}
           <div className="shrink-0 flex flex-col items-end gap-1">
+            {saleError ? (
+              <p className="max-w-[220px] text-right text-[11px] text-[#f87171] mb-1">{saleError}</p>
+            ) : null}
             {isReadOnly ? (
               <>
                 <div
@@ -1041,10 +1069,14 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
                   )}
                   <button
                     type="button"
-                    disabled={selectedSlugs.length !== REQUIRED_ASSET_SALES}
+                    disabled={
+                      selectedSlugs.length < REQUIRED_ASSET_SALES ||
+                      selectedSlugs.length > MAX_ASSET_SALES
+                    }
                     onClick={() => setConfirmDialogOpen(true)}
                     className={`font-cinzel text-xs font-bold tracking-[0.18em] uppercase px-5 py-2.5 transition-opacity ${
-                      selectedSlugs.length !== REQUIRED_ASSET_SALES
+                      selectedSlugs.length < REQUIRED_ASSET_SALES ||
+                      selectedSlugs.length > MAX_ASSET_SALES
                         ? 'opacity-35 cursor-not-allowed text-[#c9a45c]'
                         : 'bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 cursor-pointer'
                     }`}
@@ -1143,6 +1175,9 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
             <p className="font-cinzel r3-tabular text-sm tracking-[0.12em] text-[#c9a45c] mt-2">
               Proceeds to be credited: {selectedOfferSum.toLocaleString()} G
             </p>
+            {salePersisting ? (
+              <p className="text-xs text-[#c9a45c]/80 mt-3">Saving sales to the vault ledger…</p>
+            ) : null}
 
             <div className="mt-6 flex items-center justify-center gap-4">
               <button
@@ -1156,7 +1191,8 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
               <button
                 type="button"
                 onClick={handleConfirmSale}
-                className="font-cinzel text-xs font-bold tracking-[0.18em] uppercase px-6 py-2.5 bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 cursor-pointer"
+                disabled={salePersisting}
+                className="font-cinzel text-xs font-bold tracking-[0.18em] uppercase px-6 py-2.5 bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 cursor-pointer disabled:opacity-60"
                 style={{ border: '1px solid #c9a45c' }}
               >
                 CONFIRM

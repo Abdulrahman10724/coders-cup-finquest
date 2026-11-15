@@ -1,98 +1,61 @@
 import { useCallback, useEffect, useState } from 'react';
+import { assetLiquidationApi } from '@/lib/api/client';
 import { AUCTION_LOTS } from '../data/auctionLots';
-import type { InvestigationFolderId } from '../data/assetInvestigations';
 
 export const INVESTIGATION_STATE_STORAGE_KEY = 'r3_investigation_state';
 const INVESTIGATION_STATE_CHANGE_EVENT = 'r3_investigation_state_changed';
 
-export const MAX_INVESTIGATION_CREDITS = 10;
+/** Max confidential hints a team may unlock (backend investigation_limit). */
+export const MAX_INVESTIGATION_CREDITS = 5;
 export const MAX_NOTE_LENGTH = 140;
 
 const VALID_LOT_SLUGS = new Set(AUCTION_LOTS.map((l) => l.slug));
-const VALID_FOLDER_IDS = new Set<string>(['ownership', 'market', 'financial']);
 
 export interface PersistedInvestigationState {
   creditsRemaining: number;
-  unsealed: Record<string, string[]>;
+  /** Asset slugs whose confidential hint is unlocked for this team (persists). */
+  unlockedHints: string[];
   notes: Record<string, string>;
 }
 
-const DEFAULT_INVESTIGATION_STATE: PersistedInvestigationState = {
-  creditsRemaining: MAX_INVESTIGATION_CREDITS,
-  unsealed: {},
-  notes: {},
-};
+function emptyState(): PersistedInvestigationState {
+  return {
+    creditsRemaining: MAX_INVESTIGATION_CREDITS,
+    unlockedHints: [],
+    notes: {},
+  };
+}
 
-/**
- * Safely reads "r3_investigation_state" from localStorage.
- * Malformed or missing storage returns defaults (10 credits, nothing unsealed).
- */
+function normalize(unlockedHints: string[], notes: Record<string, string> = {}): PersistedInvestigationState {
+  const unique = [...new Set(unlockedHints.filter((slug) => VALID_LOT_SLUGS.has(slug)))].slice(
+    0,
+    MAX_INVESTIGATION_CREDITS
+  );
+  return {
+    unlockedHints: unique,
+    creditsRemaining: Math.max(0, MAX_INVESTIGATION_CREDITS - unique.length),
+    notes,
+  };
+}
+
 export function readInvestigationState(): PersistedInvestigationState {
-  if (typeof window === 'undefined') {
-    return {
-      creditsRemaining: MAX_INVESTIGATION_CREDITS,
-      unsealed: {},
-      notes: {},
-    };
-  }
-
+  if (typeof window === 'undefined') return emptyState();
   try {
     const raw = window.localStorage.getItem(INVESTIGATION_STATE_STORAGE_KEY);
-    if (!raw) {
-      return {
-        creditsRemaining: MAX_INVESTIGATION_CREDITS,
-        unsealed: {},
-        notes: {},
-      };
-    }
-
+    if (!raw) return emptyState();
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return {
-        creditsRemaining: MAX_INVESTIGATION_CREDITS,
-        unsealed: {},
-        notes: {},
-      };
-    }
-
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return emptyState();
     const rec = parsed as Record<string, unknown>;
 
-    // Sanitize unsealed map
-    const unsealed: Record<string, string[]> = {};
-    let totalUnsealedCount = 0;
-
-    if (rec.unsealed && typeof rec.unsealed === 'object' && !Array.isArray(rec.unsealed)) {
-      for (const [slug, folders] of Object.entries(rec.unsealed as Record<string, unknown>)) {
-        if (!VALID_LOT_SLUGS.has(slug) || !Array.isArray(folders)) continue;
-        const cleanFolders: string[] = [];
-        for (const f of folders) {
-          if (
-            typeof f === 'string' &&
-            VALID_FOLDER_IDS.has(f) &&
-            !cleanFolders.includes(f) &&
-            totalUnsealedCount < MAX_INVESTIGATION_CREDITS
-          ) {
-            cleanFolders.push(f);
-            totalUnsealedCount += 1;
-          }
-        }
-        if (cleanFolders.length > 0) {
-          unsealed[slug] = cleanFolders;
-        }
+    const unlocked: string[] = [];
+    if (Array.isArray(rec.unlockedHints)) {
+      for (const slug of rec.unlockedHints) {
+        if (typeof slug === 'string') unlocked.push(slug);
       }
+    } else if (rec.unsealed && typeof rec.unsealed === 'object' && !Array.isArray(rec.unsealed)) {
+      unlocked.push(...Object.keys(rec.unsealed as Record<string, unknown>));
     }
 
-    // Sanitize creditsRemaining (clamp 0..10)
-    const fallbackCredits = Math.max(0, MAX_INVESTIGATION_CREDITS - totalUnsealedCount);
-    let creditsRemaining = fallbackCredits;
-    if (typeof rec.creditsRemaining === 'number' && Number.isFinite(rec.creditsRemaining)) {
-      creditsRemaining = Math.max(
-        0,
-        Math.min(MAX_INVESTIGATION_CREDITS, Math.floor(rec.creditsRemaining))
-      );
-    }
-
-    // Sanitize notes map
     const notes: Record<string, string> = {};
     if (rec.notes && typeof rec.notes === 'object' && !Array.isArray(rec.notes)) {
       for (const [slug, text] of Object.entries(rec.notes as Record<string, unknown>)) {
@@ -102,103 +65,114 @@ export function readInvestigationState(): PersistedInvestigationState {
       }
     }
 
-    return {
-      creditsRemaining,
-      unsealed,
-      notes,
-    };
+    return normalize(unlocked, notes);
   } catch {
-    return { ...DEFAULT_INVESTIGATION_STATE, unsealed: {}, notes: {} };
+    return emptyState();
   }
 }
 
-/**
- * Writes "r3_investigation_state" to localStorage and broadcasts an update event.
- */
 export function writeInvestigationState(next: PersistedInvestigationState): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(INVESTIGATION_STATE_STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(INVESTIGATION_STATE_STORAGE_KEY, JSON.stringify(normalize(next.unlockedHints, next.notes)));
     window.dispatchEvent(new CustomEvent(INVESTIGATION_STATE_CHANGE_EVENT));
   } catch {
-    // Ignore storage quota errors in restricted environments
+    // ignore
+  }
+}
+
+/** Pull authoritative unlocked hints from backend marketplace (team-scoped, permanent). */
+export async function hydrateHintsFromBackend(): Promise<PersistedInvestigationState> {
+  const current = readInvestigationState();
+  try {
+    const market = await assetLiquidationApi.marketplace();
+    const unlocked = market.assets
+      .filter((card) => card.investigation_status === 'investigated')
+      .map((card) => card.asset_id)
+      .filter((id) => VALID_LOT_SLUGS.has(id));
+    const merged = normalize([...current.unlockedHints, ...unlocked], current.notes);
+    // Prefer backend remaining count when available.
+    if (typeof market.investigation_credits_remaining === 'number') {
+      merged.creditsRemaining = Math.max(0, market.investigation_credits_remaining);
+      // Keep unlocked list consistent with credits if backend is source of truth.
+      if (unlocked.length > 0) {
+        merged.unlockedHints = unlocked.slice(0, MAX_INVESTIGATION_CREDITS);
+        merged.creditsRemaining = Math.max(0, MAX_INVESTIGATION_CREDITS - merged.unlockedHints.length);
+      }
+    }
+    writeInvestigationState(merged);
+    return merged;
+  } catch {
+    return current;
   }
 }
 
 /**
- * Unseals a folder for a given lot slug, irreversibly spending 1 credit from the shared pool.
- * Returns true if the folder was newly unsealed.
+ * Unlock confidential hint for one asset.
+ * Backend is authoritative: persists on team, free re-open forever, max 5.
  */
-export function unsealInvestigationFolder(
-  lotSlug: string,
-  folderId: InvestigationFolderId
-): boolean {
+export async function unlockAssetHint(lotSlug: string): Promise<{ ok: boolean; message?: string }> {
+  if (!VALID_LOT_SLUGS.has(lotSlug)) {
+    return { ok: false, message: 'Unknown asset.' };
+  }
   const current = readInvestigationState();
-  const lotFolders = current.unsealed[lotSlug] ?? [];
-
-  if (lotFolders.includes(folderId)) {
-    return false;
+  if (current.unlockedHints.includes(lotSlug)) {
+    return { ok: true }; // already unlocked — stays unlocked
   }
   if (current.creditsRemaining <= 0) {
-    return false;
+    return { ok: false, message: 'No confidential hints remaining (maximum 5).' };
   }
 
-  const nextState: PersistedInvestigationState = {
-    ...current,
-    creditsRemaining: Math.max(0, current.creditsRemaining - 1),
-    unsealed: {
-      ...current.unsealed,
-      [lotSlug]: [...lotFolders, folderId],
-    },
-  };
-
-  writeInvestigationState(nextState);
-  return true;
+  try {
+    const result = await assetLiquidationApi.investigate(lotSlug);
+    const unlockedHints = current.unlockedHints.includes(lotSlug)
+      ? current.unlockedHints
+      : [...current.unlockedHints, lotSlug];
+    writeInvestigationState(
+      normalize(unlockedHints, current.notes)
+    );
+    // Prefer server remaining credits when returned.
+    if (typeof result.investigation_credits_remaining === 'number') {
+      const next = readInvestigationState();
+      writeInvestigationState({
+        ...next,
+        creditsRemaining: Math.max(0, result.investigation_credits_remaining),
+      });
+    }
+    return { ok: true };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Hint unlock failed on the server.';
+    return { ok: false, message };
+  }
 }
 
-/**
- * Saves the per-lot note (capped at 140 characters and max 3 lines) into r3_investigation_state.notes.
- */
 export function saveInvestigationNote(lotSlug: string, rawNote: string): void {
   const current = readInvestigationState();
   const lines = rawNote.split(/\r?\n/).slice(0, 3);
-  const clamped = lines.join('\n').slice(0, MAX_NOTE_LENGTH);
-
-  const nextState: PersistedInvestigationState = {
+  writeInvestigationState({
     ...current,
     notes: {
       ...current.notes,
-      [lotSlug]: clamped,
+      [lotSlug]: lines.join('\n').slice(0, MAX_NOTE_LENGTH),
     },
-  };
-
-  writeInvestigationState(nextState);
+  });
 }
 
-/**
- * React hook for subscribing to the shared r3_investigation_state across screens.
- */
 export function useInvestigationState() {
-  const [state, setState] = useState<PersistedInvestigationState>(() =>
-    readInvestigationState()
-  );
+  const [state, setState] = useState<PersistedInvestigationState>(() => readInvestigationState());
 
   useEffect(() => {
-    const sync = () => {
-      setState(readInvestigationState());
-    };
+    const sync = () => setState(readInvestigationState());
     sync();
+    void hydrateHintsFromBackend().then(setState);
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === null || e.key === INVESTIGATION_STATE_STORAGE_KEY) {
-        sync();
-      }
+      if (e.key === null || e.key === INVESTIGATION_STATE_STORAGE_KEY) sync();
     };
-
     window.addEventListener('storage', handleStorage);
     window.addEventListener(INVESTIGATION_STATE_CHANGE_EVENT, sync);
     window.addEventListener('focus', sync);
-
     return () => {
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener(INVESTIGATION_STATE_CHANGE_EVENT, sync);
@@ -206,14 +180,11 @@ export function useInvestigationState() {
     };
   }, []);
 
-  const unsealFolder = useCallback(
-    (lotSlug: string, folderId: InvestigationFolderId) => {
-      const ok = unsealInvestigationFolder(lotSlug, folderId);
-      setState(readInvestigationState());
-      return ok;
-    },
-    []
-  );
+  const unlockHint = useCallback(async (lotSlug: string) => {
+    const result = await unlockAssetHint(lotSlug);
+    setState(readInvestigationState());
+    return result;
+  }, []);
 
   const updateNote = useCallback((lotSlug: string, note: string) => {
     saveInvestigationNote(lotSlug, note);
@@ -222,9 +193,9 @@ export function useInvestigationState() {
 
   return {
     creditsRemaining: state.creditsRemaining,
-    unsealedMap: state.unsealed,
+    unlockedHints: state.unlockedHints,
     notesMap: state.notes,
-    unsealFolder,
+    unlockHint,
     updateNote,
   };
 }
