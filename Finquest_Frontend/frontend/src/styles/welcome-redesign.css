@@ -1,0 +1,252 @@
+/* ==========================================================================
+   FinQuest Gringotts Chronicles: Welcome Transition (Ultra 4K HD Victorian Gothic)
+   Pure CSS, Responsive, Crisp Typography & Bullion Gold Accents.
+   ========================================================================== */
+
+.welcome-transition-redesign {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background-color: #05070a;
+  color: #eed69d;
+  font-family: var(--font-body), 'Cinzel', Georgia, serif;
+}
+
+.welcome-vault-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: brightness(0.65) contrast(1.15);
+  transform: scale(1.02);
+  transition: transform 6s cubic-bezier(0.25, 1, 0.5, 1);
+  z-index: 0;
+}
+
+.welcome-topbar {
+  position: absolute;
+  top: 24px;
+  left: 32px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+}
+
+.welcome-topbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #bfa15f;
+  text-transform: uppercase;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+.welcome-topbar-icon {
+  width: 18px;
+  height: 18px;
+  color: #d4af37;
+}
+
+/* Central Victorian Parchment Announcement Card */
+.welcome-announcement-card {
+  position: relative;
+  z-index: 10;
+  max-width: 620px;
+  width: 90%;
+  margin: 0 auto;
+  padding: 36px 38px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  background: radial-gradient(circle at 50% 20%, #201a14 0%, #15110e 65%, #0e0b09 100%);
+  border: 2px solid #5a452a;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 0 0 1px rgba(212, 175, 55, 0.25),
+    inset 0 2px 14px rgba(0, 0, 0, 0.8),
+    0 16px 48px rgba(0, 0, 0, 0.95),
+    0 0 60px rgba(180, 140, 60, 0.12);
+  animation: welcomeCardFadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes welcomeCardFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.welcome-seal-container {
+  width: 78px;
+  height: 78px;
+  margin-bottom: 18px;
+  border-radius: 50%;
+  padding: 4px;
+  background: radial-gradient(circle at 35% 35%, #4a3822 0%, #1c150d 100%);
+  border: 1px solid #c99a3e;
+  box-shadow:
+    0 0 24px rgba(212, 175, 55, 0.35),
+    inset 0 2px 6px rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.welcome-seal-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.welcome-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  margin-bottom: 16px;
+  background: rgba(40, 30, 20, 0.7);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  border-radius: 20px;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #fae8be;
+  text-transform: uppercase;
+}
+
+.welcome-badge-icon {
+  width: 13px;
+  height: 13px;
+  color: #e0ba5e;
+}
+
+.welcome-title {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: clamp(24px, 3.2vw, 34px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  margin: 0 0 14px;
+  line-height: 1.2;
+  background: linear-gradient(180deg, #fff2ce 0%, #e0ba5e 60%, #b88a32 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
+}
+
+.welcome-lead {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(15px, 1.8vw, 17px);
+  line-height: 1.55;
+  color: #d8c6aa;
+  margin: 0 0 10px;
+  max-width: 500px;
+}
+
+.welcome-subtext {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #8c7e6c;
+  margin: 0 0 24px;
+}
+
+.welcome-actions {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.welcome-enter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 13px 28px;
+  background: linear-gradient(180deg, #ecc86b 0%, #caa043 50%, #9c7324 100%);
+  color: #1a1205;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid #fae8be;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.4),
+    0 4px 16px rgba(0, 0, 0, 0.8),
+    0 0 20px rgba(212, 175, 55, 0.3);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.welcome-enter-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.6),
+    0 6px 20px rgba(0, 0, 0, 0.9),
+    0 0 28px rgba(212, 175, 55, 0.5);
+}
+
+.welcome-enter-btn:active {
+  transform: translateY(1px);
+  filter: brightness(0.95);
+}
+
+.welcome-btn-arrow {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.15s ease;
+}
+
+.welcome-enter-btn:hover .welcome-btn-arrow {
+  transform: translateX(3px);
+}
+
+/* Bottom Progress Indicator */
+.welcome-progress-track {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  z-index: 20;
+}
+
+.welcome-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #b88a32 0%, #e0ba5e 50%, #fff2ce 100%);
+  box-shadow: 0 0 10px #e0ba5e;
+  animation: welcomeProgress 3.5s linear forwards;
+}
+
+@keyframes welcomeProgress {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+

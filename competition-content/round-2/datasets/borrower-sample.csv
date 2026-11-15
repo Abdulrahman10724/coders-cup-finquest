@@ -1,0 +1,5 @@
+borrower_key,requested_amount,development_note
+borrower-a,100,TEST FIXTURE
+borrower-b,150,TEST FIXTURE
+borrower-c,200,TEST FIXTURE
+borrower-d,200,TEST FIXTURE

@@ -1,0 +1,1 @@
+{"id":"63000000-0000-4000-8000-000000000001","key":"round-1-ledger-sample","type":"dataset","version":1,"state":"test","public":{"round_key":"round-1","question_key":"round-1-question-01","name":"Ledger sample (TEST)","source_file":"ledger-sample.csv","media_type":"text/csv","storage_object":"content/round-1/ledger-sample/v1.csv"}}

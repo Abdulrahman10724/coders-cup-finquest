@@ -1,0 +1,20 @@
+.admin-shell { font-size: 14px; }
+.table-actions, .review-tabs { display: flex; flex-wrap: wrap; gap: 7px; }
+.admin-empty, .admin-note { padding: 16px; color: #b8b1a5; }
+.admin-summary-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1px; background: rgba(212,175,55,.15); margin: 16px 0; }
+.admin-summary-grid > div { background: #0f1215; padding: 13px; }
+.admin-summary-grid dt { color: #b8b1a5; font-size: 11px; }
+.admin-summary-grid dd { color: #f5f1e8; margin-top: 5px; }
+.review-tabs { margin: 14px 0; }
+.review-tabs button { border: 1px solid rgba(212,175,55,.25); background: #0b0d10; color: #e8dcc2; padding: 8px 14px; }
+.review-tabs button.active { background: #d4af37; color: #0b0d10; }
+.review-stack { display: grid; gap: 14px; }
+.review-stack > article, .review-entry { border: 1px solid rgba(212,175,55,.17); background: #0f1215; padding: 16px; margin-top: 10px; }
+.review-entry { display: grid; gap: 7px; }
+.review-entry > span { color: #b8b1a5; }
+.judging-form { max-width: 720px; display: grid; gap: 15px; margin-top: 20px; }
+.judging-form > label { border-bottom: 1px solid rgba(212,175,55,.12); padding-bottom: 13px; }
+.judging-form > label > span { color: #b8b1a5; }
+.judging-form input[type="checkbox"] { width: auto; min-height: auto; margin-right: 8px; }
+.round-control-grid article > small { display: block; color: #b8b1a5; line-height: 1.5; margin-top: 12px; }
+@media (max-width: 1200px) { .admin-summary-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }

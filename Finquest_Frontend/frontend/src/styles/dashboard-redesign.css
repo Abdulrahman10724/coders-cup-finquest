@@ -1,0 +1,928 @@
+/* ==========================================================================
+   FinQuest Gringotts Chronicles: Investigation Desk (Ultra 4K HD Premium)
+   100% Sharp Typography, Pure CSS Panels, ZERO Baked-in Image Text.
+   Expanded wide layout with Victorian Gothic styling.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Shell & Sidebar: Gothic Bolted Dark Brass Sidebar
+   -------------------------------------------------------------------------- */
+.competition-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  background-color: #05070a;
+}
+
+.desk-sidebar-bolted {
+  width: 168px;
+  min-width: 168px;
+  max-width: 168px;
+  height: 100vh;
+  height: 100dvh;
+  position: sticky;
+  top: 0;
+  background: linear-gradient(180deg, #181512 0%, #100e0c 50%, #0d0b0a 100%);
+  border-right: 2px solid #3d3022;
+  box-shadow: inset -2px 0 10px rgba(0, 0, 0, 0.8), 4px 0 24px rgba(0, 0, 0, 0.9);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px 14px 16px;
+  box-sizing: border-box;
+  z-index: 50;
+}
+
+.desk-sidebar-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.25);
+  margin-bottom: 16px;
+  text-decoration: none;
+}
+
+.desk-sidebar-title {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #eed69d;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.desk-sidebar-subtitle {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  color: #8c7e6c;
+  text-transform: uppercase;
+}
+
+.desk-sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.desk-sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: #b5a48e;
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  position: relative;
+}
+
+.desk-sidebar-link:hover {
+  background-color: rgba(212, 175, 55, 0.12);
+  color: #fae8be;
+}
+
+.desk-sidebar-link.active {
+  background: linear-gradient(90deg, rgba(212, 175, 55, 0.22) 0%, rgba(212, 175, 55, 0.05) 100%);
+  color: #eed69d;
+  border-left: 3px solid #e0ba5e;
+}
+
+.desk-sidebar-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f7d58b;
+  box-shadow: 0 0 8px #f7d58b;
+  flex-shrink: 0;
+}
+
+.desk-sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(212, 175, 55, 0.2);
+}
+
+.desk-sidebar-crest-img {
+  width: 38px;
+  height: 42px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.8));
+}
+
+.desk-sidebar-compass-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  background: rgba(0, 0, 0, 0.6);
+  color: #cbb075;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 9px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.desk-sidebar-compass-btn:hover {
+  color: #eed69d;
+  border-color: #eed69d;
+  transform: scale(1.08);
+}
+
+/* --------------------------------------------------------------------------
+   Main Workspace: Full-Window Ultra 4K HD Dungeon Background
+   Wide expanded layout that dominates the screen
+   -------------------------------------------------------------------------- */
+.competition-workspace {
+  background-image: url('/assets/dungeon-arch-bg.jpg');
+  background-size: cover;
+  background-position: center top;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+.competition-main-desk {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.dashboard-desk-container {
+  width: 95%;
+  max-width: 1300px;
+  margin: 0 auto;
+  padding: 18px 24px 44px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+/* --------------------------------------------------------------------------
+   Top Filigree Crest & Header
+   -------------------------------------------------------------------------- */
+.desk-header-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.desk-header-crest-top {
+  width: 86px;
+  height: auto;
+  opacity: 0.95;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.9));
+  margin-bottom: 2px;
+}
+
+.desk-header-kicker {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  color: #c9ab6f;
+  text-transform: uppercase;
+}
+
+.desk-header-main-row {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 2px;
+}
+
+.desk-header-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.desk-header-crest-icon {
+  width: 24px;
+  height: 24px;
+  color: #dcb360;
+  filter: drop-shadow(0 0 10px rgba(212, 175, 55, 0.45));
+}
+
+.desk-header-title {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: clamp(22px, 2.3vw, 30px);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f5dfb0;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95), 0 0 20px rgba(212, 175, 55, 0.3);
+  margin: 0;
+}
+
+.desk-header-subtitle {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: clamp(12px, 1.05vw, 15px);
+  color: #a89d8c;
+  letter-spacing: 0.03em;
+}
+
+/* --------------------------------------------------------------------------
+   Row 1: Upper Widgets (Pure CSS Bolted Plaque + Pocket Watch)
+   Edges align flush with the grand mission panel below
+   -------------------------------------------------------------------------- */
+.desk-upper-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+/* Plaque — Bolted bronze frame with parchment insert */
+.desk-plaque-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 10px 28px;
+  min-width: 260px;
+  height: 68px;
+  background: linear-gradient(180deg, #d8c8a8 0%, #c4b08c 50%, #b8a27a 100%);
+  border: 4px solid #3d3022;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.4),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.4),
+    0 4px 14px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(184, 150, 90, 0.4);
+  box-sizing: border-box;
+}
+
+.desk-plaque-prefix {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: #55432e;
+  text-transform: uppercase;
+}
+
+.desk-plaque-name {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #1e150b;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Pocket Watch / Countdown — Authentic dial on left, timer on right */
+.desk-watch-card {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 8px 24px 8px 16px;
+  min-width: 270px;
+  height: 68px;
+  background: linear-gradient(180deg, #221d17 0%, #15120e 100%);
+  border: 4px solid #3d3022;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 1px 2px rgba(212, 175, 55, 0.15),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.6),
+    0 4px 14px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(184, 150, 90, 0.3);
+  box-sizing: border-box;
+}
+
+.desk-watch-dial-wrap {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+}
+
+.desk-watch-dial-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.desk-watch-timer-text {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #eed69d;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   Row 2: Grand Mission & Vaults Panel — BOLTED BRONZE FRAME
+   Spacious grid with large 96px Ultra 4K Medallions
+   -------------------------------------------------------------------------- */
+.desk-mission-frame {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.1fr 1.4fr;
+  background: linear-gradient(145deg, #1e1a14 0%, #14110d 50%, #18140e 100%);
+  border: 4px solid #3d3022;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 1px 2px rgba(212, 175, 55, 0.25),
+    inset 0 -3px 10px rgba(0, 0, 0, 0.85),
+    0 16px 44px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(184, 150, 90, 0.3);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* Left Subpanel: Mission details with bolted inner frame */
+.desk-mission-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 24px 30px;
+  background: linear-gradient(135deg, rgba(45, 36, 25, 0.75) 0%, rgba(25, 20, 14, 0.92) 100%);
+  border-right: 3px solid #3d3022;
+  box-shadow: inset -4px 0 16px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+}
+
+.desk-mission-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.desk-mission-kicker {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: #bba06b;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.desk-mission-badge {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 4px 10px;
+  border-radius: 3px;
+  text-transform: uppercase;
+}
+
+.desk-mission-badge.badge-awaiting {
+  color: #eed5a1;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+}
+
+.desk-mission-badge.badge-active {
+  color: #4ade80;
+  background: rgba(20, 83, 45, 0.65);
+  border: 1px solid rgba(74, 222, 128, 0.5);
+}
+
+.desk-mission-title {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: clamp(17px, 1.7vw, 23px);
+  font-weight: 800;
+  line-height: 1.25;
+  color: #ecd49b;
+  text-transform: uppercase;
+  margin: 0;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 14px rgba(212, 175, 55, 0.25);
+}
+
+.desk-mission-desc {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: clamp(12.5px, 1.0vw, 15px);
+  line-height: 1.45;
+  color: #b0a290;
+  margin: 0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.desk-mission-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(180deg, #d4a737 0%, #b8860b 100%);
+  color: #1c1407;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  padding: 7px 16px;
+  border-radius: 3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+  text-decoration: none;
+  align-self: flex-start;
+  transition: filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.desk-mission-action:hover {
+  filter: brightness(1.15);
+  box-shadow: 0 0 12px rgba(212, 175, 55, 0.4);
+}
+
+/* Right Subpanel: Vault Medallions */
+.desk-vaults-grid {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 24px 24px;
+  gap: 16px;
+  background: linear-gradient(180deg, rgba(16, 14, 11, 0.82) 0%, rgba(22, 19, 15, 0.96) 100%);
+  box-sizing: border-box;
+}
+
+.desk-vault-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  padding: 6px 6px;
+  border-radius: 4px;
+  transition: transform 0.15s ease, filter 0.15s ease;
+  min-width: 120px;
+}
+
+.desk-vault-card.interactive {
+  cursor: pointer;
+}
+
+.desk-vault-card.interactive:hover {
+  transform: translateY(-2px);
+  filter: drop-shadow(0 0 14px rgba(212, 175, 55, 0.5));
+}
+
+.desk-vault-card.locked {
+  opacity: 0.72;
+  cursor: not-allowed;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.9));
+}
+
+.desk-vault-card.locked:hover {
+  transform: none;
+  filter: drop-shadow(0 0 10px rgba(220, 38, 38, 0.35));
+}
+
+.desk-vault-medallion-wrap {
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.8));
+}
+
+.desk-vault-medallion-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.desk-vault-number {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #eed69d;
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+.desk-vault-name {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: 12px;
+  color: #a89a87;
+  text-align: center;
+  max-width: 130px;
+  line-height: 1.25;
+  white-space: normal;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.desk-vault-status {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+.desk-vault-status.completed {
+  color: #4ade80;
+}
+
+.desk-vault-status.active {
+  color: #fbbf24;
+}
+
+.desk-vault-status.locked {
+  color: #ef4444;
+}
+
+/* --------------------------------------------------------------------------
+   Row 3: Owl Dispatch + Submission Tracker (Lower Grid)
+   -------------------------------------------------------------------------- */
+.desk-lower-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 18px;
+  box-sizing: border-box;
+}
+
+/* Owl Dispatch Card — Pure CSS Parchment */
+.desk-owl-dispatch {
+  position: relative;
+  background: linear-gradient(145deg, #e3d3b4 0%, #d1bf9d 50%, #c4af8c 100%);
+  border: 4px solid #3d3022;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.35),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.35),
+    0 10px 28px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(184, 150, 90, 0.3);
+  cursor: pointer;
+  transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+  padding: 18px 24px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 175px;
+  box-sizing: border-box;
+}
+
+.desk-owl-dispatch:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.05);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.9),
+    0 0 14px rgba(212, 175, 55, 0.25);
+}
+
+.desk-owl-seal {
+  position: absolute;
+  top: 16px;
+  right: 22px;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.6));
+}
+
+.desk-owl-seal-img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+}
+
+.desk-owl-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.desk-owl-feather-icon {
+  width: 14px;
+  height: 14px;
+  color: #55432e;
+}
+
+.desk-owl-kicker {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: #55432e;
+  text-transform: uppercase;
+}
+
+.desk-owl-title {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #241a0e;
+  margin: 0 0 4px;
+  line-height: 1.15;
+}
+
+.desk-owl-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 10px;
+  font-weight: 600;
+  color: #423628;
+  margin-bottom: 4px;
+}
+
+.desk-owl-confidential {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #8b3a2b;
+  text-transform: uppercase;
+  font-size: 9px;
+}
+
+.desk-owl-body {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #382d20;
+  margin: 2px 0 6px;
+  max-width: 82%;
+}
+
+.desk-owl-time {
+  font-family: 'Inter', sans-serif;
+  font-size: 9px;
+  color: #5a4835;
+}
+
+/* Submission Tracker Card — Pure CSS Dark Metallic Iron */
+.desk-tracker-card {
+  background: linear-gradient(145deg, #1f1b15 0%, #15120e 100%);
+  border: 4px solid #3d3022;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 1px 1px rgba(212, 175, 55, 0.15),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.7),
+    0 10px 28px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(184, 150, 90, 0.3);
+  padding: 18px 24px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 175px;
+  box-sizing: border-box;
+}
+
+.desk-tracker-header {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.desk-tracker-kicker {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: #9e8e78;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.desk-tracker-title {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #ecd49b;
+  margin: 0;
+  line-height: 1.15;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.desk-tracker-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 6px 0;
+}
+
+.desk-tracker-lock-icon {
+  width: 26px;
+  height: 26px;
+  color: #8c7e6c;
+}
+
+.desk-tracker-msg {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: 13px;
+  color: #a39785;
+  margin: 0;
+}
+
+.desk-tracker-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #ecd49b;
+  text-decoration: underline;
+  text-decoration-color: rgba(236, 212, 155, 0.4);
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+  align-self: flex-start;
+}
+
+.desk-tracker-link:hover {
+  color: #fff2cc;
+  text-decoration-color: #fff2cc;
+}
+
+/* --------------------------------------------------------------------------
+   Row 4: Intelligence Bulletin Scroll — Pure CSS Parchment Scroll
+   -------------------------------------------------------------------------- */
+.desk-bulletin-scroll {
+  width: 100%;
+  background: linear-gradient(90deg, #dfceb0 0%, #ede0c8 15%, #f2e7d3 50%, #ede0c8 85%, #dfceb0 100%);
+  border: 3px solid #9e8766;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 0 18px rgba(110, 85, 50, 0.25),
+    0 10px 25px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(74, 58, 40, 0.5);
+  padding: 16px 28px;
+  box-sizing: border-box;
+}
+
+.desk-bulletin-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(90, 70, 45, 0.35);
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.desk-bulletin-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4a3a28;
+  letter-spacing: 0.12em;
+}
+
+.desk-bulletin-title {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 16px;
+  font-weight: 700;
+  color: #241a0e;
+  letter-spacing: 0.12em;
+  margin: 0;
+  text-align: center;
+}
+
+.desk-bulletin-edition {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 11.5px;
+  color: #6a5742;
+}
+
+.desk-bulletin-content {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.desk-bulletin-seal {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+  border: 2px solid #5a4835;
+  background: #2a2015;
+  color: #eed69d;
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 20px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.desk-bulletin-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.desk-bulletin-headline {
+  font-family: var(--font-display), 'Cinzel', Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #241a0e;
+}
+
+.desk-bulletin-author {
+  font-family: 'Inter', sans-serif;
+  font-size: 10px;
+  color: #55432e;
+}
+
+.desk-bulletin-body {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 13px;
+  color: #382d20;
+  margin: 2px 0 0;
+}
+
+/* --------------------------------------------------------------------------
+   Dialog & Responsive Layout
+   -------------------------------------------------------------------------- */
+.dispatch-dialog {
+  background: linear-gradient(145deg, #e3d3b4 0%, #c4af8c 100%);
+  border: 3px solid #4a3a28;
+  color: #241a0e;
+}
+
+@media (max-width: 1024px) {
+  .competition-shell {
+    grid-template-columns: 1fr;
+  }
+  .desk-sidebar-bolted {
+    display: none;
+  }
+  .dashboard-desk-container {
+    padding: 14px 12px 28px;
+    max-width: 100%;
+    width: 100%;
+  }
+  .desk-upper-row {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .desk-mission-frame {
+    grid-template-columns: 1fr;
+  }
+  .desk-mission-info {
+    border-right: none;
+    border-bottom: 2px solid #3d3022;
+  }
+  .desk-lower-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+}

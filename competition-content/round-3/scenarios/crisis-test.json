@@ -1,0 +1,50 @@
+{
+  "id": "64000000-0000-4000-8000-000000000003", "key": "round-3-crisis-test", "type": "scenario", "version": 1, "state": "test",
+  "public": {
+    "round_key": "round-3", "question_key": "round-3-question-01", "ruleset_version": "living-vault-test-v1", "round2_contract_policy": "require_finalized", "initial_chapter_key": "bells-of-gringotts",
+    "opening": {"unrestricted_cash": "300.0000", "restricted_cash": "100.0000", "minimum_required_reserves": "75.0000", "outstanding_withdrawals": "180.0000", "financing_cost_rate": "0.0500", "max_emergency_financing": "250.0000"},
+    "allowed_action_categories": ["route_gold", "pay_obligation", "draw_financing", "recover_debt", "sell_asset", "deploy_defense"],
+    "chapters": [{"key": "bells-of-gringotts", "released": true, "title": "The Bells of Gringotts", "objective": "Route liquidity and manage released withdrawals."}, {"key": "broken-promises", "released": false}, {"key": "the-siege", "released": false}, {"key": "final-lockdown", "released": false}],
+    "released_events": [{"key": "bells-opening", "chapter_key": "bells-of-gringotts", "title": "The withdrawal bells sound", "released": true}]
+  },
+  "private": {
+    "future_attack_parameters": {"status": "test-only"},
+    "gameplay": {
+      "assets": [
+        {"key": "archive-bond", "label": "Archive Bond (TEST)", "owner": "team", "category": "security", "book_value": "80.0000", "sale_value": "60.0000", "selling_cost": "3.0000", "collateral_eligible": true, "pledged": false, "encumbered_by": null, "sold": false, "settlement_turns": 2},
+        {"key": "dragon-note", "label": "Dragon Reserve Note (TEST)", "owner": "team", "category": "reserve-note", "book_value": "55.0000", "sale_value": "42.0000", "selling_cost": "1.0000", "collateral_eligible": true, "pledged": false, "encumbered_by": null, "sold": false, "settlement_turns": 0}
+      ],
+      "liabilities": [{"key": "deposits", "label": "Depositor liabilities (TEST)", "amount": "300.0000"}],
+      "stations": {
+        "gold_flow": {
+          "nodes": [{"key": "cash-vault", "label": "Operating Vault", "opening_source": "unrestricted_cash", "restricted": false}, {"key": "reserve-vault", "label": "Round 2 Reserve", "opening_source": "unallocated_round2_reserve", "restricted": false}, {"key": "sealed-vault", "label": "Restricted Reserve", "opening_source": "restricted_cash", "restricted": true}, {"key": "junction", "label": "Goblin Junction", "opening_balance": "0", "restricted": false}, {"key": "payment-hall", "label": "Payment Hall", "opening_balance": "0", "restricted": false, "accepts_restricted": false}],
+          "channels": [{"key": "cash-junction", "source": "cash-vault", "target": "junction", "capacity": "220", "fixed_fee": "2", "fee_rate": "0", "settlement_turns": 0, "available_turn": 1}, {"key": "reserve-junction", "source": "reserve-vault", "target": "junction", "capacity": "150", "fixed_fee": "0", "fee_rate": "0", "settlement_turns": 0, "available_turn": 1}, {"key": "junction-hall", "source": "junction", "target": "payment-hall", "capacity": "250", "fixed_fee": "0", "fee_rate": "0.0100", "settlement_turns": 0, "available_turn": 1}, {"key": "cash-hall-slow", "source": "cash-vault", "target": "payment-hall", "capacity": "140", "fixed_fee": "1", "fee_rate": "0", "settlement_turns": 1, "available_turn": 1}],
+          "constraints": ["Internal transfers conserve principal", "Restricted vault cannot fund ordinary payments"]
+        },
+        "bank_run": {
+          "payment_node": "payment-hall",
+          "obligations": [{"key": "merchant-line", "label": "Merchant queue", "amount": "100", "due_turn": 1, "priority": "critical", "released": true}, {"key": "family-vaults", "label": "Family vault queue", "amount": "80", "due_turn": 2, "priority": "standard", "released": true}],
+          "facilities": [{"key": "goblin-secured", "label": "Secured Goblin Facility", "limit": "150", "drawn": "0", "upfront_fee_rate": "0.0200", "financing_rate": "0.0800", "repayment_turn": 4, "collateral_required": true, "proceeds_node": "cash-vault"}, {"key": "ministry-bridge", "label": "Ministry Bridge Facility", "limit": "80", "drawn": "0", "upfront_fee_rate": "0.0500", "financing_rate": "0.1200", "repayment_turn": 3, "collateral_required": false, "proceeds_node": "cash-vault"}]
+        },
+        "debt_recovery": {
+          "proceeds_node": "cash-vault", "collection_cost_node": "cash-vault",
+          "borrowers": [
+            {"key": "65000000-0000-4000-8000-000000000001", "label": "Borrower A", "options": [{"key": "collect-fast", "principal_recovery": "60", "collection_cost": "8", "settlement_turns": 0}, {"key": "restructure", "principal_recovery": "85", "collection_cost": "2", "settlement_turns": 2}]},
+            {"key": "65000000-0000-4000-8000-000000000002", "label": "Borrower B", "options": [{"key": "partial", "principal_recovery": "55", "collection_cost": "4", "settlement_turns": 1}]},
+            {"key": "65000000-0000-4000-8000-000000000003", "label": "Borrower C", "options": [{"key": "secured-collection", "principal_recovery": "100", "collection_cost": "15", "settlement_turns": 1}]},
+            {"key": "65000000-0000-4000-8000-000000000004", "label": "Borrower D", "options": [{"key": "workout", "principal_recovery": "90", "collection_cost": "5", "settlement_turns": 2}]}
+          ]
+        },
+        "emergency_auction": {"asset_keys": ["archive-bond", "dragon-note"], "proceeds_node": "cash-vault"},
+        "vault_defense": {"payment_node": "cash-vault", "sectors": [{"key": "records-wing", "label": "Records Wing", "known_exposure": "120"}, {"key": "deep-vault", "label": "Deep Vault", "known_exposure": "220"}], "resources": [{"key": "shield-ward", "label": "Shield Ward", "capacity": 1, "cost": "45", "eligible_sectors": ["records-wing", "deep-vault"]}, {"key": "goblin-guard", "label": "Goblin Guard", "capacity": 2, "cost": "25", "eligible_sectors": ["records-wing"]}]}
+      },
+      "chapters": [
+        {"key": "bells-of-gringotts", "title": "The Bells of Gringotts", "stations": ["gold-flow", "bank-run"], "require_all_objectives": false, "objectives": [{"key": "liquidity-floor", "metric": "available_liquidity", "comparator": "gte", "threshold": "75"}]},
+        {"key": "broken-promises", "title": "Broken Promises", "stations": ["debt-recovery", "emergency-auction", "bank-run"], "require_all_objectives": false, "objectives": [{"key": "reduce-exposure", "metric": "loan_exposure", "comparator": "lte", "threshold": "250"}]},
+        {"key": "the-siege", "title": "The Siege", "stations": ["vault-defense", "gold-flow", "emergency-auction"], "require_all_objectives": false, "objectives": [{"key": "preserve-reserve", "metric": "available_liquidity", "comparator": "gte", "threshold": "75"}]},
+        {"key": "final-lockdown", "title": "The Final Lockdown", "stations": ["gold-flow", "bank-run", "debt-recovery", "emergency-auction", "vault-defense"], "require_all_objectives": false, "objectives": [{"key": "control-costs", "metric": "financing_costs", "comparator": "lte", "threshold": "40"}]}
+      ],
+      "events": [{"key": "records-breach", "type": "threat", "sector_key": "records-wing", "release_turn": 2, "resolve_turn": 3, "eligible_defenses": ["shield-ward", "goblin-guard"], "loss_if_unprotected": "35"}]
+    }
+  }
+}

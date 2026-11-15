@@ -1,0 +1,175 @@
+"use client";
+
+import Link from "next/link";
+import Image from "next/image";
+import { ArrowRight } from "lucide-react";
+import type { RoundSummary } from "@/types/api";
+
+function getVaultState(
+  vaultSeq: number,
+  roundData?: RoundSummary,
+  activeRound?: RoundSummary,
+): "locked" | "active" | "completed" {
+  if (roundData) {
+    if (["locked", "upcoming"].includes(roundData.state)) return "locked";
+    if (["completed", "closed"].includes(roundData.state)) return "completed";
+    return "active";
+  }
+  if (!activeRound) return "locked";
+  const activeSeq = activeRound.sequence ?? 1;
+  if (vaultSeq < activeSeq) return "completed";
+  if (vaultSeq === activeSeq) return "active";
+  return "locked";
+}
+
+export function VaultMission({
+  activeRound,
+  rounds,
+}: {
+  activeRound?: RoundSummary;
+  rounds: RoundSummary[];
+}) {
+  const ordered = [...rounds].sort((a, b) => a.sequence - b.sequence).slice(0, 3);
+
+  // Dynamic vault medallion configuration:
+  // - When locked: shows chained iron padlock medallion (/assets/vault-medallion-03-ultra.png)
+  // - When active or completed: shows bronze gear medallion with emerald wax seal
+  const defaultVaults = [
+    {
+      sequence: 1,
+      title: "The Cursed Ledger",
+      href: "/round-1",
+      unlockedImg: "/assets/vault-medallion-01-ultra.png",
+      unlockedAlt: "Vault 01 Bronze Gear Medallion",
+    },
+    {
+      sequence: 2,
+      title: "Lending Challenge",
+      href: "/round-2",
+      unlockedImg: "/assets/vault-medallion-02-ultra.png",
+      unlockedAlt: "Vault 02 Bronze Gear Medallion",
+    },
+    {
+      sequence: 3,
+      title: "The Living Vault",
+      href: "/round-3",
+      unlockedImg: "/assets/vault-medallion-01-ultra.png",
+      unlockedAlt: "Vault 03 Bronze Gear Medallion",
+    },
+  ];
+
+  const roundNum = activeRound?.sequence ?? 1;
+  const isAwaiting = !activeRound || activeRound.state !== "active";
+  const missionTitle = isAwaiting ? "THE NEXT VAULT REMAINS SEALED" : (activeRound.title ? activeRound.title.toUpperCase() : `VAULT 0${roundNum}`);
+  const missionDesc = isAwaiting
+    ? "*Competition organizers have not released another investigation."
+    : (activeRound.objective ?? "Analyze the ledger and file your findings.");
+  const missionHref = roundNum === 1 ? "/round-1" : roundNum === 2 ? "/round-2" : "/round-3";
+
+  return (
+    <section className="desk-mission-frame" aria-labelledby="active-mission-title">
+      {/* Left: Active Mission Summary */}
+      <div className="desk-mission-info">
+        <div className="desk-mission-header">
+          <span className="desk-mission-kicker">ACTIVE MISSION</span>
+          <span
+            className={`desk-mission-badge ${
+              !isAwaiting ? "badge-active" : "badge-awaiting"
+            }`}
+          >
+            {isAwaiting ? "Awaiting Release" : "ACTIVE"}
+          </span>
+        </div>
+
+        <h2
+          id="active-mission-title"
+          className="desk-mission-title"
+          aria-label={activeRound?.title ?? missionTitle}
+        >
+          {missionTitle}
+        </h2>
+
+        <p className="desk-mission-desc">
+          {missionDesc}
+        </p>
+
+        {!isAwaiting ? (
+          <Link
+            className="desk-mission-action"
+            href={missionHref}
+            aria-label={`Enter Round ${roundNum}`}
+          >
+            <span>ENTER ROUND {roundNum}</span>
+            <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+        ) : null}
+      </div>
+
+      {/* Right: The 3 Vault Medallions (Dynamic: Chained lock when locked, Bronze gear when unlocked) */}
+      <div className="desk-vaults-grid" aria-label="Vault Progress Medallions">
+        {defaultVaults.map((vault) => {
+          const roundData = ordered.find((r) => r.sequence === vault.sequence);
+          const state = getVaultState(vault.sequence, roundData, activeRound);
+          const isLocked = state === "locked";
+          const displayTitle = isLocked ? "Sealed Vault" : (roundData?.title ?? vault.title);
+          const isInteractive = Boolean(vault.href) && !isLocked;
+
+          // DYNAMIC MEDALLION:
+          // When locked: shows chained iron padlock medallion (/assets/vault-medallion-03-ultra.png)
+          // When unlocked (active or completed): shows the bronze gear medallion with emerald wax seal like Round 1
+          const medallionSrc = isLocked
+            ? "/assets/vault-medallion-03-ultra.png"
+            : vault.unlockedImg;
+          const medallionAlt = isLocked
+            ? `Vault 0${vault.sequence} Sealed Under Heavy Chained Lock`
+            : vault.unlockedAlt;
+
+          const content = (
+            <>
+              <div className={`desk-vault-medallion-wrap ${isLocked ? "chained-lock" : "unlocked"}`}>
+                <Image
+                  src={medallionSrc}
+                  alt={medallionAlt}
+                  width={96}
+                  height={96}
+                  priority
+                  className={`desk-vault-medallion-img ${isLocked ? "medallion-chained" : "medallion-unlocked"}`}
+                />
+              </div>
+              <strong className="desk-vault-number">
+                Vault {String(vault.sequence).padStart(2, "0")}
+              </strong>
+              <span className="desk-vault-name">{displayTitle}</span>
+              <span className={`desk-vault-status ${state}`}>
+                {isLocked ? "Locked" : state.charAt(0).toUpperCase() + state.slice(1)}
+              </span>
+            </>
+          );
+
+          if (isInteractive && vault.href) {
+            return (
+              <Link
+                key={vault.sequence}
+                href={vault.href}
+                className="desk-vault-card interactive"
+                title={`Enter Vault ${vault.sequence}: ${displayTitle}`}
+              >
+                {content}
+              </Link>
+            );
+          }
+
+          return (
+            <div
+              key={vault.sequence}
+              className="desk-vault-card locked"
+              title={`Vault 0${vault.sequence} is currently locked by the competition organizer`}
+            >
+              {content}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
