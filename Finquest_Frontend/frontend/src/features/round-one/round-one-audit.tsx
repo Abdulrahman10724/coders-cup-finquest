@@ -1507,7 +1507,7 @@ export function RoundOneAuditInterface({
       <main className="r1-main-workspace">
         {/* Left Column: Pure High-Definition Parchment Desk */}
         <section
-          className="r1-parchment-desk-frame"
+          className={`r1-parchment-desk-frame ${safeStepIndex === 7 ? "stage-8-fullpage" : ""}`}
           aria-label="Cursed Ledger Question Docket"
         >
           {/* Question Title Bar with Ornate Calligraphic Flourish Divider */}
@@ -1947,81 +1947,35 @@ export function RoundOneAuditInterface({
           </div>
 
           {/* Bottom Navigation Buttons */}
-          <div className="r1-parchment-footer-nav">
-            <button
-              type="button"
-              className="r1-prev-question-btn"
-              disabled={safeStepIndex === 0}
-              onClick={() => handleSelectStep(Math.max(0, safeStepIndex - 1))}
-            >
-              ← PREVIOUS
-            </button>
+          {safeStepIndex < 7 ? (
+            <div className="r1-parchment-footer-nav">
+              <button
+                type="button"
+                className="r1-prev-question-btn"
+                disabled={safeStepIndex === 0}
+                onClick={() => handleSelectStep(Math.max(0, safeStepIndex - 1))}
+              >
+                ← PREVIOUS
+              </button>
 
-            {safeStepIndex < 7 ? (
               <button type="button" className="r1-submit-next-btn" onClick={() => void handleRecordAndAdvance()}>
                 <span>
                   {safeStepIndex === 6 ? "PROCEED TO SEAL" : "NEXT"}
                 </span>
                 <span style={{ fontSize: "1.15rem" }}>→</span>
               </button>
-            ) : isSubmitted ? (
-              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-                <div
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    background: "linear-gradient(135deg, rgba(16, 44, 34, 0.95), rgba(9, 28, 22, 0.95))",
-                    border: "1.5px solid #34a371",
-                    color: "#e2f8f0",
-                    padding: "0.6rem 1.25rem",
-                    borderRadius: "6px",
-                    fontFamily: "var(--r1-font-mono)",
-                    fontSize: "0.82rem",
-                    fontWeight: 700,
-                    letterSpacing: "0.06em",
-                    boxShadow: "0 0 14px rgba(52, 163, 113, 0.3)",
-                  }}
-                >
-                  <span>AUDIT SEALED &amp; SUBMITTED</span>
-                  <span style={{ fontSize: "1.15rem", color: "#f8cf6a" }}>✓</span>
-                </div>
-                <Link
-                  href="/round-2"
-                  className="r1-submit-next-btn"
-                  style={{
-                    background: "linear-gradient(135deg, #d4af37, #996515)",
-                    color: "#0a0a0a",
-                    fontWeight: 800,
-                    textDecoration: "none",
-                    boxShadow: "0 0 16px rgba(212,175,55,0.6)",
-                  }}
-                >
-                  <span>PROCEED TO ROUND 2 // LENDING CHALLENGE</span>
-                  <span style={{ fontSize: "1.15rem" }}>→</span>
-                </Link>
-              </div>
-            ) : (
+            </div>
+          ) : (
+            <div className="r1-stage8-bottom-bar">
               <button
                 type="button"
-                className="r1-submit-next-btn"
-                onClick={() => void handleFinalSealAndSubmit()}
-                disabled={isSubmittingFinal}
+                className="r1-prev-question-btn"
+                onClick={() => handleSelectStep(6)}
               >
-                {isSubmittingFinal ? (
-                  <>
-                    <LoaderCircle size={15} className="spin" />
-                    <span>SEALING OFFICIAL AUDIT DOSSIER...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>SEAL &amp; SUBMIT FINAL AUDIT</span>
-                    <span style={{ fontSize: "1.15rem" }}>🔒</span>
-                  </>
-                )}
+                ← Return to Question 7 Review
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </section>
 
         {/* 5. Right Sidebar: Audit Docket & Resources */}

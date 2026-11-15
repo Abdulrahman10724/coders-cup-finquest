@@ -91,7 +91,7 @@ def _get_pool(dsn: str, max_size: int):
         if _PsycopgPool is not None:
             pool = _PsycopgPool(
                 kwargs={**options, "row_factory": dict_row},
-                min_size=1,
+                min_size=2,
                 max_size=max_size,
                 max_idle=300.0,
                 timeout=25.0,

@@ -73,6 +73,36 @@ export function TeamsConsole() {
   const [teams,setTeams]=useState<AdminTeam[]>([]); const [search,setSearch]=useState(""); const [query,setQuery]=useState("");
   const [error,setError]=useState(""); const [notice,setNotice]=useState(""); const [issue,setIssue]=useState<CredentialIssue|null>(null);
   const [detail,setDetail]=useState<Record<string,unknown>|null>(null); const [busy,setBusy]=useState("");
+  const [newTeamName, setNewTeamName] = useState("");
+  const [newLoginId, setNewLoginId] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [isManualLoginId, setIsManualLoginId] = useState(false);
+  const [isManualPassword, setIsManualPassword] = useState(false);
+
+  function handleTeamNameChange(val: string) {
+    setNewTeamName(val);
+    const slug = val
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    if (!isManualLoginId) {
+      setNewLoginId(slug);
+    }
+    if (!isManualPassword) {
+      setNewPassword(slug);
+    }
+  }
+
+  function handleLoginIdChange(val: string) {
+    const cleaned = val.toLowerCase().replace(/[^a-z0-9_-]+/g, "_");
+    setNewLoginId(cleaned);
+    setIsManualLoginId(true);
+    if (!isManualPassword) {
+      setNewPassword(cleaned);
+    }
+  }
+
   const load=useCallback(()=>adminApi.teams(query).then(setTeams).catch(e=>setError(e.message)),[query]);
   useEffect(() => {
     let active = true;
@@ -99,7 +129,32 @@ export function TeamsConsole() {
       clearInterval(interval);
     };
   }, [query]);
-  async function create(event:FormEvent<HTMLFormElement>){event.preventDefault();setError("");const f=new FormData(event.currentTarget);try{const created=await adminApi.createTeam({name:String(f.get("name")),login_id:String(f.get("login_id")),members:[{display_name:String(f.get("captain")),designation:"captain",contact_email:String(f.get("contact_email")||"")||undefined}]});setIssue(created);event.currentTarget.reset();await load();}catch(e){setError(e instanceof Error?e.message:"Could not create team.");}}
+  async function create(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    setError("");
+    const f=new FormData(event.currentTarget);
+    const name = newTeamName.trim();
+    const login_id = (newLoginId || name.toLowerCase().replace(/[^a-z0-9_-]+/g, "_")).replace(/^_+|_+$/g, "");
+    const password = newPassword.trim() || login_id;
+    try {
+      const created=await adminApi.createTeam({
+        name,
+        login_id,
+        password,
+        members:[{display_name:String(f.get("captain")),designation:"captain",contact_email:String(f.get("contact_email")||"")||undefined}]
+      });
+      setIssue(created);
+      setNewTeamName("");
+      setNewLoginId("");
+      setNewPassword("");
+      setIsManualLoginId(false);
+      setIsManualPassword(false);
+      event.currentTarget.reset();
+      await load();
+    } catch(e){
+      setError(e instanceof Error?e.message:"Could not create team.");
+    }
+  }
   async function reset(team:AdminTeam){if(!confirm(`Rotate ${team.name}'s login password? Existing issued credentials will stop working.`))return;try{setIssue(await adminApi.resetCredentials(team.id));}catch(e){setError(e instanceof Error?e.message:"Reset failed.");}}
   async function inspect(team:AdminTeam){setBusy(team.id);try{setDetail(await adminApi.team(team.id));}catch(e){setError(e instanceof Error?e.message:"Team details could not be loaded.");}finally{setBusy("");}}
   async function toggle(team:AdminTeam){const next=team.status==="active"?"suspended":"active";if(!confirm(`${next==="suspended"?"Suspend":"Reactivate"} ${team.name}? This changes participant access but preserves all evidence.`))return;setBusy(team.id);try{await adminApi.setTeamStatus(team.id,next,`Administrator ${next} team access`);setNotice(`${team.name} is now ${next}.`);await load();}catch(e){setError(e instanceof Error?e.message:"Team status could not be changed.");}finally{setBusy("");}}
@@ -172,7 +227,45 @@ export function TeamsConsole() {
   }
 
   return <><Header eyebrow="Team operations" title="Registered teams" copy="Manage registered teams, reset credentials, flush submissions, or permanently delete teams."/><ErrorNotice value={error}/>{notice?<p className="admin-success" role="status">{notice}</p>:null}{issue?<CredentialSlip issue={issue} close={()=>setIssue(null)}/>:null}
-    <form className="admin-create-form" onSubmit={create}><h2><Plus/>Register a team</h2><label>Team name<input name="name" required maxLength={100}/></label><label>Login ID<input name="login_id" required pattern="[a-z0-9][a-z0-9-]{2,49}" placeholder="team-phoenix"/></label><label>Captain name<input name="captain" required/></label><label>Contact email (optional)<input name="contact_email" type="email"/></label><button className="button button-gold">Create & issue credentials</button></form>
+    <form className="admin-create-form" onSubmit={create}>
+      <h2><Plus/>Register a team</h2>
+      <label>
+        Team name
+        <input
+          name="name"
+          required
+          maxLength={100}
+          value={newTeamName}
+          onChange={(e) => handleTeamNameChange(e.target.value)}
+          placeholder="e.g. Code Warriors"
+        />
+      </label>
+      <label>
+        Login ID (no spaces)
+        <input
+          name="login_id"
+          required
+          value={newLoginId}
+          onChange={(e) => handleLoginIdChange(e.target.value)}
+          placeholder="e.g. code_warriors"
+        />
+      </label>
+      <label>
+        Password (defaults to Login ID)
+        <input
+          name="password"
+          value={newPassword}
+          onChange={(e) => {
+            setNewPassword(e.target.value);
+            setIsManualPassword(true);
+          }}
+          placeholder="e.g. code_warriors"
+        />
+      </label>
+      <label>Captain name<input name="captain" required placeholder="Captain Name"/></label>
+      <label>Contact email (optional)<input name="contact_email" type="email" placeholder="captain@example.com"/></label>
+      <button className="button button-gold">Create & issue credentials</button>
+    </form>
     <section className="admin-panel">
       <form className="admin-toolbar" onSubmit={e=>{e.preventDefault();setQuery(search.trim());}}>
         <label><Search/>Search teams<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filter by name or login ID..."/></label>

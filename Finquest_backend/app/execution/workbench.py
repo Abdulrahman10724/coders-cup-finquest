@@ -785,7 +785,8 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
         )
 
         result: SandboxResult | None = None
-        if settings.sandbox_engine in {"docker", "auto"}:
+        has_docker_binary = bool(shutil.which(settings.sandbox_docker_binary))
+        if has_docker_binary and settings.sandbox_engine in {"docker", "auto"}:
             docker_sandbox = DockerSandbox(settings)
             try:
                 docker_sandbox.assert_available()

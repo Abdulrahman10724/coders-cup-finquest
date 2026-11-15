@@ -18,7 +18,10 @@ export function LoginForm() {
     setError("");
     setPending(true);
     const data = new FormData(event.currentTarget);
-    const identifier = String(data.get("identifier") ?? "").trim().toLowerCase();
+    const rawIdentifier = String(data.get("identifier") ?? "").trim().toLowerCase();
+    const identifier = rawIdentifier.includes("@")
+      ? rawIdentifier
+      : rawIdentifier.replace(/\s+/g, "_");
     const email = identifier.includes("@") ? identifier : `${identifier}@teams.finquest.invalid`;
     const password = String(data.get("password") ?? "");
     let authError: { status?: number } | null = null;
