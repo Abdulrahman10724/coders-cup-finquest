@@ -16,6 +16,10 @@ export async function updateSession(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getClaims();
+  try {
+    await supabase.auth.getSession();
+  } catch {
+    // Non-blocking in case of offline/network latency
+  }
   return response;
 }

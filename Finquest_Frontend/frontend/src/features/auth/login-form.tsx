@@ -45,10 +45,21 @@ export function LoginForm() {
       ? new URLSearchParams(window.location.search).get("next")
       : null;
 
+    const navigateTo = (destination: string) => {
+      router.replace(destination);
+      router.refresh();
+      if (typeof window !== "undefined" && typeof window.location?.assign === "function") {
+        try {
+          window.location.assign(destination);
+        } catch {
+          // jsdom testing environment
+        }
+      }
+    };
+
     if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")) {
       // Preserve deep-links; authority pages still enforce the real role.
-      router.replace(nextParam);
-      router.refresh();
+      navigateTo(nextParam);
       return;
     }
 
@@ -56,8 +67,7 @@ export function LoginForm() {
     try {
       const authority = await authorityApi.resolve();
       if (authority?.destination) {
-        router.replace(authority.destination);
-        router.refresh();
+        navigateTo(authority.destination);
         return;
       }
     } catch (resolveErr: any) {
@@ -73,8 +83,7 @@ export function LoginForm() {
       identifier.includes("@") && !identifier.endsWith(".invalid")
         ? "/admin"
         : "/welcome";
-    router.replace(fallbackDestination);
-    router.refresh();
+    navigateTo(fallbackDestination);
   }
 
   return (
