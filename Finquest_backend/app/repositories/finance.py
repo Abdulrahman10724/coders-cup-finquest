@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
+from contextlib import nullcontext
 from decimal import Decimal
 import json
+import logging
 from uuid import UUID, uuid4
 
 import psycopg
@@ -11,6 +13,10 @@ from app.core.security import AuthenticatedUser
 from app.finance.calculations import BorrowerRule, FinancialValidationError, ScenarioRule, calculate
 from app.round_two.compliance import evaluate_compliance, financial_ranking_key
 from app.round_two.financial_engine import RoundTwoFinancialError, evaluate_portfolio
+from app.services.evaluator import ROUND2_SCORING_VERSION, compute_round2_evaluation
+
+
+logger = logging.getLogger("finquest.round2.scoring")
 
 
 class FinanceRepository:
@@ -305,12 +311,18 @@ class FinanceRepository:
         team_id = self.team_id()
         replay = self.connection.execute("select id from public.loan_contracts where team_id=%s and idempotency_key=%s", (team_id, payload.idempotency_key)).fetchone()
         if replay:
-            return self.contract(replay["id"])
+            score_status = self._retry_round2_score(replay["id"], team_id)
+            contract = self.contract(replay["id"])
+            return ({**contract, "score_persistence_status": score_status}
+                    if contract and score_status else contract)
         scenario = self.scenario()
         self.connection.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (f"finance-finalize:{team_id}:{scenario['id']}",))
         replay = self.connection.execute("select id from public.loan_contracts where team_id=%s and idempotency_key=%s", (team_id, payload.idempotency_key)).fetchone()
         if replay:
-            return self.contract(replay["id"])
+            score_status = self._retry_round2_score(replay["id"], team_id)
+            contract = self.contract(replay["id"])
+            return ({**contract, "score_persistence_status": score_status}
+                    if contract and score_status else contract)
         sealed = self.connection.execute(
             "select id from public.loan_contracts where team_id=%s and scenario_id=%s", (team_id, scenario["id"]),
         ).fetchone()
@@ -364,7 +376,7 @@ class FinanceRepository:
                values(%s,'round2_contract_finalized','loan_contract',%s,%s)""",
             (self.user.id, contract["id"], Jsonb({"scenario_id": str(scenario["id"]), "content_version_id": str(scenario["content_version_id"]), "evaluation_status": "pending"})),
         )
-        self._persist_round2_score(
+        score_result = self._persist_round2_score(
             team_id=team_id,
             round_id=scenario["round_id"],
             portfolio_evaluation=None,
@@ -373,7 +385,7 @@ class FinanceRepository:
             total_allocated=calculation["total_allocated"],
             remaining_treasury=calculation["remaining_treasury"],
         )
-        return {**contract, "baseline_id": baseline["id"], "lines": [
+        return {**contract, "baseline_id": baseline["id"], "score_persistence_status": score_result["status"], "lines": [
             {"borrower_id": borrowers[line["borrower_key"]]["id"], **line} for line in calculation["lines"]
         ]}
 
@@ -387,43 +399,112 @@ class FinanceRepository:
         treasury_amount,
         total_allocated,
         remaining_treasury,
-    ) -> None:
+        persist_public_score: bool = True,
+        persist_competition_score: bool = True,
+    ) -> dict:
+        transaction = getattr(self.connection, "transaction", None)
         try:
-            from app.services.evaluator import compute_round2_evaluation
+            savepoint = transaction() if callable(transaction) else nullcontext()
+            with savepoint:
+                r2_points, breakdown = compute_round2_evaluation(
+                    portfolio_evaluation=portfolio_evaluation,
+                    compliance_evaluation=compliance_evaluation,
+                    treasury_amount=treasury_amount,
+                    total_allocated=total_allocated,
+                    remaining_treasury=remaining_treasury,
+                )
+                if persist_public_score:
+                    self.connection.execute(
+                        """insert into public.scores(team_id, round_id, automated_score, updated_at)
+                           values(%s, %s, %s, now())
+                           on conflict(team_id, round_id) do update set
+                             automated_score = excluded.automated_score,
+                             updated_at = now()""",
+                        (team_id, round_id, r2_points),
+                    )
+                has_comp_scores = self.connection.execute(
+                    "select to_regclass('public.competition_round_scores') as tbl"
+                ).fetchone()
+                if persist_competition_score and has_comp_scores and has_comp_scores["tbl"]:
+                    self.connection.execute(
+                        """insert into public.competition_round_scores
+                           (team_id, round_number, points, is_placeholder, source, notes, updated_at)
+                           values (%s, 2, %s, false, 'round2_automated_evaluator', %s, now())
+                           on conflict (team_id, round_number) do update set
+                             points = excluded.points,
+                             is_placeholder = false,
+                             source = excluded.source,
+                             notes = excluded.notes,
+                             updated_at = now()""",
+                        (team_id, r2_points,
+                         f"Finalized Round 2 Credit Council score ({ROUND2_SCORING_VERSION})"),
+                    )
+            return {"status": "saved", "points": r2_points, "breakdown": breakdown}
+        except Exception:
+            logger.exception(
+                "Round 2 score persistence failed; contract finalization remains retryable",
+                extra={"team_id": str(team_id), "round_id": str(round_id),
+                       "scoring_version": ROUND2_SCORING_VERSION},
+            )
+            return {"status": "pending_retry", "points": None, "breakdown": None}
 
-            r2_points, _ = compute_round2_evaluation(
-                portfolio_evaluation=portfolio_evaluation,
-                compliance_evaluation=compliance_evaluation,
-                treasury_amount=treasury_amount,
-                total_allocated=total_allocated,
-                remaining_treasury=remaining_treasury,
-            )
-            self.connection.execute(
-                """insert into public.scores(team_id, round_id, automated_score, updated_at)
-                   values(%s, %s, %s, now())
-                   on conflict(team_id, round_id) do update set
-                     automated_score = excluded.automated_score,
-                     updated_at = now()""",
-                (team_id, round_id, r2_points),
-            )
+    def _retry_round2_score(self, contract_id: UUID, team_id: UUID) -> str | None:
+        """Retry a missing/new-ruleset score during an idempotent finalize replay.
+
+        Historical contracts are deliberately ignored: only contracts whose
+        stored private evaluation declares the current scoring version may be
+        upserted by this recovery path.
+        """
+        try:
+            row = self.connection.execute(
+                """select c.portfolio_evaluation,c.treasury_amount,c.total_allocated,
+                          c.remaining_treasury,s.round_id,e.compliance_evaluation,
+                          e.scoring_evaluation
+                   from public.loan_contracts c
+                   join public.financial_scenarios s on s.id=c.scenario_id
+                   left join private.round2_contract_evaluations e on e.contract_id=c.id
+                   where c.id=%s and c.team_id=%s""",
+                (contract_id, team_id),
+            ).fetchone()
+            if not row:
+                return None
+            scoring = row.get("scoring_evaluation") if isinstance(row, dict) else None
+            if not isinstance(scoring, dict) or scoring.get("scoring_version") != ROUND2_SCORING_VERSION:
+                return None
+            public_score_exists = bool(self.connection.execute(
+                "select 1 from public.scores where team_id=%s and round_id=%s",
+                (team_id, row["round_id"]),
+            ).fetchone())
             has_comp_scores = self.connection.execute(
                 "select to_regclass('public.competition_round_scores') as tbl"
             ).fetchone()
-            if has_comp_scores and has_comp_scores["tbl"]:
-                self.connection.execute(
-                    """insert into public.competition_round_scores
-                       (team_id, round_number, points, is_placeholder, source, notes, updated_at)
-                       values (%s, 2, %s, false, 'round2_automated_evaluator', 'Finalized Round 2 Credit Council score', now())
-                       on conflict (team_id, round_number) do update set
-                         points = excluded.points,
-                         is_placeholder = false,
-                         source = excluded.source,
-                         notes = excluded.notes,
-                         updated_at = now()""",
-                    (team_id, r2_points),
-                )
+            competition_table_exists = bool(has_comp_scores and has_comp_scores["tbl"])
+            competition_score_exists = (
+                bool(self.connection.execute(
+                    "select 1 from public.competition_round_scores where team_id=%s and round_number=2",
+                    (team_id,),
+                ).fetchone())
+                if competition_table_exists else True
+            )
+            if public_score_exists and competition_score_exists:
+                return "saved"
+            result = self._persist_round2_score(
+                portfolio_evaluation=row.get("portfolio_evaluation"),
+                compliance_evaluation=row.get("compliance_evaluation"),
+                treasury_amount=row.get("treasury_amount"),
+                total_allocated=row.get("total_allocated"),
+                remaining_treasury=row.get("remaining_treasury"),
+                team_id=team_id,
+                round_id=row["round_id"],
+                persist_public_score=not public_score_exists,
+                persist_competition_score=(
+                    competition_table_exists and not competition_score_exists
+                ),
+            )
+            return result["status"]
         except Exception:
-            pass
+            logger.exception("Round 2 score recovery failed", extra={"contract_id": str(contract_id)})
+            return "pending_retry"
 
     def _finalize_credit_council(self, payload, scenario: dict, draft: dict) -> dict:
         team_id = self.team_id()
@@ -455,8 +536,19 @@ class FinanceRepository:
         if not private:
             raise HTTPException(503, {"code": "SERVICE_UNAVAILABLE", "message": "Private Round 2 evaluation content is unavailable."})
         compliance = evaluate_compliance(decisions, private["private_payload"]["organizer_truth"])
+        final_score, score_breakdown = compute_round2_evaluation(
+            portfolio_evaluation=self._json_safe(portfolio),
+            compliance_evaluation=compliance,
+            treasury_amount=scenario["treasury_amount"],
+            total_allocated=portfolio["total_allocated"],
+            remaining_treasury=portfolio["remaining_treasury"],
+        )
         scoring = {
+            "scoring_version": ROUND2_SCORING_VERSION,
             "policy_version": public["scoring_policy"]["version"],
+            "content_policy_version": public["scoring_policy"]["version"],
+            "final_score": final_score,
+            "score_breakdown": score_breakdown,
             "ranking_key": [str(value) for value in financial_ranking_key(portfolio, compliance)],
             "organizer_approval_required_for_compliance_precedence": True,
         }
@@ -524,7 +616,7 @@ class FinanceRepository:
             (self.user.id, contract_id, Jsonb({"scenario_id": str(scenario["id"]),
              "content_version_id": str(scenario["content_version_id"]), "ruleset_version": scenario["ruleset_version"]})),
         )
-        self._persist_round2_score(
+        score_result = self._persist_round2_score(
             team_id=team_id,
             round_id=scenario["round_id"],
             portfolio_evaluation=self._json_safe(portfolio),
@@ -533,7 +625,8 @@ class FinanceRepository:
             total_allocated=total,
             remaining_treasury=portfolio["remaining_treasury"],
         )
-        return {**contract, "baseline_id": baseline["id"], "lines": response_lines}
+        return {**contract, "baseline_id": baseline["id"], "lines": response_lines,
+                "score_persistence_status": score_result["status"]}
 
     def bootstrap(self) -> dict:
         scenario = self.scenario()

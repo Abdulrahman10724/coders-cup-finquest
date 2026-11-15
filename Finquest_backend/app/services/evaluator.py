@@ -1,4 +1,13 @@
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
+
+
+ROUND2_SCORING_VERSION = "round2-80-20-v1"
+ROUND2_PROFIT_TARGET_GALLEONS = Decimal("40")
+ROUND2_FINANCIAL_RETURN_MAX_POINTS = Decimal("80")
+ROUND2_COMPLIANCE_MAX_POINTS = Decimal("20")
+ROUND2_RESTRICTED_FUNDING_PENALTY = Decimal("10")
+_SCORE_QUANTUM = Decimal("0.01")
 
 
 def compute_round1_evaluation(
@@ -229,78 +238,82 @@ def compute_round2_evaluation(
     remaining_seconds: int | float | None = None,
     allocated_seconds: int | float = 7200,
 ) -> tuple[float, dict[str, Any]]:
-    """Compute authoritative Round 2 competition points (0.00 - 100.00 base + speed bonus, unitless points)."""
+    """Compute the authoritative Round 2 80/20 score (0.00 - 100.00 points).
+
+    ``remaining_seconds`` and ``allocated_seconds`` remain in the signature for
+    caller compatibility.  The approved Round 2 ruleset has no speed or
+    treasury-utilization scoring component.
+    """
     portfolio = portfolio_evaluation or {}
     compliance = compliance_evaluation or {}
 
-    def _num(value: Any, default: float = 0.0) -> float:
+    def _decimal(value: Any, default: Decimal = Decimal("0")) -> Decimal:
         if value is None or value == "":
             return default
         try:
-            return float(value)
-        except (TypeError, ValueError):
+            return Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError):
             return default
 
-    treasury = max(1.0, _num(treasury_amount, _num(portfolio.get("treasury_amount"), 400.0)))
-    allocated = _num(portfolio.get("total_allocated"), _num(total_allocated, 0.0))
-    remaining = _num(portfolio.get("remaining_treasury"), _num(remaining_treasury, max(0.0, treasury - allocated)))
-    net_profit = _num(portfolio.get("total_expected_net_profit"), 0.0)
-    total_ecl = _num(portfolio.get("total_ecl"), 0.0)
+    treasury = _decimal(treasury_amount, _decimal(portfolio.get("treasury_amount"), Decimal("400")))
+    allocated = _decimal(portfolio.get("total_allocated"), _decimal(total_allocated))
+    remaining = _decimal(portfolio.get("remaining_treasury"), _decimal(remaining_treasury, treasury - allocated))
+    net_profit = _decimal(portfolio.get("total_expected_net_profit"))
+    total_ecl = _decimal(portfolio.get("total_ecl"))
 
-    if compliance:
-        violations = int(_num(compliance.get("prohibited_financing_violations"), 0))
-        borrower_checks = compliance.get("borrowers") or []
-        correct_count = sum(1 for item in borrower_checks if isinstance(item, dict) and item.get("assessment_correct"))
-        total_checks = max(1, len(borrower_checks)) if borrower_checks else 6
-        violation_free_pts = max(0.0, 22.0 - (violations * 22.0))
-        classification_pts = round((correct_count / total_checks) * 18.0, 2)
-        compliance_points = min(40.0, violation_free_pts + classification_pts)
-    else:
-        compliance_points = 30.0 if allocated > 0 else 15.0
+    raw_financial_points = (
+        net_profit / ROUND2_PROFIT_TARGET_GALLEONS
+    ) * ROUND2_FINANCIAL_RETURN_MAX_POINTS
+    financial_points = max(
+        Decimal("0"), min(ROUND2_FINANCIAL_RETURN_MAX_POINTS, raw_financial_points)
+    )
 
-    if portfolio:
-        target_profit = max(15.0, treasury * 0.12)
-        profit_ratio = max(0.0, min(1.25, net_profit / target_profit))
-        ecl_ratio = max(0.0, min(1.0, total_ecl / max(1.0, allocated or treasury)))
-        raw_return = (profit_ratio * 34.0) + max(0.0, (1.0 - ecl_ratio * 2.0) * 6.0)
-        return_points = round(max(0.0, min(40.0, raw_return)), 2)
-    else:
-        utilization = max(0.0, min(1.0, allocated / treasury))
-        return_points = round(utilization * 28.0, 2)
+    borrower_checks = compliance.get("borrowers") or []
+    valid_checks = [item for item in borrower_checks if isinstance(item, dict)]
+    correct_count = sum(1 for item in valid_checks if item.get("assessment_correct"))
+    total_checks = len(valid_checks)
+    compliance_points = (
+        (Decimal(correct_count) / Decimal(total_checks)) * ROUND2_COMPLIANCE_MAX_POINTS
+        if total_checks
+        else Decimal("0")
+    )
+    violations = max(0, int(_decimal(compliance.get("prohibited_financing_violations"))))
+    restricted_penalty = Decimal(violations) * ROUND2_RESTRICTED_FUNDING_PENALTY
 
-    utilization = allocated / treasury if treasury > 0 else 0.0
-    reserve_ratio = remaining / treasury if treasury > 0 else 0.0
-    if allocated < 0 or remaining < 0:
-        discipline_points = 0.0
-    elif 0.35 <= utilization <= 0.92 and reserve_ratio >= 0.08:
-        discipline_points = 20.0
-    elif utilization > 0:
-        discipline_points = round(max(8.0, 20.0 - abs(utilization - 0.65) * 20.0), 2)
-    else:
-        discipline_points = 8.0
+    unrounded_total = financial_points + compliance_points - restricted_penalty
+    final_total_decimal = max(Decimal("0"), min(Decimal("100"), unrounded_total))
 
-    base_total = round(min(100.0, max(0.0, compliance_points + return_points + discipline_points)), 2)
+    def _score(value: Decimal) -> float:
+        return float(value.quantize(_SCORE_QUANTUM, rounding=ROUND_HALF_UP))
 
-    speed_bonus = 0.0
-    if remaining_seconds is not None:
-        try:
-            rem = float(remaining_seconds)
-            alloc = float(allocated_seconds) if float(allocated_seconds) > 0 else 7200.0
-            if rem > 0 and alloc > 0:
-                speed_bonus = round(min(20.0, max(0.0, (rem / alloc) * 20.0)), 2)
-        except (ValueError, TypeError):
-            speed_bonus = 0.0
-
-    final_total = round(base_total + speed_bonus, 2)
+    final_total = _score(final_total_decimal)
+    utilization = (allocated / treasury * Decimal("100")) if treasury > 0 else Decimal("0")
+    financial_points_saved = _score(financial_points)
+    compliance_points_saved = _score(compliance_points)
+    penalty_saved = _score(restricted_penalty)
 
     return final_total, {
-        "compliance_points": round(compliance_points, 2),
-        "return_points": round(return_points, 2),
-        "discipline_points": round(discipline_points, 2),
-        "base_score": base_total,
-        "speed_bonus": speed_bonus,
+        "scoring_version": ROUND2_SCORING_VERSION,
+        "profit_target_galleons": float(ROUND2_PROFIT_TARGET_GALLEONS),
+        "financial_return_points": financial_points_saved,
+        "financial_return_max_points": float(ROUND2_FINANCIAL_RETURN_MAX_POINTS),
+        "compliance_classification_points": compliance_points_saved,
+        "compliance_classification_max_points": float(ROUND2_COMPLIANCE_MAX_POINTS),
+        "correct_classifications": correct_count,
+        "total_published_borrowers": total_checks,
+        "restricted_borrowers_funded": violations,
+        "restricted_funding_penalty_per_borrower": float(ROUND2_RESTRICTED_FUNDING_PENALTY),
+        "restricted_funding_penalty": penalty_saved,
+        "restricted_funding_negative_marking": -penalty_saved,
+        # Backward-compatible keys consumed by existing admin/report code.
+        "compliance_points": compliance_points_saved,
+        "return_points": financial_points_saved,
+        "treasury_discipline_points": 0.0,
+        "discipline_points": 0.0,
+        "base_score": final_total,
+        "speed_bonus": 0.0,
         "total_with_time_bonus": final_total,
-        "expected_net_profit": round(net_profit, 2),
-        "total_ecl": round(total_ecl, 2),
-        "treasury_utilization": round(utilization * 100.0, 2),
+        "expected_net_profit": _score(net_profit),
+        "total_ecl": _score(total_ecl),
+        "treasury_utilization": _score(utilization),
     }

@@ -35,11 +35,13 @@ class TeamCreate(BaseModel):
     @field_validator("login_id")
     @classmethod
     def clean_login_id(cls, value: str) -> str:
-        cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", value.strip().lower())
-        cleaned = re.sub(r"^[^a-z0-9]+|[^a-z0-9]+$", "", cleaned)
-        if not cleaned or len(cleaned) < 2:
-            raise ValueError("Login ID must contain at least 2 alphanumeric characters.")
-        return cleaned[:50]
+        cleaned = value.strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,49}", cleaned):
+            raise ValueError(
+                "Login ID must be 2-50 lowercase letters, numbers, underscores, or hyphens "
+                "and must start with a letter or number."
+            )
+        return cleaned
 
     @model_validator(mode="after")
     def one_captain(self):
@@ -128,6 +130,10 @@ class RoundSwitchCommand(BaseModel):
     reason: str = Field(default="Quick round switch by administrator", min_length=3, max_length=500)
 
 
+class ScoreReconciliationRequest(BaseModel):
+    apply: bool = False
+
+
 class LeaderboardTeamRow(BaseModel):
     rank: int
     team_id: UUID
@@ -136,6 +142,12 @@ class LeaderboardTeamRow(BaseModel):
     status: str
     round_1_score: float | None = None
     round_2_score: float | None = None
+    round_2_rank: int | None = None
+    round_2_ranking_status: str | None = None
+    round_2_expected_net_profit: str | float | None = None
+    round_2_total_ecl: str | float | None = None
+    round_2_remaining_treasury: str | float | None = None
+    round_2_scoring_version: str | None = None
     round_3_score: float | None = None
     round_1_status: str = "not_started"
     round_2_status: str = "not_started"

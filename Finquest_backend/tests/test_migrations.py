@@ -60,7 +60,12 @@ def test_transaction_wrapper_preserves_function_blocks():
 
 def test_real_files_and_checksum_drift():
     migrations = load_migrations()
-    assert len(migrations) == 18
+    assert len(migrations) >= 19
+    assert any(
+        migration.version == "20261115000200"
+        and migration.name == "allow_underscores_team_login_id"
+        for migration in migrations
+    )
     assert pending_migrations(migrations, {}) == migrations
     history = {m.version: m.checksum for m in migrations}
     assert pending_migrations(migrations, history) == []

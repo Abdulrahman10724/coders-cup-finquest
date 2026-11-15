@@ -12,7 +12,7 @@ from app.repositories.admin import AdminRepository
 from app.schemas.admin import (
     AdminIdentity, AnnouncementCreate, CompetitionTimerCommand, CredentialIssue, EvaluationWrite,
     RoundControlCommand, RoundSwitchCommand,
-    ScheduleWrite, TeamAdminSummary, TeamCreate, TeamStatusWrite,
+    ScheduleWrite, ScoreReconciliationRequest, TeamAdminSummary, TeamCreate, TeamStatusWrite,
 )
 from app.services.credentials import CredentialService, generate_temporary_password
 from app.content.loader import load_content, publication_plan
@@ -217,6 +217,14 @@ def switch_active_round(
 @router.get("/leaderboard")
 def leaderboard(repo: AdminRepository = Depends(admin_repository)):
     return repo.leaderboard()
+
+
+@router.post("/round2-score-reconciliation")
+def reconcile_round2_scores(
+    payload: ScoreReconciliationRequest,
+    repo: AdminRepository = Depends(admin_repository),
+):
+    return repo.reconcile_round2_scores(apply=payload.apply)
 
 
 @router.get("/content")

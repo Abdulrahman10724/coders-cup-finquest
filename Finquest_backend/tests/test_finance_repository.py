@@ -18,6 +18,21 @@ class Result:
     def fetchone(self): return self.row
 
 
+class ScoreConnection:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.statements = []
+
+    def execute(self, query, params=None):
+        if self.fail:
+            raise RuntimeError("score store unavailable")
+        normalized = " ".join(query.split())
+        self.statements.append((normalized, params))
+        if "to_regclass" in normalized:
+            return Result({"tbl": "competition_round_scores"})
+        return Result()
+
+
 class DraftConnection:
     def __init__(self, *, sealed=False): self.sealed = sealed
     def execute(self, query, params=None):
@@ -109,3 +124,87 @@ def test_results_require_a_publication_newer_than_the_team_contract():
     with pytest.raises(HTTPException) as exc:
         repo.results_after_release()
     assert exc.value.detail["code"] == "ROUND_NOT_AVAILABLE"
+
+
+def test_round2_score_persistence_is_versioned_idempotent_and_explicit():
+    connection = ScoreConnection()
+    result = FinanceRepository(
+        connection, AuthenticatedUser(id=uuid4(), email=None)
+    )._persist_round2_score(
+        team_id=TEAM,
+        round_id=uuid4(),
+        portfolio_evaluation={"total_expected_net_profit": "20"},
+        compliance_evaluation={
+            "prohibited_financing_violations": 0,
+            "borrowers": [{"assessment_correct": True} for _ in range(6)],
+        },
+        treasury_amount="400",
+        total_allocated="200",
+        remaining_treasury="200",
+    )
+    assert result["status"] == "saved"
+    assert result["points"] == 60
+    assert result["breakdown"]["scoring_version"] == "round2-80-20-v1"
+    sql = " ".join(statement for statement, _ in connection.statements)
+    assert sql.count("on conflict") == 2
+    assert "round2-80-20-v1" in str(connection.statements)
+
+
+def test_round2_score_persistence_failure_is_not_silent_and_can_be_retried(caplog):
+    user = AuthenticatedUser(id=uuid4(), email=None)
+    arguments = dict(
+        team_id=TEAM,
+        round_id=uuid4(),
+        portfolio_evaluation={"total_expected_net_profit": "5"},
+        compliance_evaluation={
+            "prohibited_financing_violations": 0,
+            "borrowers": [{"assessment_correct": True} for _ in range(6)],
+        },
+        treasury_amount="400",
+        total_allocated="100",
+        remaining_treasury="300",
+    )
+    failed = FinanceRepository(ScoreConnection(fail=True), user)._persist_round2_score(**arguments)
+    assert failed["status"] == "pending_retry"
+    assert "score persistence failed" in caplog.text
+
+    retried = FinanceRepository(ScoreConnection(), user)._persist_round2_score(**arguments)
+    assert retried["status"] == "saved"
+    assert retried["points"] == 30
+
+
+def test_idempotent_score_recovery_only_writes_the_missing_score_row():
+    round_id = uuid4()
+    contract_id = uuid4()
+
+    class RecoveryConnection(ScoreConnection):
+        def execute(self, query, params=None):
+            normalized = " ".join(query.split())
+            self.statements.append((normalized, params))
+            if "from public.loan_contracts c" in normalized:
+                return Result({
+                    "portfolio_evaluation": {"total_expected_net_profit": "20"},
+                    "treasury_amount": "400", "total_allocated": "200",
+                    "remaining_treasury": "200", "round_id": round_id,
+                    "compliance_evaluation": {
+                        "prohibited_financing_violations": 0,
+                        "borrowers": [{"assessment_correct": True} for _ in range(6)],
+                    },
+                    "scoring_evaluation": {"scoring_version": "round2-80-20-v1"},
+                })
+            if "select 1 from public.scores" in normalized:
+                return Result({"exists": 1})
+            if "to_regclass" in normalized:
+                return Result({"tbl": "competition_round_scores"})
+            if "select 1 from public.competition_round_scores" in normalized:
+                return Result(None)
+            return Result()
+
+    connection = RecoveryConnection()
+    status = FinanceRepository(
+        connection, AuthenticatedUser(id=uuid4(), email=None)
+    )._retry_round2_score(contract_id, TEAM)
+    assert status == "saved"
+    writes = [sql for sql, _ in connection.statements if sql.startswith("insert into")]
+    assert len(writes) == 1
+    assert "public.competition_round_scores" in writes[0]

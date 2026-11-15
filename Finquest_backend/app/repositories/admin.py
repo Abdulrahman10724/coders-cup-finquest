@@ -8,7 +8,16 @@ from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
 from app.core.security import AuthenticatedUser
-from app.services.evaluator import compute_round1_evaluation, compute_round2_evaluation
+from app.repositories.finance import FinanceRepository
+from app.services.evaluator import (
+    ROUND2_SCORING_VERSION,
+    compute_round1_evaluation,
+    compute_round2_evaluation,
+)
+from app.services.round2_ranking import (
+    assign_round2_competitive_ranks,
+    round2_display_sort_key,
+)
 
 ROLE_PERMISSIONS = {
     "super_admin": {"teams.write", "credentials.write", "rounds.write", "schedule.write", "content.write", "submissions.read", "judging.write", "results.write", "announcements.write", "audit.read"},
@@ -1035,7 +1044,7 @@ class AdminRepository:
         r2_eval_join = (
             "left join private.round2_contract_evaluations r2e on r2e.contract_id = lc.id"
             if has_r2_evals
-            else "left join (select null::uuid as contract_id, null::jsonb as compliance_evaluation) r2e on false"
+            else "left join (select null::uuid as contract_id, null::jsonb as compliance_evaluation, null::jsonb as scoring_evaluation) r2e on false"
         )
 
         rows = self.connection.execute(
@@ -1069,7 +1078,7 @@ class AdminRepository:
                     select distinct on (lc.team_id)
                            lc.team_id, lc.id as contract_id, lc.treasury_amount, lc.total_allocated,
                            lc.remaining_treasury, lc.portfolio_evaluation,
-                           r2e.compliance_evaluation
+                           r2e.compliance_evaluation, r2e.scoring_evaluation
                     from public.loan_contracts lc
                     {r2_eval_join}
                     order by lc.team_id, lc.finalized_at desc
@@ -1102,6 +1111,7 @@ class AdminRepository:
                        r2.remaining_treasury as r2_remaining,
                        r2.portfolio_evaluation as r2_portfolio,
                        r2.compliance_evaluation as r2_compliance,
+                       r2.scoring_evaluation as r2_scoring,
                        sc3.score_val as r3_official_score,
                        r3u.r3_pts as r3_unified_score,
                        r3u.round3_complete as r3_unified_complete,
@@ -1146,10 +1156,13 @@ class AdminRepository:
             )
 
             r2_score: float | None = None
+            r2_score_exact = None
             if row["r2_official_score"] is not None:
                 r2_score = round(float(row["r2_official_score"]), 2)
+                r2_score_exact = row["r2_official_score"]
             elif row["r2_comp_score"] is not None and not row["r2_is_placeholder"]:
                 r2_score = round(float(row["r2_comp_score"]), 2)
+                r2_score_exact = row["r2_comp_score"]
             elif row["r2_contract_id"] is not None:
                 computed_r2, _ = compute_round2_evaluation(
                     portfolio_evaluation=row["r2_portfolio"] if isinstance(row["r2_portfolio"], dict) else None,
@@ -1159,6 +1172,10 @@ class AdminRepository:
                     remaining_treasury=row["r2_remaining"],
                 )
                 r2_score = round(float(computed_r2), 2)
+                r2_score_exact = str(computed_r2)
+
+            r2_portfolio = row["r2_portfolio"] if isinstance(row["r2_portfolio"], dict) else {}
+            r2_scoring = row["r2_scoring"] if isinstance(row["r2_scoring"], dict) else {}
 
             r2_status = "finalized" if row["r2_contract_id"] is not None or r2_score is not None else "not_started"
 
@@ -1185,6 +1202,11 @@ class AdminRepository:
                 "status": row["status"],
                 "round_1_score": r1_score,
                 "round_2_score": r2_score,
+                "_round_2_score_exact": r2_score_exact,
+                "round_2_expected_net_profit": r2_portfolio.get("total_expected_net_profit"),
+                "round_2_total_ecl": r2_portfolio.get("total_ecl"),
+                "round_2_remaining_treasury": r2_portfolio.get("remaining_treasury", row["r2_remaining"]),
+                "round_2_scoring_version": r2_scoring.get("scoring_version"),
                 "round_3_score": r3_score,
                 "round_1_status": r1_status,
                 "round_2_status": r2_status,
@@ -1193,18 +1215,21 @@ class AdminRepository:
                 "completed_rounds": len(scored_values),
             })
 
+        assign_round2_competitive_ranks(entries)
         entries.sort(
             key=lambda item: (
                 -item["total_score"],
                 -item["completed_rounds"],
                 -(item["round_3_score"] if item["round_3_score"] is not None else -1.0),
                 -(item["round_2_score"] if item["round_2_score"] is not None else -1.0),
+                round2_display_sort_key(item),
                 -(item["round_1_score"] if item["round_1_score"] is not None else -1.0),
-                str(item["team_name"]).lower(),
+                str(item["team_id"]),
             )
         )
         for idx, item in enumerate(entries, start=1):
             item["rank"] = idx
+            item.pop("_round_2_score_exact", None)
 
         latest = self.connection.execute(
             "select id,status,created_at,published_at from public.results_publications order by created_at desc limit 1"
@@ -1214,6 +1239,164 @@ class AdminRepository:
             "latest_publication": latest,
             "server_time": datetime.now(timezone.utc),
         }
+
+    def reconcile_round2_scores(self, *, apply: bool = False) -> dict:
+        """Detect and optionally recover missing current-version Round 2 scores."""
+        self.require("results.write")
+        reg = self.connection.execute(
+            "select to_regclass('public.competition_round_scores') as comp_scores"
+        ).fetchone() or {}
+        has_comp_scores = bool(reg.get("comp_scores"))
+        comp_join = (
+            "left join public.competition_round_scores crs on crs.team_id=latest.team_id and crs.round_number=2"
+            if has_comp_scores else
+            "left join (select null::uuid team_id, null::numeric points, true is_placeholder, null::text notes) crs on false"
+        )
+        rows = self.connection.execute(
+            f"""with latest as (
+                    select distinct on (lc.team_id,fs.round_id)
+                           lc.id contract_id,lc.team_id,lc.portfolio_evaluation,
+                           lc.treasury_amount,lc.total_allocated,lc.remaining_treasury,
+                           fs.round_id,r2e.compliance_evaluation,r2e.scoring_evaluation
+                    from public.loan_contracts lc
+                    join public.financial_scenarios fs on fs.id=lc.scenario_id
+                    left join private.round2_contract_evaluations r2e on r2e.contract_id=lc.id
+                    order by lc.team_id,fs.round_id,lc.finalized_at desc,lc.id
+                )
+                select latest.*,s.automated_score,s.total_score,
+                       crs.points competition_points,crs.is_placeholder,crs.notes competition_notes
+                from latest
+                left join public.scores s on s.team_id=latest.team_id and s.round_id=latest.round_id
+                {comp_join}
+                order by latest.team_id"""
+        ).fetchall()
+        publication = self.connection.execute(
+            "select exists(select 1 from public.results_publications where status='published') as published"
+        ).fetchone() or {}
+        results_published = bool(publication.get("published"))
+
+        required_breakdown = {
+            "scoring_version", "financial_return_points",
+            "compliance_classification_points", "restricted_funding_penalty",
+        }
+        items: list[dict] = []
+        complete = missing = recovered = pending = failed = manual_review = 0
+        finance = FinanceRepository(self.connection, self.user)
+
+        def number(value):
+            try:
+                return Decimal(str(value)) if value is not None else None
+            except (InvalidOperation, TypeError, ValueError):
+                return None
+
+        for row in rows:
+            scoring = row.get("scoring_evaluation") if isinstance(row.get("scoring_evaluation"), dict) else {}
+            breakdown = scoring.get("score_breakdown") if isinstance(scoring.get("score_breakdown"), dict) else {}
+            version = scoring.get("scoring_version")
+            reasons: list[str] = []
+            if not has_comp_scores:
+                reasons.append("competition_score_table_unavailable")
+            if version != ROUND2_SCORING_VERSION:
+                reasons.append("incompatible_or_missing_scoring_version")
+            if not required_breakdown.issubset(breakdown):
+                reasons.append("incomplete_score_metadata")
+            elif breakdown.get("scoring_version") != version:
+                reasons.append("inconsistent_score_metadata_version")
+            expected = number(scoring.get("final_score"))
+            if expected is None:
+                reasons.append("missing_authoritative_final_score")
+
+            public_value = number(row.get("total_score"))
+            if public_value is None:
+                public_value = number(row.get("automated_score"))
+            competition_value = (
+                number(row.get("competition_points"))
+                if not row.get("is_placeholder") else None
+            )
+            public_missing = public_value is None
+            competition_missing = has_comp_scores and competition_value is None
+            if public_missing or competition_missing:
+                missing += 1
+            if expected is not None and public_value is not None and public_value != expected:
+                reasons.append("public_score_differs_from_stored_evaluation")
+            if expected is not None and competition_value is not None and competition_value != expected:
+                reasons.append("competition_score_differs_from_stored_evaluation")
+            notes = str(row.get("competition_notes") or "")
+            if competition_value is not None and ROUND2_SCORING_VERSION not in notes:
+                reasons.append("competition_score_version_metadata_missing")
+
+            status = "complete"
+            if reasons:
+                status = "manual_review"
+                manual_review += 1
+                pending += 1
+            elif not public_missing and not competition_missing:
+                complete += 1
+            elif results_published:
+                status = "blocked_published_results"
+                pending += 1
+            elif not apply:
+                status = "would_recover"
+                pending += 1
+            else:
+                computed, _ = compute_round2_evaluation(
+                    portfolio_evaluation=row.get("portfolio_evaluation"),
+                    compliance_evaluation=row.get("compliance_evaluation"),
+                    treasury_amount=row.get("treasury_amount"),
+                    total_allocated=row.get("total_allocated"),
+                    remaining_treasury=row.get("remaining_treasury"),
+                )
+                if number(computed) != expected:
+                    status = "manual_review"
+                    reasons.append("stored_evaluation_does_not_match_current_ruleset")
+                    manual_review += 1
+                    pending += 1
+                else:
+                    result = finance._persist_round2_score(
+                        team_id=row["team_id"], round_id=row["round_id"],
+                        portfolio_evaluation=row.get("portfolio_evaluation"),
+                        compliance_evaluation=row.get("compliance_evaluation"),
+                        treasury_amount=row.get("treasury_amount"),
+                        total_allocated=row.get("total_allocated"),
+                        remaining_treasury=row.get("remaining_treasury"),
+                        persist_public_score=public_missing,
+                        persist_competition_score=competition_missing,
+                    )
+                    if result["status"] == "saved":
+                        status = "recovered"
+                        recovered += 1
+                    else:
+                        status = "failed"
+                        failed += 1
+                        pending += 1
+            items.append({
+                "contract_id": row["contract_id"],
+                "team_id": row["team_id"],
+                "scoring_version": version,
+                "status": status,
+                "missing_scores_row": public_missing,
+                "missing_competition_round_scores_row": competition_missing,
+                "reasons": reasons,
+            })
+
+        summary = {
+            "mode": "apply" if apply else "dry_run",
+            "results_published": results_published,
+            "finalized_round2_contracts_checked": len(rows),
+            "scores_complete": complete,
+            "missing_score_records": missing,
+            "successfully_recovered": recovered,
+            "still_pending": pending,
+            "failed": failed,
+            "manual_review": manual_review,
+            "items": items,
+        }
+        if apply:
+            self.audit(
+                "admin.round2_scores.reconciled", "round2_scores", None,
+                {key: value for key, value in summary.items() if key != "items"},
+            )
+        return summary
 
     def team_submission_review(self, team_id: UUID) -> dict:
         self.require("submissions.read")

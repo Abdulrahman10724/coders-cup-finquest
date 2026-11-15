@@ -205,6 +205,7 @@ def get_current_user(
     alg = header.get("alg")
 
     authenticated: AuthenticatedUser | None = None
+    upstream_retryable = False
 
     # Layer 2: Fast Cryptographic Verification (Local public key)
     if kid == DEFAULT_JWK["kid"] and alg == "ES256" and _DEFAULT_PUBLIC_KEY is not None:
@@ -254,11 +255,16 @@ def get_current_user(
             raise
         except (AuthInvalidCredentialsError, AuthInvalidJwtError, AuthSessionMissingError) as exc:
             raise HTTPException(401, "The participant session is invalid or expired.") from exc
+        except AuthRetryableError as exc:
+            upstream_retryable = True
+            logger.warning("Supabase Auth API is temporarily unavailable: %s", exc)
         except AuthApiError as exc:
             if exc.status in {400, 401, 403}:
                 raise HTTPException(401, "The participant session is invalid or expired.") from exc
+            upstream_retryable = True
             logger.warning("Supabase Auth API returned retryable status: %s", exc.status)
         except Exception as exc:
+            upstream_retryable = True
             logger.warning("Supabase Auth client connection failed: %s", exc)
 
     # Layer 4: Authoritative Database Fallback (auth.users)
@@ -267,6 +273,8 @@ def get_current_user(
 
     # Final evaluation: If all verification mechanisms rejected the token
     if authenticated is None:
+        if upstream_retryable:
+            raise HTTPException(503, "Authentication is temporarily unavailable.")
         raise HTTPException(401, "The participant session is invalid or expired.")
 
     # Cache successful verification

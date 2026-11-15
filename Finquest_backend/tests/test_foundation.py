@@ -1,5 +1,7 @@
 from uuid import UUID
+import time
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 from fastapi import HTTPException
@@ -65,9 +67,14 @@ def test_authentication_distinguishes_invalid_sessions_from_upstream_failures(mo
         auth = BrokenAuth()
 
     monkeypatch.setattr(security, "_auth_client", lambda _url, _key: BrokenClient())
+    structurally_valid_token = jwt.encode(
+        {"sub": str(UUID("10000000-0000-4000-8000-000000000001")),
+         "exp": int(time.time()) + 300, "aud": "authenticated"},
+        "test-only-secret-with-at-least-32-bytes", algorithm="HS256",
+    )
     with pytest.raises(HTTPException) as caught:
         security.get_current_user(
-            HTTPAuthorizationCredentials(scheme="Bearer", credentials="test-token"),
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials=structurally_valid_token),
             settings(supabase_url="https://example.supabase.co", supabase_anon_key="public-key"),
         )
     assert caught.value.status_code == expected_status

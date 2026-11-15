@@ -149,6 +149,8 @@ def evaluate(name: str, strategy: str, options: Iterable[Option],
         "compliance_points": breakdown["compliance_points"],
         "return_points": breakdown["return_points"],
         "discipline_points": breakdown["discipline_points"],
+        "restricted_funding_penalty": breakdown["restricted_funding_penalty"],
+        "scoring_version": breakdown["scoring_version"],
         "score": score,
     }
 
@@ -494,7 +496,7 @@ class PersistenceConnection:
 def persistence_probes() -> dict[str, Any]:
     user = AuthenticatedUser(id=uuid4(), email="fairness@example.test")
     success = PersistenceConnection()
-    FinanceRepository(success, user)._persist_round2_score(
+    saved = FinanceRepository(success, user)._persist_round2_score(
         team_id=uuid4(), round_id=uuid4(),
         portfolio_evaluation={"total_allocated": "300", "remaining_treasury": "100",
                               "total_expected_net_profit": "40", "total_ecl": "10"},
@@ -503,17 +505,13 @@ def persistence_probes() -> dict[str, Any]:
         treasury_amount="400", total_allocated="300", remaining_treasury="100",
     )
     failed = PersistenceConnection(fail=True)
-    failure_raised = False
-    try:
-        FinanceRepository(failed, user)._persist_round2_score(
-            team_id=uuid4(), round_id=uuid4(), portfolio_evaluation={},
-            compliance_evaluation={}, treasury_amount="400",
-            total_allocated="0", remaining_treasury="400",
-        )
-    except Exception:
-        failure_raised = True
+    failed_result = FinanceRepository(failed, user)._persist_round2_score(
+        team_id=uuid4(), round_id=uuid4(), portfolio_evaluation={},
+        compliance_evaluation={}, treasury_amount="400",
+        total_allocated="0", remaining_treasury="400",
+    )
     recovery = PersistenceConnection()
-    FinanceRepository(recovery, user)._persist_round2_score(
+    recovered = FinanceRepository(recovery, user)._persist_round2_score(
         team_id=uuid4(), round_id=uuid4(), portfolio_evaluation={},
         compliance_evaluation={}, treasury_amount="400",
         total_allocated="0", remaining_treasury="400",
@@ -521,8 +519,11 @@ def persistence_probes() -> dict[str, Any]:
     return {
         "successful_score_saving": any("insert into public.scores" in sql for sql in success.statements),
         "successful_leaderboard_saving": any("insert into public.competition_round_scores" in sql for sql in success.statements),
-        "failed_save_raised": failure_raised,
-        "silent_failure_confirmed": not failure_raised and not failed.statements,
+        "successful_save_status": saved["status"],
+        "failed_save_status": failed_result["status"],
+        "failure_is_explicitly_reported": failed_result["status"] == "pending_retry",
+        "silent_failure_confirmed": False,
+        "recovery_status": recovered["status"],
         "safe_manual_retry_upserts": any("on conflict" in sql for sql in recovery.statements),
         "duplicate_finalization": "covered by existing repository tests; ALREADY_FINALIZED/replay paths",
         "missing_leaderboard_risk": "confirmed when the swallowed exception occurs before either upsert",

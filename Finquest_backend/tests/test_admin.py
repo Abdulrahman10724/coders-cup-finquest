@@ -72,6 +72,9 @@ def test_admin_routes_require_a_verified_session():
     response = client.get("/api/v1/admin/me")
     assert response.status_code == 401
     assert "participant session" in response.json()["error"]["message"]
+    assert client.post(
+        "/api/v1/admin/round2-score-reconciliation", json={"apply": False}
+    ).status_code == 401
 
 
 class Result:
@@ -132,5 +135,8 @@ def test_round2_evaluation_produces_clean_numeric_points_without_currency_suffix
         treasury_amount="400",
     )
     assert isinstance(pts, float)
-    assert 80.0 <= pts <= 100.0
-    assert details["compliance_points"] == 40.0
+    assert pts == 100.0
+    assert details["scoring_version"] == "round2-80-20-v1"
+    assert details["financial_return_points"] == 80.0
+    assert details["compliance_points"] == 20.0
+    assert details["discipline_points"] == 0.0
