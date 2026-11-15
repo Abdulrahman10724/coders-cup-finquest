@@ -1219,26 +1219,20 @@ class AdminRepository:
         import re
 
         def natural_team_key(item: dict) -> list:
-            """Sort key that extracts natural numbers from team name / login_id."""
-            name = str(item.get("team_name") or "")
+            """Sort key that extracts natural numbers from login_id and team name."""
             login = str(item.get("login_id") or "")
-            tokens = re.split(r"(\d+)", f"{name} {login}")
-            key: list = []
-            for t in tokens:
-                if t.isdigit():
-                    key.append(int(t))
-                elif t.strip():
-                    key.append(t.lower().strip())
-            return key
+            name = str(item.get("team_name") or "")
+            nums = re.findall(r"\d+", f"{login} {name}")
+            first_num = int(nums[0]) if nums else 999999
+            return [first_num, name.lower().strip(), login.lower().strip()]
 
         entries.sort(
             key=lambda item: (
-                -item["total_score"],
-                -item["completed_rounds"],
-                -(item["round_3_score"] if item["round_3_score"] is not None else -1.0),
-                -(item["round_2_score"] if item["round_2_score"] is not None else -1.0),
-                round2_display_sort_key(item),
-                -(item["round_1_score"] if item["round_1_score"] is not None else -1.0),
+                -float(item["total_score"] or 0.0),
+                -int(item["completed_rounds"] or 0),
+                -(float(item["round_3_score"]) if item["round_3_score"] is not None else -1.0),
+                -(float(item["round_2_score"]) if item["round_2_score"] is not None else -1.0),
+                -(float(item["round_1_score"]) if item["round_1_score"] is not None else -1.0),
                 natural_team_key(item),
                 str(item["team_id"]),
             )

@@ -24,6 +24,7 @@ import {
   User,
   X,
   BookOpen,
+  Paperclip,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PythonCodeEditor } from "@/features/execution/python-code-editor";
@@ -625,6 +626,7 @@ export function RoundOneAuditInterface({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const stage8FileInputRef = useRef<HTMLInputElement>(null);
   const pipelineFileInputRef = useRef<HTMLInputElement>(null);
+  const workbenchCsvInputRef = useRef<HTMLInputElement>(null);
   const answerInputId = useId();
 
   // Safely clamped activeStepIndex and activeQuestion — GUARANTEED never undefined
@@ -1279,7 +1281,7 @@ export function RoundOneAuditInterface({
           content: preferred.content,
         });
         setWorkbenchNotice(
-          `Cleaned CSV generated: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). You can download it below.`,
+          `Cleaned CSV generated: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). Click 'Attach Cleaned CSV to Stage 8' to attach!`,
         );
       }
     } catch (err: unknown) {
@@ -2180,19 +2182,46 @@ export function RoundOneAuditInterface({
                   <span>Save Code Draft</span>
                 </button>
 
-                {/* Single Clean Download Button for Generated cleaned_ledger.csv */}
+                {/* Attach Generated CSV directly to Stage 8 Evidence */}
                 {generatedEvidenceCsv ? (
                   <button
                     type="button"
                     className="r1-wb-btn-attach"
-                    style={{ background: "#1e3a5f", borderColor: "#60a5fa" }}
-                    onClick={() => handleDownloadExportedCsv()}
-                    title={`Download ${generatedEvidenceCsv.filename}`}
+                    style={{ background: "#134e48", borderColor: "#2dd4bf", color: "#ccfbf1", fontWeight: 700 }}
+                    onClick={() => void handleAttachGeneratedCsv()}
+                    disabled={isSubmitted}
+                    title="Attach generated cleaned_ledger.csv directly as Stage 8 Evidence"
                   >
-                    <Download size={13} />
-                    <span>Download {generatedEvidenceCsv.filename} ({generatedEvidenceCsv.rowCount} rows)</span>
+                    <FileSpreadsheet size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
+                    <span>Attach Cleaned CSV to Stage 8 ({generatedEvidenceCsv.rowCount} rows)</span>
                   </button>
                 ) : null}
+
+                {/* Attach Local CSV from PC */}
+                <input
+                  ref={workbenchCsvInputRef}
+                  type="file"
+                  accept=".csv"
+                  style={{ display: "none" }}
+                  disabled={isSubmitted}
+                  onChange={(e) => {
+                    void handleFileUpload(e.target.files);
+                    if (e.target.files?.[0]) {
+                      setWorkbenchNotice(`✓ Attached ${e.target.files[0].name} to Stage 8 Evidence!`);
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="r1-wb-btn-attach"
+                  style={{ background: "#1e293b", borderColor: "#94a3b8", color: "#f1f5f9" }}
+                  onClick={() => workbenchCsvInputRef.current?.click()}
+                  disabled={isSubmitted}
+                  title="Attach a CSV file (.csv) from your computer to Stage 8 Evidence"
+                >
+                  <Paperclip size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
+                  <span>Attach CSV</span>
+                </button>
 
                 <button
                   type="button"

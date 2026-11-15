@@ -1027,7 +1027,7 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
   const [error, setError] = useState("");
   const [lastRefreshed, setLastRefreshed] = useState("");
   const [loading, setLoading] = useState(true);
-  const [sortMode, setSortMode] = useState<"score" | "number">("score");
+  const [sortMode, setSortMode] = useState<"score" | "number" | "r1" | "r2" | "r3">("score");
 
   const fetchBoard = useCallback(() => {
     if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
@@ -1062,40 +1062,78 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
     }
 
     const parseNum = (name: string, login?: string | null) => {
-      const match = `${name} ${login || ""}`.match(/\d+/);
+      const combined = `${login || ""} ${name}`;
+      const match = combined.match(/\d+/);
       return match ? parseInt(match[0], 10) : 999999;
     };
 
     return [...list].sort((a, b) => {
-      if (sortMode === "number") {
-        const numA = parseNum(a.team_name, a.login_id);
-        const numB = parseNum(b.team_name, b.login_id);
-        if (numA !== numB) return numA - numB;
-        if (b.total_score !== a.total_score) return b.total_score - a.total_score;
-        return a.team_name.localeCompare(b.team_name);
-      }
-      // sortMode === "score" (default: highest score first, ties broken by team #)
-      if (b.total_score !== a.total_score) return b.total_score - a.total_score;
-      if (b.completed_rounds !== a.completed_rounds) return b.completed_rounds - a.completed_rounds;
+      const scoreA = Number(a.total_score ?? 0);
+      const scoreB = Number(b.total_score ?? 0);
+      const roundsA = Number(a.completed_rounds ?? 0);
+      const roundsB = Number(b.completed_rounds ?? 0);
       const numA = parseNum(a.team_name, a.login_id);
       const numB = parseNum(b.team_name, b.login_id);
+
+      if (sortMode === "number") {
+        if (numA !== numB) return numA - numB;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        return a.team_name.localeCompare(b.team_name);
+      }
+      if (sortMode === "r1") {
+        const r1A = a.round_1_score != null ? Number(a.round_1_score) : -1;
+        const r1B = b.round_1_score != null ? Number(b.round_1_score) : -1;
+        if (r1B !== r1A) return r1B - r1A;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        if (numA !== numB) return numA - numB;
+        return a.team_name.localeCompare(b.team_name);
+      }
+      if (sortMode === "r2") {
+        const r2A = a.round_2_score != null ? Number(a.round_2_score) : -1;
+        const r2B = b.round_2_score != null ? Number(b.round_2_score) : -1;
+        if (r2B !== r2A) return r2B - r2A;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        if (numA !== numB) return numA - numB;
+        return a.team_name.localeCompare(b.team_name);
+      }
+      if (sortMode === "r3") {
+        const r3A = a.round_3_score != null ? Number(a.round_3_score) : -1;
+        const r3B = b.round_3_score != null ? Number(b.round_3_score) : -1;
+        if (r3B !== r3A) return r3B - r3A;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        if (numA !== numB) return numA - numB;
+        return a.team_name.localeCompare(b.team_name);
+      }
+
+      // Default: sortMode === "score" (Highest Total Marks First)
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      if (roundsB !== roundsA) return roundsB - roundsA;
+      const r3A = a.round_3_score != null ? Number(a.round_3_score) : -1;
+      const r3B = b.round_3_score != null ? Number(b.round_3_score) : -1;
+      if (r3B !== r3A) return r3B - r3A;
+      const r2A = a.round_2_score != null ? Number(a.round_2_score) : -1;
+      const r2B = b.round_2_score != null ? Number(b.round_2_score) : -1;
+      if (r2B !== r2A) return r2B - r2A;
+      const r1A = a.round_1_score != null ? Number(a.round_1_score) : -1;
+      const r1B = b.round_1_score != null ? Number(b.round_1_score) : -1;
+      if (r1B !== r1A) return r1B - r1A;
       if (numA !== numB) return numA - numB;
       return a.team_name.localeCompare(b.team_name);
     });
   }, [entries, search, sortMode]);
 
   function exportCsv() {
-    const header = ["Rank", "Investigator Team", "Round 1 Score", "Round 2 Score", "Round 3 Score", "Total Points"];
+    const header = ["Rank", "Investigator Team", "Total Marks", "Round 1 Score", "Round 2 Score", "Round 3 Score"];
     const csvRows = [
       header.join(","),
-      ...filtered.map((item) =>
+      ...filtered.map((item, idx) =>
         [
-          item.rank,
+          idx + 1,
           `"${item.team_name.replace(/"/g, '""')}"`,
+          Number(item.total_score || 0).toFixed(2),
           item.round_1_score ?? "",
           item.round_2_score ?? "",
           item.round_3_score ?? "",
-          item.total_score.toFixed(2),
         ].join(","),
       ),
     ];
@@ -1148,9 +1186,9 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
               color: sortMode === "score" ? "#fef08a" : "#94a3b8",
               fontWeight: sortMode === "score" ? 700 : 500,
             }}
-            title="Arrange by total scores (highest first, ties broken by team #)"
+            title="Arrange by total marks (highest first, ties broken by team #)"
           >
-            🏆 Scores (Highest First)
+            🏆 Total Marks (Highest First)
           </button>
           <button
             type="button"
@@ -1188,58 +1226,82 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
                   className="sovereign-col-team"
                   onClick={() => setSortMode((prev) => prev === "number" ? "score" : "number")}
                   style={{ cursor: "pointer" }}
-                  title="Click to toggle Team Number or Score arrangement"
+                  title="Click to toggle Team Number or Marks arrangement"
                 >
                   <div className="sovereign-brass-header">
                     INVESTIGATOR TEAM {sortMode === "number" ? "▲ (#1→N)" : ""}
                   </div>
                 </th>
                 <th
-                  className="sovereign-col-score"
+                  className="sovereign-col-total"
                   onClick={() => setSortMode("score")}
                   style={{ cursor: "pointer" }}
-                  title="Click to arrange by Scores"
+                  title="Click to arrange by Total Marks (Highest First)"
+                >
+                  <div
+                    className="sovereign-brass-header"
+                    style={{
+                      background: "linear-gradient(180deg, #e6c677 0%, #b8860b 52%, #8b6508 100%)",
+                      color: "#180f03",
+                    }}
+                  >
+                    TOTAL MARKS {sortMode === "score" ? "▼" : ""}
+                    <small>CUMULATIVE AUDIT</small>
+                  </div>
+                </th>
+                <th
+                  className="sovereign-col-score"
+                  onClick={() => setSortMode("r1")}
+                  style={{ cursor: "pointer" }}
+                  title="Click to arrange by Round 1 Score"
                 >
                   <div className="sovereign-brass-header">
-                    ROUND 1 SCORE //
+                    ROUND 1 SCORE {sortMode === "r1" ? "▼" : ""} //
                     <small>THE CURSED LEDGER</small>
                   </div>
                 </th>
                 <th
                   className="sovereign-col-score"
-                  onClick={() => setSortMode("score")}
+                  onClick={() => setSortMode("r2")}
                   style={{ cursor: "pointer" }}
-                  title="Click to arrange by Scores"
+                  title="Click to arrange by Round 2 Score"
                 >
                   <div className="sovereign-brass-header">
-                    ROUND 2 SCORE //
+                    ROUND 2 SCORE {sortMode === "r2" ? "▼" : ""} //
                     <small>LENDING CHALLENGE</small>
                   </div>
                 </th>
                 <th
                   className="sovereign-col-score"
-                  onClick={() => setSortMode("score")}
+                  onClick={() => setSortMode("r3")}
                   style={{ cursor: "pointer" }}
-                  title="Click to arrange by Scores"
+                  title="Click to arrange by Round 3 Score"
                 >
                   <div className="sovereign-brass-header">
-                    ROUND 3 SCORE //
+                    ROUND 3 SCORE {sortMode === "r3" ? "▼" : ""} //
                     <small>THE LIVING VAULT</small>
                   </div>
                 </th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((item) => (
+              {filtered.map((item, idx) => (
                 <tr key={item.team_id}>
                   <td className="sovereign-team-cell">
                     <div className="sovereign-team-plaque">
-                      <span className="sovereign-rank-diamond">#{String(item.rank).padStart(2, "0")}</span>
+                      <span className="sovereign-rank-diamond">#{String(idx + 1).padStart(2, "0")}</span>
                       <span className="sovereign-team-name">{item.team_name.toUpperCase()}</span>
-                      <span className="sovereign-team-total" title="Cumulative Competition Points">
-                        {item.completed_rounds > 0 ? `${formatScoreCell(item.total_score)} PTS` : ""}
-                      </span>
+                      {item.login_id ? (
+                        <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.72rem", color: "#8a7550", marginLeft: "4px" }}>
+                          ({item.login_id})
+                        </span>
+                      ) : null}
                     </div>
+                  </td>
+                  <td className="sovereign-score-cell sovereign-total-cell">
+                    <span className="is-total-scored">
+                      {formatScoreCell(item.total_score)} PTS
+                    </span>
                   </td>
                   <td className="sovereign-score-cell">
                     <span className={item.round_1_score !== null ? "is-scored" : "is-pending"}>
@@ -1260,7 +1322,7 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
               ))}
               {!loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="sovereign-empty-row">
+                  <td colSpan={5} className="sovereign-empty-row">
                     No registered investigator teams match this filter.
                   </td>
                 </tr>

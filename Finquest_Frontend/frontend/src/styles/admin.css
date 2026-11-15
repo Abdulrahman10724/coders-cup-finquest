@@ -46,8 +46,11 @@
 .sovereign-table thead th{padding:0;border:none;vertical-align:bottom}
 .sovereign-brass-header{background:linear-gradient(180deg,#cbb07a 0%,#9e7c40 52%,#7a5c28 100%);border:2px solid #4a3514;border-radius:18px;padding:10px 14px;text-align:center;color:#1b1206;font-family:var(--font-display),Georgia,serif;font-weight:800;font-size:12px;letter-spacing:.08em;box-shadow:inset 0 1px 0 rgba(255,244,214,.65),0 3px 6px rgba(0,0,0,.22)}
 .sovereign-brass-header small{display:block;font-size:10px;letter-spacing:.09em;color:#2a1c09;margin-top:2px;font-weight:700}
-.sovereign-col-team{width:31%;min-width:220px}
-.sovereign-col-score{width:23%;min-width:165px}
+.sovereign-col-team{width:32%;min-width:220px}
+.sovereign-col-total{width:20%;min-width:130px}
+.sovereign-col-score{width:16%;min-width:120px}
+.sovereign-total-cell{background:rgba(212,175,55,.18);border-bottom:1.5px solid #d4af37}
+.sovereign-total-cell .is-total-scored{color:#3a2705;font-size:16px;font-weight:900;letter-spacing:.04em}
 .sovereign-team-cell{padding:0;border:none}
 .sovereign-team-plaque{display:flex;align-items:center;gap:10px;background:linear-gradient(90deg,#251d13 0%,#3a2c1b 85%,#2a1f12 100%);border:1.5px solid #8e6d35;border-radius:4px 18px 18px 4px;padding:9px 14px;color:#f6e7c1;box-shadow:0 2px 5px rgba(0,0,0,.25)}
 .sovereign-rank-diamond{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#d4af37;font-weight:700}
