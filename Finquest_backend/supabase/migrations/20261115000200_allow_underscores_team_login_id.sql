@@ -6,3 +6,4 @@ alter table private.team_login_accounts add constraint team_login_accounts_login
   check (login_id ~ '^[a-z0-9][a-z0-9_-]{1,49}$');
 
 commit;
+

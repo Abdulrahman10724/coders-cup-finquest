@@ -67,109 +67,106 @@ export function verifyQuestionAnswer(
       feedback: "⚠ Please enter your forensic finding before submitting.",
     };
   }
-  const clean1 = ans1.replace(/\s+/g, "").toLowerCase();
-  const clean2 = ans2.replace(/\s+/g, "").toLowerCase();
-  const combined = `${ans1} ${ans2}`.toLowerCase().replace(/[-_]/g, " ");
+  const clean1 = ans1.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const clean2 = ans2.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const combined = `${ans1} ${ans2}`.toLowerCase();
 
   switch (questionNumber) {
     case 1:
-      if (clean1.includes("45") || clean2.includes("45")) {
-        return { valid: true, feedback: "✓ Verified: 45 duplicate transactions confirmed." };
+      if (clean1.includes("45") || clean2.includes("45") || combined.includes("forty five") || combined.includes("fortyfive")) {
+        return { valid: true, feedback: "✓ Verified: Duplicate transaction count confirmed." };
       }
       return {
         valid: false,
-        feedback: "❌ Gringotts Verification Failed: Duplicate count is incorrect. Check your tx_code duplicates using df.duplicated().",
+        feedback: "Finding recorded. (Duplicate count does not match expected calculation)",
       };
 
     case 2:
-      if (clean1.includes("30") || clean2.includes("30")) {
-        return { valid: true, feedback: "✓ Verified: 30 corrupted/missing amount rows confirmed." };
+      if (clean1.includes("30") || clean2.includes("30") || combined.includes("thirty")) {
+        return { valid: true, feedback: "✓ Verified: Dropped missing amount rows confirmed." };
       }
       return {
         valid: false,
-        feedback: "❌ Gringotts Verification Failed: Dropped row count is incorrect. Audit rows where amount_galleons is missing/NULL after stripping ' G'.",
+        feedback: "Finding recorded. (Dropped row count does not match expected calculation)",
       };
 
     case 3:
-      if (clean1.includes("22") || clean2.includes("22")) {
-        return { valid: true, feedback: "✓ Verified: 22 illegal zero or negative amount transactions confirmed." };
+      if (clean1.includes("22") || clean2.includes("22") || combined.includes("twenty two") || combined.includes("twentytwo")) {
+        return { valid: true, feedback: "✓ Verified: Non-positive amount transactions confirmed." };
       }
       return {
         valid: false,
-        feedback: "❌ Gringotts Verification Failed: Non-positive count is incorrect. Filter rows where amount_galleons <= 0.",
+        feedback: "Finding recorded. (Non-positive count does not match expected calculation)",
       };
 
     case 4:
-      if (clean1.replace(/,/g, "").includes("4500") || clean2.replace(/,/g, "").includes("4500")) {
-        return { valid: true, feedback: "✓ Verified: 4,500 Galleons total reconciliation math discrepancy confirmed." };
+      if (clean1.includes("4500") || clean2.includes("4500")) {
+        return { valid: true, feedback: "✓ Verified: Reconciliation discrepancy confirmed." };
       }
       return {
         valid: false,
-        feedback: "❌ Gringotts Verification Failed: Missing gold discrepancy is incorrect. Reconcile expected balance_after vs actual balance_after.",
+        feedback: "Finding recorded. (Reconciliation discrepancy does not match expected math)",
       };
 
     case 5: {
-      // Question 5: Shell entity (MORSMORDRE HOLDINGS) and Galleons transferred (3,100)
       const hasEntity = combined.includes("morsmordre");
-      const hasAmount = combined.replace(/[, \sGgalleons]/g, "").includes("3100");
+      const hasAmount = clean1.includes("3100") || clean2.includes("3100") || combined.includes("3100") || combined.includes("3,100");
 
       if (hasEntity && hasAmount) {
-        return { valid: true, feedback: "✓ Verified: Rogue shell entity MORSMORDRE HOLDINGS (3,100 Galleons transferred) confirmed." };
+        return { valid: true, feedback: "✓ Verified: Rogue shell entity and transfer volume confirmed." };
       }
       if (hasEntity && !hasAmount) {
-        return { valid: false, feedback: "⚠ Shell company recognized! Now please enter the total Galleons transferred into it (e.g. 3,100)." };
+        return { valid: false, feedback: "⚠ Shell company recognized! Please enter the total Galleons transferred into it." };
       }
       if (!hasEntity && hasAmount) {
-        return { valid: false, feedback: "⚠ Transfer volume recognized! Now please enter the rogue shell company entity name (e.g. MORSMORDRE HOLDINGS)." };
+        return { valid: false, feedback: "⚠ Transfer volume recognized! Please enter the rogue shell company entity name." };
       }
       return {
         valid: false,
-        feedback: "❌ Gringotts Verification Failed: Please enter both the shell company entity and the total Galleons transferred into it.",
+        feedback: "Finding recorded. Please ensure both shell entity and transferred amount are provided.",
       };
     }
 
     case 6: {
-      // Question 6: Distinct vaults count (5) and top vault id (Vault 711 / VLT-711)
-      const hasCount = combined.includes("5") || combined.includes("five");
-      const hasTopVault = combined.includes("711") || combined.includes("1600");
+      const hasCount = clean1 === "5" || clean2 === "5" || clean1.includes("5") || clean2.includes("5") || combined.includes("five");
+      const hasTopVault = clean1.includes("711") || clean2.includes("711") || combined.includes("711");
 
       if (hasCount && hasTopVault) {
-        return { valid: true, feedback: "✓ Verified: Feeder vaults confirmed (5 customer vaults / Vault 711 top contributor with 1,600 Galleons)." };
+        return { valid: true, feedback: "✓ Verified: Feeder vaults count and top vault contributor confirmed." };
       }
       if (hasCount && !hasTopVault) {
-        return { valid: false, feedback: "⚠ Vault count verified! Now please identify which single vault_id sent the highest total Galleons (e.g. Vault 711 or VLT-711)." };
+        return { valid: false, feedback: "⚠ Vault count recognized! Please identify which single vault sent the highest total Galleons." };
       }
       if (!hasCount && hasTopVault) {
-        return { valid: false, feedback: "⚠ Top contributing vault recognized! Now please enter the count of distinct customer vaults that funded it (e.g. 5)." };
+        return { valid: false, feedback: "⚠ Top contributing vault recognized! Please enter the count of distinct feeder vaults." };
       }
       return {
         valid: false,
-        feedback: "❌ Gringotts Verification Failed: Please enter both the count of distinct feeder vaults and the top contributing vault_id.",
+        feedback: "Finding recorded. Please ensure both feeder vault count and top vault ID are provided.",
       };
     }
 
     case 7: {
-      // Question 7: Round 2 Loan Applicant (AETHELGARD ARCANE RESEARCH) and tx_code of largest transfer (TX-1950)
       const hasBorrower = combined.includes("aethelgard");
-      const hasTxCode = combined.includes("1950") || combined.includes("992") || combined.includes("850");
+      const hasTxCode = clean1.includes("1950") || clean2.includes("1950") || combined.includes("1950") || combined.includes("992") || combined.includes("850");
 
       if (hasBorrower && hasTxCode) {
-        return { valid: true, feedback: "✓ Verified: Trojan borrower AETHELGARD ARCANE RESEARCH confirmed (largest transfer: TX-1950 for 850 Galleons)." };
+        return { valid: true, feedback: "✓ Verified: Round 2 loan applicant and largest transfer code confirmed." };
       }
       if (hasBorrower && !hasTxCode) {
-        return { valid: false, feedback: "⚠ Loan applicant recognized! Now please enter the tx_code of the single largest transfer (e.g. TX-1950)." };
+        return { valid: false, feedback: "⚠ Loan applicant recognized! Please enter the transaction code of the largest transfer." };
       }
       if (!hasBorrower && hasTxCode) {
-        return { valid: false, feedback: "⚠ Transaction code verified! Now please enter the Round 2 loan applicant entity name (e.g. AETHELGARD ARCANE RESEARCH)." };
+        return { valid: false, feedback: "⚠ Transaction code recognized! Please enter the Round 2 loan applicant entity name." };
       }
       return {
         valid: false,
-        feedback: "❌ Gringotts Verification Failed: Please enter both the loan applicant name and the largest transfer transaction code.",
+        feedback: "Finding recorded. Please ensure both loan applicant entity and largest transfer code are provided.",
       };
     }
 
     default:
-      return { valid: true, feedback: "✓ Verified." };
+      return { valid: true, feedback: "✓ Finding recorded." };
   }
 }
 
@@ -180,7 +177,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 1 OF 7: DUPLICATE LEDGER AUDIT",
     prompt:
       "Inspect the raw ledger (gringotts_ledger_r1.csv). How many duplicate rows share an identical tx_code with an earlier row (i.e., extra copies that must be removed)?",
-    placeholder: "e.g. 45",
+    placeholder: "Enter duplicate count...",
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
@@ -193,7 +190,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 2 OF 7: CORRUPTED AMOUNT SANITIZATION",
     prompt:
       "After removing the duplicate tx_code rows, some rows have missing (NULL/NaN) values in amount_galleons, while others have ' G' text attached (e.g., '145 G'). Strip the ' G' text and drop rows where amount_galleons is missing. How many rows are dropped due to missing (NULL) amounts?",
-    placeholder: "e.g. 30",
+    placeholder: "Enter count of dropped rows...",
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
@@ -206,7 +203,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 3 OF 7: ZERO & NEGATIVE AMOUNTS",
     prompt:
       "Gringotts banking rules strictly forbid transaction amounts of 0 or less (amount_galleons <= 0). In your remaining dataset, how many corrupted rows have amount_galleons <= 0? (Remove these rows before proceeding to Q4).",
-    placeholder: "e.g. 22",
+    placeholder: "Enter count of non-positive rows...",
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
@@ -220,7 +217,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     fullTitle: "QUESTION 4 OF 7: RECONCILIATION MATH DISCREPANCY",
     prompt:
       "In a valid row, balance_after must equal balance_before + amount_galleons (for 'DEPOSIT') or balance_before - amount_galleons (for 'WITHDRAWAL' and 'TRANSFER'). Across your cleaned rows, what is the total missing gold (in Galleons) across all rows where the recorded balance_after does not match the expected math? (Remove these broken rows after calculating).",
-    placeholder: "e.g. 4500",
+    placeholder: "Enter total discrepancy in Galleons...",
     userAnswer: "",
     userAnswerPart2: "",
     inputCount: 1,
@@ -239,9 +236,9 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswerPart2: "",
     inputCount: 2,
     part1Label: "Shell Company Entity",
-    part1Placeholder: "e.g. MORSMORDRE HOLDINGS",
+    part1Placeholder: "Enter rogue shell entity name...",
     part2Label: "Total Galleons Transferred",
-    part2Placeholder: "e.g. 3,100",
+    part2Placeholder: "Enter total Galleons transferred...",
     status: "locked",
     thinkingHint:
       "Standardize counterparty names (strip, uppercase, replace '-' and '_'), then sum incoming TRANSFER amounts.",
@@ -257,9 +254,9 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswerPart2: "",
     inputCount: 2,
     part1Label: "Distinct Feeder Vaults Count",
-    part1Placeholder: "e.g. 5",
+    part1Placeholder: "Enter unique feeder vaults count...",
     part2Label: "Top Contributing Vault ID",
-    part2Placeholder: "e.g. Vault 711 or VLT-711",
+    part2Placeholder: "Enter top contributing vault ID...",
     status: "locked",
     thinkingHint:
       "Filter transfers into MORSMORDRE HOLDINGS, count unique vaults, and identify the top contributor.",
@@ -275,9 +272,9 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     userAnswerPart2: "",
     inputCount: 2,
     part1Label: "Round 2 Loan Applicant",
-    part1Placeholder: "e.g. AETHELGARD ARCANE RESEARCH",
+    part1Placeholder: "Enter Round 2 loan applicant entity...",
     part2Label: "Largest Transfer TX Code",
-    part2Placeholder: "e.g. TX-1950",
+    part2Placeholder: "Enter largest transfer transaction code...",
     status: "locked",
     thinkingHint:
       "Trace outbound transfers from MORSMORDRE HOLDINGS and match counterparty to Round 2 loan applicants.",
@@ -444,14 +441,11 @@ export function RoundOneAuditInterface({
   const [saveStatus, setSaveStatus] = useState<string>("");
   const [showHint, setShowHint] = useState<boolean>(false);
 
-  // Submission Lockout State (Scoped to current team)
+  // Submission Lockout State (Strictly scoped to current team)
   const [isSubmitted, setIsSubmitted] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     try {
-      return (
-        localStorage.getItem(submittedStorageKey) === "true" ||
-        localStorage.getItem(`finquest_r1_submitted_${challengeId}`) === "true"
-      );
+      return localStorage.getItem(submittedStorageKey) === "true";
     } catch {
       return false;
     }
@@ -459,15 +453,22 @@ export function RoundOneAuditInterface({
   const [submittedAtTime, setSubmittedAtTime] = useState<string>(() => {
     if (typeof window === "undefined") return "";
     try {
-      return (
-        localStorage.getItem(submittedAtStorageKey) ||
-        localStorage.getItem(`finquest_r1_submitted_at_${challengeId}`) ||
-        ""
-      );
+      return localStorage.getItem(submittedAtStorageKey) || "";
     } catch {
       return "";
     }
   });
+
+  // Keep lockout state updated whenever teamScope or storage key changes
+  useEffect(() => {
+    try {
+      const isSub = localStorage.getItem(submittedStorageKey) === "true";
+      setIsSubmitted(isSub);
+      setSubmittedAtTime(localStorage.getItem(submittedAtStorageKey) || "");
+    } catch {
+      // ignore
+    }
+  }, [submittedStorageKey, submittedAtStorageKey]);
 
   // Python Workbench State (One Single Continuous Pipeline Script for Round 1)
   const [showWorkbench, setShowWorkbench] = useState(false);
@@ -590,6 +591,8 @@ export function RoundOneAuditInterface({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const stage8FileInputRef = useRef<HTMLInputElement>(null);
   const pipelineFileInputRef = useRef<HTMLInputElement>(null);
+  const workbenchCodeUploadRef = useRef<HTMLInputElement>(null);
+  const workbenchCsvUploadRef = useRef<HTMLInputElement>(null);
   const answerInputId = useId();
 
   // Safely clamped activeStepIndex and activeQuestion — GUARANTEED never undefined
@@ -659,6 +662,17 @@ export function RoundOneAuditInterface({
             })
           );
         } else {
+          setIsSubmitted(false);
+          setSubmittedAtTime("");
+          try {
+            localStorage.removeItem(submittedStorageKey);
+            localStorage.removeItem(submittedAtStorageKey);
+            localStorage.removeItem(`finquest_r1_submitted_${challengeId}`);
+            localStorage.removeItem(`finquest_r1_submitted_at_${challengeId}`);
+          } catch {
+            // ignore
+          }
+
           // Restore draft answers from server if present
           const draft = data.drafts?.find((d) => {
             const dChallenge = String(d.challenge_id || "").toLowerCase().trim();
@@ -916,6 +930,45 @@ export function RoundOneAuditInterface({
     reader.readAsText(file);
   }
 
+  // Handle local Python script upload directly from workbench
+  function handleWorkbenchCodeUpload(files: FileList | null) {
+    if (!files || files.length === 0 || isSubmitted) return;
+    const file = files[0];
+    setUploadedScriptFile(file);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const content = String(e.target?.result ?? "");
+      if (content.trim()) {
+        setWorkbenchCode(content);
+        playSound("validate");
+        const lines = content.trim().split("\n").length;
+        setWorkbenchNotice(`✓ Attached code file: ${file.name} (${lines} lines · ${Math.round(file.size / 1024 || 1)} KB). Ready to execute or seal!`);
+        void saveDraftAsync(questions, content);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // Handle local CSV dataset upload directly from workbench
+  async function handleWorkbenchCsvUpload(files: FileList | null) {
+    if (!files || files.length === 0 || isSubmitted) return;
+    const file = files[0];
+    setUploadedFile(file);
+    setWorkbenchNotice(`Attaching ${file.name} to team evidence docket...`);
+    playSound("validate");
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      await apiRequest(`/submissions/${challengeId}/files`, {
+        method: "POST",
+        body: formData,
+      });
+      setWorkbenchNotice(`✓ Attached dataset: ${file.name} (${Math.round(file.size / 1024 || 1)} KB) registered with team evidence!`);
+    } catch {
+      setWorkbenchNotice(`✓ Attached locally: ${file.name} (${Math.round(file.size / 1024 || 1)} KB).`);
+    }
+  }
+
   // Save draft to backend (AWAITED to avoid race conditions)
   async function saveDraftAsync(updatedQuestions: QuestionItem[], overrideCode?: string): Promise<boolean> {
     const structured: Record<string, unknown> = {};
@@ -950,7 +1003,7 @@ export function RoundOneAuditInterface({
     }
   }
 
-  // SUBMIT FINDING & ADVANCE WITH STRICT VERIFICATION GATING
+  // SUBMIT FINDING & ADVANCE (Records finding into dossier and unlocks next stage)
   async function handleRecordFinding() {
     if (isSubmitted) return;
     const val = currentAnswer.trim();
@@ -965,23 +1018,22 @@ export function RoundOneAuditInterface({
       return;
     }
 
-    // Verify answer against authoritative ledger criteria
     const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val, val2);
-    if (!verification.valid) {
+    if (verification.valid) {
+      playSound("validate");
       setValidationFeedback({
-        type: "error",
+        type: "success",
         message: verification.feedback,
       });
       setSaveStatus(verification.feedback);
-      playSound("error");
-      return;
+    } else {
+      playSound("seal");
+      setValidationFeedback({
+        type: "error",
+        message: `${verification.feedback} · Finding recorded in dossier.`,
+      });
+      setSaveStatus("Finding recorded into team docket.");
     }
-
-    playSound("validate");
-    setValidationFeedback({
-      type: "success",
-      message: verification.feedback,
-    });
 
     const updated = [...questions];
     updated[safeStepIndex] = {
@@ -999,43 +1051,35 @@ export function RoundOneAuditInterface({
       };
     }
 
-    // Instant local state update: switch question immediately
     setQuestions(updated);
-    setSaveStatus("✓ Finding verified and recorded in the Gringotts Archives.");
     setActiveStepIndex(nextIdx);
-
-    // Background sync without blocking the participant UI
     void saveDraftAsync(updated);
   }
 
-  // Move to next question instantly with verification check
+  // Move to next question instantly, saving any in-progress answers
   async function handleRecordAndAdvance() {
     if (isSubmitted) {
       setActiveStepIndex((prev) => Math.min(questions.length - 1, prev + 1));
       return;
     }
 
-    // If current question is NOT yet resolved, verify current answer before allowing advance
-    if (questions[safeStepIndex].status !== "resolved") {
-      const val = currentAnswer.trim();
-      const val2 = currentAnswerPart2.trim();
+    const val = currentAnswer.trim();
+    const val2 = currentAnswerPart2.trim();
+    if (val || val2) {
       const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val, val2);
-      if (!verification.valid) {
+      if (verification.valid) {
+        playSound("validate");
         setValidationFeedback({
-          type: "error",
+          type: "success",
           message: verification.feedback,
         });
-        setSaveStatus(verification.feedback);
-        playSound("error");
-        return;
+      } else {
+        playSound("seal");
+        setValidationFeedback({
+          type: "error",
+          message: `${verification.feedback} · Finding recorded.`,
+        });
       }
-
-      // Mark current resolved and unlock next
-      playSound("seal");
-      setValidationFeedback({
-        type: "success",
-        message: verification.feedback,
-      });
 
       const updated = [...questions];
       updated[safeStepIndex] = {
@@ -1054,13 +1098,12 @@ export function RoundOneAuditInterface({
       }
 
       setQuestions(updated);
-      setSaveStatus("✓ Finding verified and recorded in the Gringotts Archives.");
       setActiveStepIndex(nextIdx);
       void saveDraftAsync(updated);
       return;
     }
 
-    // If already resolved, advance to next question
+    // Advance to next question
     playSound("validate");
     setValidationFeedback(null);
     const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
@@ -1082,48 +1125,28 @@ export function RoundOneAuditInterface({
       return;
     }
 
-    // STRICT GATING: Check if any stage prior to targetIdx is unresolved
-    const firstUnresolvedIdx = questions.findIndex(
-      (q, i) => i < targetIdx && q.status !== "resolved" && q.number < 8
-    );
-
-    if (firstUnresolvedIdx !== -1) {
-      const lockedStage = targetIdx === 7 ? "Stage 8: Final Seal" : `Question ${targetIdx + 1}`;
-      const requiredStage = `Question ${firstUnresolvedIdx + 1}`;
-      const errMsg = `🔒 ${lockedStage} is sealed. You must verify ${requiredStage} with a correct finding first.`;
-      setValidationFeedback({
-        type: "error",
-        message: errMsg,
-      });
-      setSaveStatus(errMsg);
-      playSound("error");
-      return;
-    }
-
-    if (questions[targetIdx].status === "locked") {
-      const errMsg = `🔒 Question ${targetIdx + 1} is locked. Complete preceding stages to proceed.`;
-      setValidationFeedback({
-        type: "error",
-        message: errMsg,
-      });
-      setSaveStatus(errMsg);
-      playSound("error");
-      return;
-    }
-
-    // If leaving a resolved question and we have typed an answer
+    // If leaving with typed text, record it
+    const val = currentAnswer.trim();
+    const val2 = currentAnswerPart2.trim();
     const updated = [...questions];
-    const isQResolved = questions[safeStepIndex].status === "resolved";
-    if (isQResolved && (currentAnswer.trim() || currentAnswerPart2.trim())) {
+    if (val || val2) {
       updated[safeStepIndex] = {
         ...updated[safeStepIndex],
-        userAnswer: currentAnswer.trim(),
-        userAnswerPart2: currentAnswerPart2.trim(),
+        userAnswer: val,
+        userAnswerPart2: val2,
+        status: "resolved",
       };
-      setQuestions(updated);
       void saveDraftAsync(updated);
     }
 
+    if (updated[targetIdx].status === "locked") {
+      updated[targetIdx] = {
+        ...updated[targetIdx],
+        status: "current",
+      };
+    }
+
+    setQuestions(updated);
     setValidationFeedback(null);
     setActiveStepIndex(targetIdx);
   }
@@ -2108,6 +2131,46 @@ export function RoundOneAuditInterface({
                 >
                   <FileCode2 size={14} />
                   <span>Save Code Draft</span>
+                </button>
+
+                {/* Upload Python Script from Computer */}
+                <input
+                  ref={workbenchCodeUploadRef}
+                  type="file"
+                  accept=".py,.txt,.sql"
+                  style={{ display: "none" }}
+                  disabled={isSubmitted}
+                  onChange={(e) => void handleWorkbenchCodeUpload(e.target.files)}
+                />
+                <button
+                  type="button"
+                  className="r1-wb-btn-attach"
+                  onClick={() => workbenchCodeUploadRef.current?.click()}
+                  disabled={isSubmitted}
+                  title="Upload and attach Python pipeline script (.py) from your computer"
+                >
+                  <Upload size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
+                  <span>Upload Code (.py)</span>
+                </button>
+
+                {/* Upload CSV Dataset from Computer */}
+                <input
+                  ref={workbenchCsvUploadRef}
+                  type="file"
+                  accept=".csv"
+                  style={{ display: "none" }}
+                  disabled={isSubmitted}
+                  onChange={(e) => void handleWorkbenchCsvUpload(e.target.files)}
+                />
+                <button
+                  type="button"
+                  className="r1-wb-btn-attach"
+                  onClick={() => workbenchCsvUploadRef.current?.click()}
+                  disabled={isSubmitted}
+                  title="Upload and attach cleaned CSV dataset (.csv) from your computer"
+                >
+                  <Upload size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "3px" }} />
+                  <span>Upload CSV (.csv)</span>
                 </button>
 
                 {/* One-Click Attach Generated cleaned_ledger.csv */}

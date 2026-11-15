@@ -82,7 +82,7 @@ export function CompetitionShell({ children }: { children: ReactNode }) {
     });
   }
 
-  const immersiveWorkspace = path === "/round-1" || path === "/round-3";
+  const immersiveWorkspace = path.startsWith("/round-3");
   const unframedWorkspace = path === "/round-1" || path === "/round-2" || path === "/round-3";
   const dashboard = path === "/dashboard";
   const progressionEnforced = roundAccess?.progression_enforced ?? true;
