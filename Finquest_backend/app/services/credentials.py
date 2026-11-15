@@ -40,15 +40,34 @@ class CredentialService:
         )
 
     def create_team_identity(self, login_id: str, password: str) -> UUID:
+        if len(password) < 6:
+            raise HTTPException(400, "Password must be at least 6 characters long.")
+        email = team_auth_email(login_id)
         try:
             response = self.client.auth.admin.create_user({
-                "email": team_auth_email(login_id), "password": password,
+                "email": email, "password": password,
                 "email_confirm": True, "user_metadata": {"account_kind": "team"},
             })
             if not response.user:
                 raise RuntimeError("No user returned")
             return UUID(str(response.user.id))
         except Exception as exc:
+            err_msg = str(exc).lower()
+            if "already" in err_msg or "registered" in err_msg or "exists" in err_msg or "422" in err_msg:
+                try:
+                    users = self.client.auth.admin.list_users()
+                    found = next((u for u in users if u.email == email), None)
+                    if found:
+                        self.client.auth.admin.update_user_by_id(
+                            str(found.id),
+                            {"password": password, "user_metadata": {"account_kind": "team"}}
+                        )
+                        return UUID(str(found.id))
+                except Exception:
+                    pass
+
+            if "password" in err_msg and ("character" in err_msg or "short" in err_msg or "length" in err_msg):
+                raise HTTPException(400, "Password must be at least 6 characters long.") from exc
             raise HTTPException(503, "Team login provisioning failed; no credentials were issued.") from exc
 
     def rotate_password(self, auth_user_id: UUID, password: str) -> None:

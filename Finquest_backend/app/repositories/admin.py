@@ -217,14 +217,23 @@ class AdminRepository:
             ).fetchone()
             self.connection.execute(
                 """insert into private.team_login_accounts(team_id,auth_user_id,login_id,issued_by)
-                   values(%s,%s,%s,%s)""", (team["id"], auth_user_id, login_id, self.user.id),
+                   values(%s,%s,%s,%s)
+                   on conflict (login_id) do update set
+                       team_id = excluded.team_id,
+                       auth_user_id = excluded.auth_user_id,
+                       issued_by = excluded.issued_by""",
+                (team["id"], auth_user_id, login_id, self.user.id),
             )
             self.connection.execute(
-                "insert into public.team_members(team_id,user_id,role) values(%s,%s,'captain')",
+                """insert into public.team_members(team_id,user_id,role)
+                   values(%s,%s,'captain')
+                   on conflict (team_id,user_id) do nothing""",
                 (team["id"], auth_user_id),
             )
             self.connection.execute(
-                "insert into public.profiles(user_id,display_name) values(%s,%s)",
+                """insert into public.profiles(user_id,display_name)
+                   values(%s,%s)
+                   on conflict (user_id) do update set display_name=excluded.display_name""",
                 (auth_user_id, name),
             )
             for member in members:
