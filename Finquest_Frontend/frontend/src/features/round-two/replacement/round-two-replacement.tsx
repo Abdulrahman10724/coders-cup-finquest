@@ -170,9 +170,10 @@ export default function App() {
         }
         skipAutosaveRef.current = true;
         setBootstrap(data);
-        const restored = restoreServerState(scenarios, data);
-        lastSavedStateRef.current = restored;
-        setGameState(restored);
+        // lastSavedStateRef stays empty: only a save confirmed in this session
+        // may let the seal skip its final save (the server draft's decisions
+        // must exactly match what is on screen).
+        setGameState(restoreServerState(scenarios, data));
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted)

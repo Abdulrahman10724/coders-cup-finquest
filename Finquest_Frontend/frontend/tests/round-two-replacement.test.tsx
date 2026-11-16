@@ -434,4 +434,14 @@ describe("Round 2 replacement frontend", () => {
     expect(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i })).toBeDisabled();
     expect(roundTwoApi.finalize).not.toHaveBeenCalled();
   });
+
+  it("always saves the on-screen decisions before sealing a freshly loaded page", async () => {
+    await openSealConfirm(async () => receipt());
+    expect(await screen.findAllByText(/PORTFOLIO SEALED/)).not.toHaveLength(0);
+    expect(roundTwoApi.saveDraft).toHaveBeenCalledTimes(1);
+    const saved = vi.mocked(roundTwoApi.saveDraft).mock.calls[0][0] as { decisions: unknown[] };
+    expect(saved.decisions).toHaveLength(6);
+    expect(vi.mocked(roundTwoApi.saveDraft).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(roundTwoApi.finalize).mock.invocationCallOrder[0]);
+  });
 });
