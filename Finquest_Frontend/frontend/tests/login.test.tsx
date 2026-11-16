@@ -35,7 +35,9 @@ describe("participant login", () => {
     await user.type(screen.getByLabelText("Team Login ID or admin email"), "ada@example.com");
     await user.type(screen.getByLabelText("Access phrase"), "incorrect");
     await user.click(screen.getByRole("button", { name: "Enter investigation" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The email or password was not accepted.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The goblins do not recognise this signature. Check your Team ID and access phrase.",
+    );
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 

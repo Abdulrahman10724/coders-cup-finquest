@@ -1,3 +1,6 @@
+/* Shared entry-flow motion primitives, bundled into this page's stylesheet (one CSS request). */
+@import "./entry-motion.css";
+
 /* ==========================================================================
    FinQuest Gringotts Chronicles: Welcome Transition (Ultra 4K HD Victorian Gothic)
    Pure CSS, Responsive, Crisp Typography & Bullion Gold Accents.
@@ -234,18 +237,105 @@
 
 .welcome-progress-fill {
   height: 100%;
-  width: 0%;
+  width: 100%;
   background: linear-gradient(90deg, #b88a32 0%, #e0ba5e 50%, #fff2ce 100%);
   box-shadow: 0 0 10px #e0ba5e;
-  animation: welcomeProgress 3.5s linear forwards;
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: welcomeProgress var(--welcome-remaining, 3.5s) linear forwards;
 }
 
 @keyframes welcomeProgress {
   from {
-    width: 0%;
+    transform: scaleX(0);
   }
   to {
-    width: 100%;
+    transform: scaleX(1);
   }
 }
 
+
+/* ==========================================================================
+   Arrival sequence (finishes inside the 3.5s window). Transform/opacity only.
+   Rich motion runs when data-low="false"; low-motion keeps static content and
+   the simple progress bar above.
+   ========================================================================== */
+.welcome-transition-redesign { cursor: default; }
+.welcome-seal-container { position: relative; }
+.welcome-medallion { position: relative; display: block; width: 100%; height: 100%; }
+.welcome-medallion-flash {
+  position: absolute;
+  inset: -12%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 240, 190, 0.85) 0%, rgba(229, 193, 88, 0.35) 40%, rgba(229, 193, 88, 0) 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+.welcome-dial-ring { position: absolute; inset: -14px; pointer-events: none; }
+.welcome-dial-tick {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 8px;
+  margin-left: -1px;
+  border-radius: 2px;
+  transform-origin: 1px calc(48px + 14px);
+}
+.welcome-dial-tick::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #f3dc95;
+  box-shadow: 0 0 6px rgba(243, 220, 149, 0.8);
+  opacity: 0.05;
+  animation: welcomeTickOn 160ms ease-out forwards;
+  animation-delay: inherit;
+}
+@keyframes welcomeTickOn { to { opacity: 1; } }
+.welcome-team-char { display: inline-block; white-space: pre; }
+
+.welcome-transition-redesign[data-low="false"] .welcome-medallion {
+  animation: welcomeMedallionLock 700ms cubic-bezier(0.2, 0.9, 0.25, 1.15) 450ms both;
+}
+.welcome-transition-redesign[data-low="false"] .welcome-medallion-flash {
+  animation: welcomeFlash 520ms ease-out 1080ms both;
+}
+@keyframes welcomeMedallionLock {
+  from { opacity: 0; transform: rotate(-200deg) scale(0.6); }
+  80% { opacity: 1; transform: rotate(8deg) scale(1.04); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes welcomeFlash { 0% { opacity: 0; transform: scale(0.7); } 35% { opacity: 1; } 100% { opacity: 0; transform: scale(1.25); } }
+.welcome-transition-redesign[data-low="false"] .welcome-badge { animation: welcomeRise 420ms ease-out 1050ms both; }
+.welcome-transition-redesign[data-low="false"] .welcome-team-char { animation: welcomeEngrave 360ms ease-out both; }
+@keyframes welcomeEngrave {
+  from { opacity: 0; transform: translateY(-4px) scale(1.3); }
+  to { opacity: 1; transform: none; }
+}
+.welcome-transition-redesign[data-low="false"] .welcome-title { animation: welcomeRise 520ms ease-out 1550ms both; }
+.welcome-transition-redesign[data-low="false"] .welcome-lead { animation: welcomeInk 620ms ease-out 1900ms both; }
+.welcome-transition-redesign[data-low="false"] .welcome-subtext { animation: welcomeInk 620ms ease-out 2200ms both; }
+.welcome-transition-redesign[data-low="false"] .welcome-actions { animation: welcomeRise 420ms ease-out 2300ms both; }
+@keyframes welcomeRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes welcomeInk { from { opacity: 0; transform: translateY(4px) scale(0.99); } 60% { opacity: 0.7; } to { opacity: 1; transform: none; } }
+
+/* Completion: the medallion clicks, then the whole screen fades into the desk. */
+.welcome-transition-redesign[data-closing="true"] .welcome-medallion { animation: welcomeClick 260ms ease-in-out both; }
+.welcome-transition-redesign[data-closing="true"] > :not(.entry-vault-door) { animation: welcomeOut 300ms ease-in both; }
+@keyframes welcomeClick { 0%, 100% { transform: none; } 50% { transform: scale(0.92) rotate(6deg); } }
+@keyframes welcomeOut { to { opacity: 0; } }
+
+@media (max-width: 640px) {
+  .welcome-announcement-card { padding: 28px 18px 24px; }
+  .welcome-topbar { left: 16px; top: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-transition-redesign [class] { animation-duration: 200ms !important; animation-delay: 0ms !important; }
+  .welcome-transition-redesign .welcome-progress-track .welcome-progress-fill {
+    animation-duration: var(--welcome-remaining, 3.5s) !important;
+  }
+  .welcome-dial-ring { display: none; }
+}

@@ -35,6 +35,14 @@ describe("welcome transition", () => {
     expect(mocks.replace).toHaveBeenCalledWith("/dashboard");
   });
 
+  it("skips with Enter anywhere, only once", () => {
+    render(<WelcomeTransition />);
+    fireEvent.keyDown(window, { key: "Enter" });
+    fireEvent.keyDown(window, { key: " " });
+    expect(mocks.replace).toHaveBeenCalledTimes(1);
+    expect(mocks.replace).toHaveBeenCalledWith("/dashboard");
+  });
+
   it("allows the sequence to be skipped", () => {
     render(<WelcomeTransition />);
     fireEvent.click(screen.getByRole("button", { name: "Skip introduction" }));

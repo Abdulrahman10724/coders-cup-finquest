@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { LoginForm } from "@/features/auth/login-form";
+import { LoginStage } from "@/features/auth/login-stage";
 import "@/styles/login-redesign.css";
 
 export const metadata: Metadata = {
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 export default function LoginPage() {
   return (
     <main id="main-content" className="login-viewport-container">
-      <div className="login-master-stage">
+      <LoginStage>
         {/* Left Hero Area: 100% Native Vector Typography */}
         <aside className="login-hero-container" aria-label="Portal Introduction">
           {/* Top Brand Logo */}
@@ -65,18 +66,23 @@ export default function LoginPage() {
 
         {/* Ultra-Sharp 4K Vector Emerald Wax Seal directly overlaying the certificate stamp */}
         <div className="login-card-emerald-seal-overlay" aria-hidden="true">
-          <Image
-            src="/assets/gringotts-emerald-seal-ultra.svg"
-            alt="Gringotts Bank Emerald Wax Seal"
-            width={104}
-            height={104}
-            priority
-            className="login-card-seal-vector-img"
-          />
+          <div className="login-seal-motion">
+            <Image
+              src="/assets/gringotts-emerald-seal-ultra.svg"
+              alt="Gringotts Bank Emerald Wax Seal"
+              width={104}
+              height={104}
+              priority
+              className="login-card-seal-vector-img"
+            />
+            <span className="login-seal-ripple" />
+          </div>
         </div>
 
         {/* Right Certificate Card Inner Stage: Perfectly Centered */}
         <section className="login-certificate-stage" aria-label="Credentials Verification Card">
+          <div className="login-card-tilt">
+          <div className="login-card-anim">
           <div className="login-card-header-clean">
             <p className="login-card-kicker">IDENTITY VERIFICATION</p>
             <h2 className="login-card-heading">ENTER YOUR CREDENTIALS</h2>
@@ -86,8 +92,10 @@ export default function LoginPage() {
           </div>
 
           <LoginForm />
+          </div>
+          </div>
         </section>
-      </div>
+      </LoginStage>
     </main>
   );
 }
