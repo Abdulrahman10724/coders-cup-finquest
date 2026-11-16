@@ -78,16 +78,18 @@ export function RowsFx({
   left = "33%",
   top = "52%",
   rotate = -5,
+  className = "",
 }: {
   local: number;
   rows: string[];
   left?: string;
   top?: string;
   rotate?: number;
+  className?: string;
 }) {
   return (
     <div
-      className="absolute z-20 w-[min(380px,36vw)] space-y-2 font-mono text-xs md:text-sm text-[#ebcf86] p-4 rounded bg-[#090c10]/92 border border-[#c9a24a]/30 shadow-2xl backdrop-blur-sm"
+      className={`absolute z-20 w-[min(420px,84vw)] space-y-2 font-mono text-xs sm:text-sm text-[#ebcf86] p-4 rounded bg-[#090c10]/92 border border-[#c9a24a]/30 shadow-2xl backdrop-blur-sm ${className}`}
       style={{ left, top, transform: `rotate(${rotate}deg)` }}
     >
       <div className="text-[10px] uppercase font-cinzel text-[#a99f88] tracking-widest border-b border-[#c9a24a]/20 pb-1 mb-1">
@@ -121,7 +123,7 @@ export function TrailFx({
   if (local <= 6) return null;
   return (
     <div
-      className={`absolute left-1/2 -translate-x-1/2 top-[30%] z-20 font-mono text-xs sm:text-sm md:text-base italic text-[#ebcf86] px-5 py-2.5 rounded-full bg-[#090c10]/92 border border-[#c9a24a]/40 shadow-2xl backdrop-blur-sm anim-fade-up ${className}`}
+      className={`absolute left-1/2 -translate-x-1/2 top-[24%] z-20 w-max max-w-[90vw] text-center font-mono text-xs sm:text-sm md:text-base italic text-[#ebcf86] px-5 py-2.5 rounded-full bg-[#090c10]/92 border border-[#c9a24a]/40 shadow-2xl backdrop-blur-sm anim-fade-up ${className}`}
     >
       <span className="text-[#a99f88] mr-2 font-cinzel text-xs uppercase tracking-wider">
         Audit Trail:
@@ -165,7 +167,7 @@ export function MissionParchment({
   stamp?: string;
 }) {
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center p-6 bg-[#090c10]/80 backdrop-blur-md">
+    <div className="absolute inset-0 z-20 flex items-center justify-center px-6 pt-16 pb-28 sm:pb-32 bg-[#090c10]/65 backdrop-blur-sm">
       {/* Background forensic noise */}
       <div className="absolute inset-0 opacity-15 overflow-hidden font-mono text-xs text-[#ebcf86] select-none pointer-events-none leading-relaxed p-6">
         {Array.from({ length: 32 }).map((_, i) => (
@@ -177,14 +179,14 @@ export function MissionParchment({
 
       {/* Ancient Decree Parchment Card */}
       <div
-        className="relative w-[min(680px,90vw)] rounded bg-[#eadfc4] text-[#1c1813] px-8 py-12 md:px-14 md:py-16 text-center shadow-[0_20px_60px_rgba(0,0,0,0.85)] border-2 border-[#9c7c34] anim-unroll"
+        className="relative w-[min(680px,88vw)] rounded bg-[#eadfc4] text-[#1c1813] px-7 py-10 sm:px-12 sm:py-14 text-center shadow-[0_20px_60px_rgba(0,0,0,0.85)] border-2 border-[#9c7c34] anim-unroll"
         style={{
           backgroundImage:
             "radial-gradient(ellipse at center, rgba(255,255,255,0.4) 0%, rgba(200,180,140,0.6) 100%)",
         }}
       >
         {/* Wax Seal Stamp */}
-        <div className="absolute -right-4 -top-4 md:-right-6 md:-top-6 flex h-20 w-20 md:h-24 md:w-24 items-center justify-center rounded-full bg-[#8c2225] font-cinzel text-3xl font-extrabold text-[#eadfc4] shadow-xl border-2 border-[#d64545] anim-stamp">
+        <div className="absolute -right-3 -top-3 sm:-right-5 sm:-top-5 flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-full bg-[#8c2225] font-cinzel text-2xl sm:text-3xl font-extrabold text-[#eadfc4] shadow-xl border-2 border-[#d64545] anim-stamp">
           {stamp}
         </div>
 
@@ -226,8 +228,8 @@ export function FinaleText({
 }) {
   if (local < at) return null;
   return (
-    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 text-center px-6 bg-gradient-to-t from-[#090c10]/90 via-[#090c10]/50 to-transparent">
-      <h2 className="anim-fade-up font-cinzel text-3xl md:text-5xl uppercase tracking-[0.25em] text-[#ebcf86] gold-glow font-bold">
+    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 text-center px-6 pt-14 pb-28 sm:pb-32 bg-gradient-to-t from-[#090c10]/90 via-[#090c10]/50 to-transparent">
+      <h2 className="anim-fade-up font-cinzel text-3xl md:text-5xl uppercase tracking-[0.2em] text-[#ebcf86] gold-glow font-bold">
         {text}
       </h2>
       {local > subAt && (
@@ -245,15 +247,18 @@ export function FinaleText({
 
 /**
  * ROUND 1: THE CURSED LEDGER
- * Dedicated Assets: bank.jpg, ledger.jpg, vaults.jpg, records.jpg
+ * Dedicated Assets from finquest-coderscup:
+ * r1-opening-bank.jpg, r1-ledger-close.jpg, r1-vault-corridor.jpg,
+ * r1-archive-room.jpg, r1-trail-evidence.jpg, r1-investigation-table.jpg,
+ * r1-mission-table.jpg, r1-finale-window.jpg
  */
 const ROUND_1_SCENES: Scene[] = [
   {
     id: 1,
     dur: 10,
-    img: "/assets/bank.jpg",
+    img: "/assets/r1-opening-bank.jpg",
     motion: "in",
-    tint: "rgba(10, 16, 26, 0.35)",
+    tint: "rgba(10, 16, 26, 0.25)",
     intensity: 0.2,
     cues: [
       { at: 2, kind: "title", text: "Gringotts Wizarding Bank", dur: 2.6 },
@@ -264,15 +269,18 @@ const ROUND_1_SCENES: Scene[] = [
   {
     id: 2,
     dur: 12,
-    img: "/assets/ledger.jpg",
+    img: "/assets/r1-ledger-close.jpg",
     motion: "push",
-    tint: "rgba(12, 22, 18, 0.25)",
+    tint: "rgba(12, 22, 18, 0.22)",
     intensity: 0.35,
     fx: (l) => (
       <>
-        <StampText local={l} at={2} text="VAULT 713" className="absolute left-[33%] top-[52%]" />
+        <StampText local={l} at={2} text="VAULT 713" className="absolute left-[10%] top-[20%]" />
         <RowsFx
           local={l}
+          left="10%"
+          top="38%"
+          rotate={-2}
           rows={[
             "Vault 312 · 4,120 G",
             "Vault 687 · 1,950 G",
@@ -288,17 +296,16 @@ const ROUND_1_SCENES: Scene[] = [
   {
     id: 3,
     dur: 10,
-    img: "/assets/vaults.jpg",
+    img: "/assets/r1-vault-corridor.jpg",
     motion: "pan",
-    tint: "rgba(8, 14, 24, 0.40)",
+    tint: "rgba(8, 14, 24, 0.28)",
     intensity: 0.5,
-    fx: () => <RedGlow />,
     cues: [],
   },
   {
     id: 4,
     dur: 12,
-    img: "/assets/records.jpg",
+    img: "/assets/r1-archive-room.jpg",
     motion: "push",
     tint: "rgba(14, 12, 8, 0.20)",
     intensity: 0.65,
@@ -312,9 +319,9 @@ const ROUND_1_SCENES: Scene[] = [
   {
     id: 5,
     dur: 14,
-    img: "/assets/ledger.jpg",
+    img: "/assets/r1-trail-evidence.jpg",
     motion: "in",
-    tint: "rgba(10, 10, 8, 0.45)",
+    tint: "rgba(10, 10, 8, 0.28)",
     intensity: 0.55,
     cues: [
       { at: 1, kind: "line", who: "Griphook", text: "Seven vaults have reported discrepancies.", dur: 3 },
@@ -339,9 +346,9 @@ const ROUND_1_SCENES: Scene[] = [
   {
     id: 6,
     dur: 10,
-    img: "/assets/bank.jpg",
+    img: "/assets/r1-investigation-table.jpg",
     motion: "push",
-    tint: "rgba(6, 10, 20, 0.55)",
+    tint: "rgba(6, 10, 20, 0.35)",
     intensity: 0.8,
     cues: [
       { at: 2, kind: "line", who: "Dumbledore", text: "Then we must begin with the records.", dur: 3 },
@@ -351,8 +358,9 @@ const ROUND_1_SCENES: Scene[] = [
   {
     id: 7,
     dur: 9,
+    img: "/assets/r1-mission-table.jpg",
     motion: "in",
-    tint: "transparent",
+    tint: "rgba(12, 10, 8, 0.30)",
     intensity: 0.7,
     fx: (l) => (
       <MissionParchment
@@ -370,9 +378,9 @@ const ROUND_1_SCENES: Scene[] = [
   {
     id: 8,
     dur: 9,
-    img: "/assets/vaults.jpg",
+    img: "/assets/r1-finale-window.jpg",
     motion: "push",
-    tint: "rgba(4, 6, 12, 0.50)",
+    tint: "rgba(4, 6, 12, 0.32)",
     intensity: 0.9,
     fx: (l) => (
       <FinaleText local={l} at={6} subAt={7.2} text="Round I Begins." sub="Your first mission awaits." />

@@ -64,6 +64,7 @@ class TeamAdminSummary(BaseModel):
     status: str
     login_id: str | None = None
     login_status: str | None = None
+    team_password: str | None = None
     captain: str | None = None
     member_count: int = 0
     round_1_status: str

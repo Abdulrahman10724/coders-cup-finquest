@@ -55,8 +55,14 @@ def teams(
     status: str | None = Query(default=None, pattern="^(active|suspended|archived)$"),
     limit: int = Query(default=200, ge=1, le=500), offset: int = Query(default=0, ge=0),
     repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
 ):
-    return repo.teams(search, status, limit, offset)
+    rows = repo.teams(search, status, limit, offset)
+    can_view_passwords = "credentials.write" in ROLE_PERMISSIONS.get(repo.role, set())
+    for row in rows:
+        enc = row.pop("issued_password_enc", None)
+        row["team_password"] = decrypt_team_password(enc, settings) if can_view_passwords else None
+    return rows
 
 
 @router.get("/teams/{team_id}")

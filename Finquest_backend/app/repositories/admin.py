@@ -109,7 +109,7 @@ class AdminRepository:
         params.extend([limit, offset])
         return self.connection.execute(
             f"""with matched_teams as (
-                   select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status
+                   select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,a.issued_password_enc
                    from public.teams t left join private.team_login_accounts a on a.team_id=t.id
                    {where} order by t.created_at desc limit %s offset %s
                 ),
@@ -154,7 +154,7 @@ class AdminRepository:
                    where gs.team_id in (select id from matched_teams)
                    group by gs.team_id
                 )
-                select mt.id,mt.name,mt.status,mt.created_at,mt.login_id,mt.login_status,
+                select mt.id,mt.name,mt.status,mt.created_at,mt.login_id,mt.login_status,mt.issued_password_enc,
                        ros.captain,ros.captain_email,coalesce(ros.member_count,0)::int member_count,
                        case when r1s.team_id is not null then 'submitted'
                             when r1d.team_id is not null then 'in_progress'

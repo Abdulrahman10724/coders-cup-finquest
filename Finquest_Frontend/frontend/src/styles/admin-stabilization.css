@@ -48,6 +48,28 @@
   font-size: 12px;
   cursor: pointer;
 }
+.table-password-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+.table-password-inline code {
+  font-family: monospace;
+  font-size: 11px;
+  color: #ebcf86;
+  background: #0b0d10;
+  border: 1px solid rgba(212,175,55,.22);
+  padding: 2px 6px;
+}
+.admin-table-wrap .table-password-inline button {
+  min-height: 24px;
+  padding: 2px 7px;
+  font-size: 11px;
+  gap: 4px;
+  cursor: pointer;
+}
 .admin-empty, .admin-note { padding: 16px; color: #b8b1a5; }
 .admin-summary-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1px; background: rgba(212,175,55,.15); margin: 16px 0; }
 .admin-summary-grid > div { background: #0f1215; padding: 13px; }

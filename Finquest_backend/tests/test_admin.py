@@ -158,8 +158,9 @@ def test_create_team_defaults_password_to_login_id_2026_and_supports_60_plus_tea
     monkeypatch.setattr(CredentialService, "create_team_identity", fake_create_identity)
 
     class StubRepo:
-        def __init__(self):
+        def __init__(self, role="super_admin"):
             self.listed = None
+            self.role = role
 
         def require(self, _cap):
             return None
@@ -182,7 +183,7 @@ def test_create_team_defaults_password_to_login_id_2026_and_supports_60_plus_tea
     assert created_identities == [("ai", "ai@2026")]
     assert issued["temporary_password"] == "ai@2026"
 
-    teams_endpoint(search=None, status=None, limit=500, offset=0, repo=repo)
+    teams_endpoint(search=None, status=None, limit=500, offset=0, repo=repo, settings=settings)
     assert repo.listed == (None, None, 500, 0)
 
 
@@ -250,3 +251,39 @@ def test_team_detail_decrypts_password_for_organizer_only():
     support_view = team_detail_endpoint(tid, repo=StubDetailRepo("support"), settings=settings)
     assert "issued_password_enc" not in support_view
     assert support_view["team_password"] is None
+
+
+def test_teams_list_decrypts_password_for_organizer_and_hides_for_support():
+    from app.api.v1.admin import teams as teams_endpoint
+    from app.services.credentials import encrypt_team_password
+
+    settings = Settings(supabase_service_role_key="test-service-role-key-secret")
+    token = encrypt_team_password("ai@2026", settings)
+
+    class StubListRepo:
+        def __init__(self, role: str):
+            self.role = role
+
+        def teams(self, search, status, limit, offset):
+            return [{
+                "id": uuid4(),
+                "name": "AI",
+                "status": "active",
+                "login_id": "ai",
+                "login_status": "active",
+                "issued_password_enc": token,
+                "captain": "Captain One",
+                "member_count": 2,
+                "round_1_status": "not_started",
+                "round_2_status": "not_started",
+                "round_3_status": "not_started",
+            }]
+
+    org_rows = teams_endpoint(search=None, status=None, limit=200, offset=0, repo=StubListRepo("organizer"), settings=settings)
+    assert len(org_rows) == 1
+    assert "issued_password_enc" not in org_rows[0]
+    assert org_rows[0]["team_password"] == "ai@2026"
+
+    sup_rows = teams_endpoint(search=None, status=None, limit=200, offset=0, repo=StubListRepo("support"), settings=settings)
+    assert "issued_password_enc" not in sup_rows[0]
+    assert sup_rows[0]["team_password"] is None

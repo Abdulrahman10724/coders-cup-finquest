@@ -75,6 +75,8 @@ export function TeamsConsole() {
   const [detail,setDetail]=useState<Record<string,unknown>|null>(null); const [busy,setBusy]=useState("");
   const [showDetailPassword, setShowDetailPassword] = useState(false);
   const [copiedPassword, setCopiedPassword] = useState(false);
+  const [revealedTeamIds, setRevealedTeamIds] = useState<Record<string, boolean>>({});
+  const [copiedTeamId, setCopiedTeamId] = useState("");
   const detailPanelRef = useRef<HTMLElement | null>(null);
   const [newTeamName, setNewTeamName] = useState("");
   const [newLoginId, setNewLoginId] = useState("");
@@ -164,6 +166,7 @@ export function TeamsConsole() {
       const rotated = await adminApi.resetCredentials(team.id);
       setIssue(rotated);
       setDetail(prev => prev && prev.id === team.id ? { ...prev, team_password: rotated.temporary_password, rotated_at: new Date().toISOString() } : prev);
+      await load();
     }catch(e){
       setError(e instanceof Error?e.message:"Reset failed.");
     }
@@ -175,7 +178,7 @@ export function TeamsConsole() {
     try{
       const loaded = await adminApi.team(team.id);
       setDetail(loaded);
-      setTimeout(() => detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
+      setTimeout(() => detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
     }catch(e){
       setError(e instanceof Error?e.message:"Team details could not be loaded.");
     }finally{
@@ -291,92 +294,6 @@ export function TeamsConsole() {
       <label>Contact email (optional)<input name="contact_email" type="email" placeholder="captain@example.com"/></label>
       <button className="button button-gold">Create & issue credentials</button>
     </form>
-    <section className="admin-panel">
-      <form className="admin-toolbar" onSubmit={e=>{e.preventDefault();setQuery(search.trim());}}>
-        <label><Search/>Search teams<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filter by name or login ID..."/></label>
-        <button><Search/>Search</button>
-        <button type="button" onClick={()=>void load()}><RefreshCw/>Refresh</button>
-        {teams.length > 0 ? (
-          <button
-            type="button"
-            onClick={()=>void flushAll()}
-            disabled={busy === "all"}
-            style={{
-              marginLeft: "auto",
-              background: "rgba(185, 28, 28, 0.2)",
-              borderColor: "#ef4444",
-              color: "#fca5a5",
-              cursor: "pointer",
-            }}
-            title="Permanently delete all teams and flush all submissions"
-          >
-            <Trash2 size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }}/>
-            Purge All Teams
-          </button>
-        ) : null}
-      </form>
-      <div className="admin-table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Team</th>
-              <th>Status</th>
-              <th>Login</th>
-              <th>Captain</th>
-              <th>Members</th>
-              <th>R1</th>
-              <th>R2</th>
-              <th>R3</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {teams.map(team=>(
-              <tr key={team.id}>
-                <td><strong>{team.name}</strong><small>Registered {date(team.created_at)}</small></td>
-                <td>{team.status}</td>
-                <td>{team.login_id??"Legacy account"}<small>{team.login_status}</small></td>
-                <td>{team.captain??"—"}<small>{team.captain_email}</small></td>
-                <td>{team.member_count}</td>
-                <td>{team.round_1_status}</td>
-                <td>{team.round_2_status}</td>
-                <td>{team.round_3_status}</td>
-                <td>
-                  <div className="table-actions">
-                    <button onClick={()=>void inspect(team)} disabled={busy===team.id} title="View team details and members">
-                      <UserRoundCheck size={12}/>Details
-                    </button>
-                    <button onClick={()=>void reset(team)} disabled={!team.login_id||busy===team.id} title="Rotate team password">
-                      <KeyRound size={12}/>Reset
-                    </button>
-                    <button onClick={()=>void toggle(team)} disabled={busy===team.id} title="Suspend or reactivate team access">
-                      {team.status==="active"?"Suspend":"Reactivate"}
-                    </button>
-                    <button
-                      onClick={()=>void flushTeam(team)}
-                      disabled={busy===team.id}
-                      title="Flush submissions and reset answers to Not Started"
-                      style={{ color: "#f59e0b", borderColor: "rgba(245, 158, 11, 0.4)" }}
-                    >
-                      <Eraser size={12}/>Flush
-                    </button>
-                    <button
-                      onClick={()=>void removeTeam(team)}
-                      disabled={busy===team.id}
-                      title="Permanently delete team and all its data"
-                      style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.4)" }}
-                    >
-                      <Trash2 size={12}/>Delete
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!teams.length&&!error?<p className="admin-empty">No teams match this search.</p>:null}
-      </div>
-    </section>
     {detail?(
       <section className="admin-panel" ref={detailPanelRef}>
         <div className="admin-toolbar">
@@ -453,6 +370,122 @@ export function TeamsConsole() {
         </div>
       </section>
     ):null}
+    <section className="admin-panel">
+      <form className="admin-toolbar" onSubmit={e=>{e.preventDefault();setQuery(search.trim());}}>
+        <label><Search/>Search teams<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filter by name or login ID..."/></label>
+        <button><Search/>Search</button>
+        <button type="button" onClick={()=>void load()}><RefreshCw/>Refresh</button>
+        {teams.length > 0 ? (
+          <button
+            type="button"
+            onClick={()=>void flushAll()}
+            disabled={busy === "all"}
+            style={{
+              marginLeft: "auto",
+              background: "rgba(185, 28, 28, 0.2)",
+              borderColor: "#ef4444",
+              color: "#fca5a5",
+              cursor: "pointer",
+            }}
+            title="Permanently delete all teams and flush all submissions"
+          >
+            <Trash2 size={13} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }}/>
+            Purge All Teams
+          </button>
+        ) : null}
+      </form>
+      <div className="admin-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Team</th>
+              <th>Status</th>
+              <th>Login &amp; Password</th>
+              <th>Captain</th>
+              <th>Members</th>
+              <th>R1</th>
+              <th>R2</th>
+              <th>R3</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {teams.map(team=>(
+              <tr key={team.id}>
+                <td><strong>{team.name}</strong><small>Registered {date(team.created_at)}</small></td>
+                <td>{team.status}</td>
+                <td>
+                  <strong>{team.login_id??"Legacy account"}</strong>
+                  <small>{team.login_status}</small>
+                  {team.team_password ? (
+                    <div className="table-password-inline">
+                      <code>{revealedTeamIds[team.id] ? team.team_password : "••••••••"}</code>
+                      <button
+                        type="button"
+                        onClick={() => setRevealedTeamIds(prev => ({ ...prev, [team.id]: !prev[team.id] }))}
+                        title={revealedTeamIds[team.id] ? "Hide password" : "Show password"}
+                      >
+                        {revealedTeamIds[team.id] ? <EyeOff size={11}/> : <Eye size={11}/>}
+                        {revealedTeamIds[team.id] ? "Hide" : "Show"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(team.team_password || "");
+                          setCopiedTeamId(team.id);
+                          setTimeout(() => setCopiedTeamId(""), 1600);
+                        }}
+                        title="Copy password"
+                      >
+                        <Clipboard size={11}/>
+                        {copiedTeamId === team.id ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  ) : (
+                    <small>Reset to view password</small>
+                  )}
+                </td>
+                <td>{team.captain??"—"}<small>{team.captain_email}</small></td>
+                <td>{team.member_count}</td>
+                <td>{team.round_1_status}</td>
+                <td>{team.round_2_status}</td>
+                <td>{team.round_3_status}</td>
+                <td>
+                  <div className="table-actions">
+                    <button onClick={()=>void inspect(team)} disabled={busy===team.id} title="View team details and members">
+                      <UserRoundCheck size={12}/>Details
+                    </button>
+                    <button onClick={()=>void reset(team)} disabled={!team.login_id||busy===team.id} title="Rotate team password">
+                      <KeyRound size={12}/>Reset
+                    </button>
+                    <button onClick={()=>void toggle(team)} disabled={busy===team.id} title="Suspend or reactivate team access">
+                      {team.status==="active"?"Suspend":"Reactivate"}
+                    </button>
+                    <button
+                      onClick={()=>void flushTeam(team)}
+                      disabled={busy===team.id}
+                      title="Flush submissions and reset answers to Not Started"
+                      style={{ color: "#f59e0b", borderColor: "rgba(245, 158, 11, 0.4)" }}
+                    >
+                      <Eraser size={12}/>Flush
+                    </button>
+                    <button
+                      onClick={()=>void removeTeam(team)}
+                      disabled={busy===team.id}
+                      title="Permanently delete team and all its data"
+                      style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.4)" }}
+                    >
+                      <Trash2 size={12}/>Delete
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!teams.length&&!error?<p className="admin-empty">No teams match this search.</p>:null}
+      </div>
+    </section>
   </>;
 }
 
