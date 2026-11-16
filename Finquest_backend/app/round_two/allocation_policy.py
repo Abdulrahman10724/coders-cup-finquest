@@ -7,12 +7,53 @@ the historical hard gate so previously published rules are not rewritten.
 """
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
+
+from fastapi import HTTPException
 
 from app.services.evaluator import ROUND2_SCORING_VERSION
 
 
 SOFT_PAYMENT_BURDEN_SCORING_VERSIONS = frozenset({ROUND2_SCORING_VERSION})
+SCENARIO_VERSION_UNSUPPORTED_MESSAGE = (
+    f"Round 2 content v3 ({ROUND2_SCORING_VERSION}) must be published by the organizer "
+    "before contracts can be sealed. Your saved decisions are kept."
+)
+
+
+def _unsupported() -> HTTPException:
+    return HTTPException(409, {
+        "code": "SCENARIO_VERSION_UNSUPPORTED",
+        "message": SCENARIO_VERSION_UNSUPPORTED_MESSAGE,
+    })
+
+
+def require_active_scoring_content(
+    public: Mapping[str, Any],
+    private_payload: Mapping[str, Any] | None,
+    borrower_keys: Iterable[str],
+) -> None:
+    """Refuse finalization unless the published content matches the active scorer.
+
+    The 40/40/20 evaluator needs the server-only organizer benchmarks and truth.
+    Legacy content (e.g. ``r2-ranking-v1``) is never scored by the new engine.
+    Raised before any insert, so nothing is persisted on refusal.
+    """
+    version = str((public.get("scoring_policy") or {}).get("version") or "")
+    if version != ROUND2_SCORING_VERSION:
+        raise _unsupported()
+    if not isinstance(private_payload, Mapping):
+        raise _unsupported()
+    keys = set(borrower_keys)
+    for section in ("organizer_benchmarks", "organizer_truth"):
+        value = private_payload.get(section)
+        if not isinstance(value, Mapping) or not keys.issubset(value.keys()):
+            raise _unsupported()
+    benchmarks = private_payload["organizer_benchmarks"]
+    for key in keys:
+        entry = benchmarks.get(key)
+        if not isinstance(entry, Mapping) or entry.get("principal_galleons") is None:
+            raise _unsupported()
 
 
 def payment_burden_is_soft(scoring_policy_version: str | None) -> bool:

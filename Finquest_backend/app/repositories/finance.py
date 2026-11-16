@@ -13,8 +13,7 @@ from app.core.security import AuthenticatedUser
 from app.finance.calculations import BorrowerRule, FinancialValidationError, ScenarioRule, calculate
 from app.round_two.allocation_policy import (
     affordability_evaluation,
-    payment_burden_is_soft,
-    stretched_borrower_ids,
+    require_active_scoring_content,
 )
 from app.round_two.compliance import evaluate_compliance, financial_ranking_key
 from app.round_two.financial_engine import RoundTwoFinancialError, evaluate_portfolio
@@ -610,30 +609,23 @@ class FinanceRepository:
             else:
                 code = "INVALID_ALLOCATION"
             raise HTTPException(422, {"code": code, "message": message}) from exc
-        policy_version = str((public.get("scoring_policy") or {}).get("version") or "")
-        burden_is_soft = payment_burden_is_soft(policy_version)
-        unaffordable = stretched_borrower_ids(portfolio)
-        if unaffordable and not burden_is_soft:
-            named = ", ".join(unaffordable)
-            raise HTTPException(422, {
-                "code": "PAYMENT_BURDEN_EXCEEDED",
-                "message": (
-                    "Your selected repayment exceeds the allowed affordability limit "
-                    f"for {named}."
-                ),
-                "borrowers": unaffordable,
-            })
-        affordability = affordability_evaluation(
-            portfolio,
-            public["financial_rules"],
-            blocks_finalization=not burden_is_soft,
-        )
         private = self.connection.execute(
             "select private_payload from private.competition_content_private where content_version_id=%s",
             (scenario["content_version_id"],),
         ).fetchone()
-        if not private:
-            raise HTTPException(503, {"code": "SERVICE_UNAVAILABLE", "message": "Private Round 2 evaluation content is unavailable."})
+        # Hard gate: only content published for the active 40/40/20 scorer may be sealed.
+        require_active_scoring_content(
+            public,
+            private["private_payload"] if private else None,
+            (str(item["id"]) for item in self._public_borrowers(scenario)),
+        )
+        # Payment burden above the published ceiling is a soft, scored risk signal
+        # under the active policy: it is recorded, never a finalization blocker.
+        affordability = affordability_evaluation(
+            portfolio,
+            public["financial_rules"],
+            blocks_finalization=False,
+        )
         compliance = evaluate_compliance(decisions, private["private_payload"]["organizer_truth"])
         benchmark = compute_round2_benchmark_evaluation(
             decisions=decisions,
