@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  Clipboard, Clock3, Download, Eraser, Eye, EyeOff, KeyRound, Lock, Pause, Play, Plus,
+  Clipboard, Clock3, Download, Eraser, Eye, EyeOff, KeyRound, Lock, Maximize2, Minimize2, Pause, Play, Plus,
   Printer, RefreshCw, Search, ShieldAlert, Square, Trash2, Unlock, UserRoundCheck,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import {
   adminApi, type AdminTeam, type CompetitionTimerState, type CredentialIssue,
   type LeaderboardEntry, type RoundControl,
@@ -1253,6 +1254,100 @@ export function JudgingConsole() {
   return <><Header eyebrow="Authorized scoring" title="Judging" copy="Judging records scores without changing original submissions, contracts or action receipts."/><ErrorNotice value={error}/>{notice?<p className="admin-success">{notice}</p>:null}<section className="admin-panel"><div className="admin-toolbar"><label>Team<select value={team} onChange={e=>setTeam(e.target.value)}><option value="">Select team</option>{teams.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Round<select value={round} onChange={e=>setRound(e.target.value)}><option value="">Select round</option>{rounds.map(item=><option key={item.round_id} value={item.round_id}>Round {item.sequence}</option>)}</select></label><button onClick={()=>void load()} disabled={!team||!round}>Load review</button></div>{context&&!rubric.id?<p className="admin-empty">No published rubric exists for this round. Scores cannot be invented; publish an approved rubric through the governed database workflow.</p>:null}{rubric.id&&!assignment.id?<p className="admin-empty">No judge assignment exists for this team and rubric.</p>:null}{assignment.id?<form className="judging-form" onSubmit={save}><h2>{text(rubric.title)}</h2>{categories.map(category=>{const key=text(category.key??category.id);return <label key={key}>{text(category.label??category.title,key)} <span>Maximum {text(category.max_score)}</span><input name={`score:${key}`} type="number" min="0" max={text(category.max_score)} step="0.01" defaultValue={text(record(evaluation.scores)[key],"0")} required/></label>;})}<label>Comments<textarea name="comments" rows={6} defaultValue={text(evaluation.comments,"")}/></label><label><input type="checkbox" name="submit"/> Submit evaluation (otherwise save draft)</label><button className="button button-gold">Save judging decision</button></form>:null}</section></>;
 }
 
+function SovereignShieldCrest() {
+  return (
+    <svg className="sovereign-shield-svg" viewBox="0 0 110 124" aria-hidden="true">
+      <defs>
+        <radialGradient id="sovShieldFill" cx="50%" cy="35%" r="65%">
+          <stop offset="0%" stopColor="#352a16" />
+          <stop offset="58%" stopColor="#1b1409" />
+          <stop offset="100%" stopColor="#0e0a05" />
+        </radialGradient>
+        <linearGradient id="sovGoldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#fff0b5" />
+          <stop offset="32%" stopColor="#d9b252" />
+          <stop offset="72%" stopColor="#946818" />
+          <stop offset="100%" stopColor="#ffe18c" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M55 6 C73 6 91 12 100 19 C102 36 102 58 97 76 C91 96 75 111 55 120 C35 111 19 96 13 76 C8 58 8 36 10 19 C19 12 37 6 55 6 Z"
+        fill="url(#sovShieldFill)"
+        stroke="url(#sovGoldRim)"
+        strokeWidth="4.5"
+      />
+      <path
+        d="M55 13 C70 13 85 18 93 24 C94 38 94 57 90 73 C85 90 71 103 55 111 C39 103 25 90 20 73 C16 57 16 38 17 24 C25 18 40 13 55 13 Z"
+        fill="none"
+        stroke="#caa146"
+        strokeWidth="1.2"
+        strokeOpacity="0.65"
+      />
+      <path
+        d="M31 35 C22 49 24 72 37 86 M79 35 C88 49 86 72 73 86 M27 54 L22 50 M27 65 L22 63 M32 76 L27 76 M83 54 L88 50 M83 65 L88 63 M78 76 L83 76"
+        fill="none"
+        stroke="url(#sovGoldRim)"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+      <text
+        x="55"
+        y="76"
+        textAnchor="middle"
+        fill="url(#sovGoldRim)"
+        style={{ fontFamily: '"Cinzel Decorative", "Cinzel", Georgia, serif', fontSize: "48px", fontWeight: 900 }}
+      >
+        G
+      </text>
+    </svg>
+  );
+}
+
+function SovereignCornerFiligree({ pos }: { pos: "tl" | "tr" | "bl" | "br" }) {
+  return (
+    <svg className={`sovereign-corner sovereign-corner-${pos}`} viewBox="0 0 80 80" aria-hidden="true">
+      <defs>
+        <linearGradient id={`filigree-${pos}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#f6df97" />
+          <stop offset="50%" stopColor="#b88832" />
+          <stop offset="100%" stopColor="#6f4d14" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M6 74 L6 12 C6 8 8 6 12 6 L74 6 M13 62 C13 38 22 18 48 13 M16 42 C24 38 30 30 30 22 C30 16 24 14 20 18 C17 21 19 26 24 25 M42 16 C38 24 30 30 22 30 M11 26 C18 26 24 20 26 11"
+        fill="none"
+        stroke={`url(#filigree-${pos})`}
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="14" cy="14" r="3.5" fill="#f7e2a0" />
+    </svg>
+  );
+}
+
+function SovereignCrestDivider({ position }: { position: "top" | "bottom" }) {
+  return (
+    <svg className={`sovereign-crest-divider sovereign-crest-${position}`} viewBox="0 0 220 34" aria-hidden="true">
+      <path
+        d="M6 17 H74 C82 17 88 9 96 9 C102 9 106 14 110 5 C114 14 118 9 124 9 C132 9 138 17 146 17 H214"
+        fill="none"
+        stroke="#d8b056"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M78 21 C88 28 100 28 110 22 C120 28 132 28 142 21"
+        fill="none"
+        stroke="#b48532"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <circle cx="110" cy="15" r="4.5" fill="#f8e3a2" stroke="#6c4b13" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
 function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }) {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [search, setSearch] = useState("");
@@ -1260,27 +1355,121 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
   const [lastRefreshed, setLastRefreshed] = useState("");
   const [loading, setLoading] = useState(true);
   const [sortMode, setSortMode] = useState<"r1" | "r2" | "r3" | "number">("r1");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [updatedIds, setUpdatedIds] = useState<Record<string, boolean>>({});
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const inFlightRef = useRef(false);
+  const prevScoresRef = useRef<Record<string, string>>({});
 
   const fetchBoard = useCallback(() => {
     if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     adminApi
       .leaderboard()
       .then((res) => {
-        setEntries(res.leaderboard ?? []);
+        const nextEntries = res.leaderboard ?? [];
+        const changed: Record<string, boolean> = {};
+        const nextMap: Record<string, string> = {};
+        for (const row of nextEntries) {
+          const sig = `${row.round_1_score ?? ""}|${row.round_2_score ?? ""}|${row.round_3_score ?? ""}`;
+          nextMap[row.team_id] = sig;
+          if (prevScoresRef.current[row.team_id] !== undefined && prevScoresRef.current[row.team_id] !== sig) {
+            changed[row.team_id] = true;
+          }
+        }
+        prevScoresRef.current = nextMap;
+        if (Object.keys(changed).length > 0) {
+          setUpdatedIds(changed);
+          window.setTimeout(() => setUpdatedIds({}), 1800);
+        }
+        setEntries(nextEntries);
         setLastRefreshed(new Date(res.server_time || Date.now()).toLocaleTimeString());
         setError("");
       })
       .catch((e) => {
         setError(e instanceof Error ? e.message : "Scoreboard could not be loaded.");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        inFlightRef.current = false;
+        setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
     fetchBoard();
-    const interval = window.setInterval(fetchBoard, 10_000);
-    return () => window.clearInterval(interval);
+    const interval = window.setInterval(fetchBoard, 2_000);
+    const onVisibleOrFocus = () => fetchBoard();
+    window.addEventListener("focus", onVisibleOrFocus);
+    document.addEventListener("visibilitychange", onVisibleOrFocus);
+
+    let channel: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
+    let supabase: ReturnType<typeof createClient> | null = null;
+    try {
+      supabase = createClient();
+      const ch = supabase.channel("sovereign-live-leaderboard");
+      for (const table of ["scores", "evaluation_results", "submissions", "loan_contracts", "round3_game_sessions"]) {
+        ch.on("postgres_changes", { event: "*", schema: "public", table }, () => {
+          fetchBoard();
+        });
+      }
+      ch.subscribe();
+      channel = ch;
+    } catch {
+      // Realtime optional fallback; 2s polling remains active
+    }
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onVisibleOrFocus);
+      document.removeEventListener("visibilitychange", onVisibleOrFocus);
+      if (supabase && channel) {
+        void supabase.removeChannel(channel);
+      }
+    };
   }, [fetchBoard]);
+
+  const exitFullscreen = useCallback(() => {
+    setIsFullscreen(false);
+    if (typeof document !== "undefined" && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    if (isFullscreen || (typeof document !== "undefined" && document.fullscreenElement)) {
+      exitFullscreen();
+      return;
+    }
+    setIsFullscreen(true);
+    const target = stageRef.current;
+    if (target && typeof target.requestFullscreen === "function") {
+      try {
+        await target.requestFullscreen();
+      } catch {
+        // Fallback CSS .is-fullscreen handles environments without native fullscreen
+      }
+    }
+  }, [exitFullscreen, isFullscreen]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        exitFullscreen();
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [exitFullscreen]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1367,15 +1556,7 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
   const allComplete = entries.length > 0 && entries.every((item) => item.completed_rounds === 3);
 
   return (
-    <section className="sovereign-scoreboard-shell" aria-label="The Sovereign Scoreboard">
-      {!embedded ? (
-        <div className="sovereign-title-banner">
-          <p className="sovereign-kicker">FINQUEST: THE GRINGOTTS CHRONICLES</p>
-          <h1>THE SOVEREIGN SCOREBOARD</h1>
-          <span>INVESTIGATION TEAM ROUND AUDIT · ASTRAL VAULT STANDINGS</span>
-        </div>
-      ) : null}
-
+    <section className="sovereign-scoreboard-shell" aria-label="The Sovereign Leaderboard">
       <div className="sovereign-toolbar">
         <label className="sovereign-search">
           <Search size={14} />
@@ -1391,25 +1572,25 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
             type="button"
             className={`sovereign-arrange-btn ${sortMode === "r1" ? "is-active" : ""}`}
             onClick={() => setSortMode("r1")}
-            title="Arrange by Round 1 Score (highest first)"
+            title="Arrange by Round 01 Score (highest first)"
           >
-            Round I
+            Round 01
           </button>
           <button
             type="button"
             className={`sovereign-arrange-btn ${sortMode === "r2" ? "is-active" : ""}`}
             onClick={() => setSortMode("r2")}
-            title="Arrange by Round 2 Score (highest first)"
+            title="Arrange by Round 02 Score (highest first)"
           >
-            Round II
+            Round 02
           </button>
           <button
             type="button"
             className={`sovereign-arrange-btn ${sortMode === "r3" ? "is-active" : ""}`}
             onClick={() => setSortMode("r3")}
-            title="Arrange by Round 3 Score (highest first)"
+            title="Arrange by Round 03 Score (highest first)"
           >
-            Round III
+            Round 03
           </button>
           <button
             type="button"
@@ -1427,116 +1608,191 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
           </span>
           <button type="button" onClick={fetchBoard}><RefreshCw size={13} /> Refresh</button>
           <button type="button" onClick={exportCsv} disabled={!filtered.length}><Download size={13} /> Export CSV</button>
+          <button
+            type="button"
+            className="sovereign-fullscreen-btn"
+            onClick={() => void toggleFullscreen()}
+            title="Expand only the leaderboard to full screen (press Esc to exit)"
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {isFullscreen ? "Exit Full Screen" : "Full Screen"}
+          </button>
         </div>
       </div>
 
       <ErrorNotice value={error} />
 
-      <div className="sovereign-parchment-frame">
-        <div className="sovereign-table-scroll">
-          <table className="sovereign-table">
-            <thead>
-              <tr>
-                <th
-                  className="sovereign-col-team"
-                  onClick={() => setSortMode((prev) => prev === "number" ? "r1" : "number")}
-                  title="Click to toggle Team Number or Round I arrangement"
-                >
-                  <div className={`sovereign-brass-header ${sortMode === "number" ? "is-active-col" : ""}`}>
-                    INVESTIGATOR TEAM {sortMode === "number" ? "▲" : ""}
-                    <small>SYNDICATE ROSTER</small>
-                  </div>
-                </th>
-                <th
-                  className="sovereign-col-score"
-                  onClick={() => setSortMode("r1")}
-                  title="Click to arrange by Round 1 Score"
-                >
-                  <div className={`sovereign-brass-header ${sortMode === "r1" ? "is-active-col" : ""}`}>
-                    ROUND I {sortMode === "r1" ? "▼" : ""}
-                    <small>THE CURSED LEDGER</small>
-                  </div>
-                </th>
-                <th
-                  className="sovereign-col-score"
-                  onClick={() => setSortMode("r2")}
-                  title="Click to arrange by Round 2 Score"
-                >
-                  <div className={`sovereign-brass-header ${sortMode === "r2" ? "is-active-col" : ""}`}>
-                    ROUND II {sortMode === "r2" ? "▼" : ""}
-                    <small>LENDING CHALLENGE</small>
-                  </div>
-                </th>
-                <th
-                  className="sovereign-col-score"
-                  onClick={() => setSortMode("r3")}
-                  title="Click to arrange by Round 3 Score"
-                >
-                  <div className={`sovereign-brass-header ${sortMode === "r3" ? "is-active-col" : ""}`}>
-                    ROUND III {sortMode === "r3" ? "▼" : ""}
-                    <small>THE LIVING VAULT</small>
-                  </div>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((item, idx) => {
-                const rankClass = idx === 0 ? "is-rank-1" : idx === 1 ? "is-rank-2" : idx === 2 ? "is-rank-3" : "";
-                return (
-                  <tr
-                    key={item.team_id}
-                    className={`sovereign-row ${rankClass}`}
-                    style={{ animationDelay: `${Math.min(idx, 18) * 28}ms` }}
-                  >
-                    <td className="sovereign-team-cell">
-                      <div className="sovereign-team-plaque">
-                        <span className="sovereign-rank-diamond">#{String(idx + 1).padStart(2, "0")}</span>
-                        <span className="sovereign-team-name">{item.team_name}</span>
-                        {item.login_id ? (
-                          <span className="sovereign-team-login">{item.login_id}</span>
-                        ) : null}
+      <div
+        ref={stageRef}
+        className={`sovereign-board-stage ${isFullscreen ? "is-fullscreen" : ""} ${embedded ? "is-embedded" : ""}`}
+      >
+        {isFullscreen ? (
+          <div className="sovereign-fullscreen-controls">
+            <span className="sovereign-live-badge" aria-live="polite">
+              <span className="sovereign-live-dot" />
+              {lastRefreshed ? `LIVE SYNC · ${lastRefreshed}` : "SYNCING"}
+            </span>
+            <button
+              type="button"
+              className="sovereign-fullscreen-exit"
+              onClick={exitFullscreen}
+            >
+              <Minimize2 size={14} /> Exit Full Screen (Esc)
+            </button>
+          </div>
+        ) : null}
+
+        <header className="sovereign-hero-header">
+          <p className="sovereign-kicker">FINQUEST: THE GRINGOTTS CHRONICLES</p>
+          <div className="sovereign-banner-row">
+            <SovereignShieldCrest />
+            <div className="sovereign-title-plaque">
+              <h1>THE SOVEREIGN LEADERBOARD</h1>
+            </div>
+          </div>
+          <div className="sovereign-subribbon">
+            <span>OFFICIAL TOURNAMENT STANDINGS · {filtered.length} INVESTIGATOR TEAMS</span>
+          </div>
+        </header>
+
+        <div className="sovereign-ornate-frame">
+          <SovereignCornerFiligree pos="tl" />
+          <SovereignCornerFiligree pos="tr" />
+          <SovereignCornerFiligree pos="bl" />
+          <SovereignCornerFiligree pos="br" />
+          <SovereignCrestDivider position="top" />
+
+          <div className="sovereign-ledger-well">
+            <div className="sovereign-table-scroll">
+              <table className="sovereign-table">
+                <thead>
+                  <tr>
+                    <th
+                      className="sovereign-col-rank"
+                      onClick={() => setSortMode((prev) => prev === "number" ? "r1" : "number")}
+                      title="Click to arrange by Team # or Round 01"
+                    >
+                      <div className="sovereign-col-head">RANK</div>
+                    </th>
+                    <th
+                      className="sovereign-col-team"
+                      onClick={() => setSortMode((prev) => prev === "number" ? "r1" : "number")}
+                      title="Click to toggle Team # or Round 01 order"
+                    >
+                      <div className={`sovereign-col-head ${sortMode === "number" ? "is-active-col" : ""}`}>
+                        INVESTIGATOR TEAM {sortMode === "number" ? "▲" : ""}
                       </div>
-                    </td>
-                    <td className="sovereign-score-cell">
-                      <span className={item.round_1_score !== null ? "is-scored" : "is-pending"}>
-                        {formatScoreCell(item.round_1_score)}
-                      </span>
-                      {item.round_1_status && item.round_1_status !== "not_started" ? (
-                        <small className="sovereign-status-micro">{item.round_1_status.replaceAll("_", " ")}</small>
-                      ) : null}
-                    </td>
-                    <td className="sovereign-score-cell">
-                      <span className={item.round_2_score !== null ? "is-scored" : "is-pending"}>
-                        {formatScoreCell(item.round_2_score)}
-                      </span>
-                      {item.round_2_status && item.round_2_status !== "not_started" ? (
-                        <small className="sovereign-status-micro">{item.round_2_status.replaceAll("_", " ")}</small>
-                      ) : null}
-                    </td>
-                    <td className="sovereign-score-cell">
-                      <span className={item.round_3_score !== null ? "is-scored" : "is-pending"}>
-                        {formatScoreCell(item.round_3_score)}
-                      </span>
-                      {item.round_3_status && item.round_3_status !== "not_started" ? (
-                        <small className="sovereign-status-micro">{item.round_3_status.replaceAll("_", " ")}</small>
-                      ) : null}
-                    </td>
+                    </th>
+                    <th
+                      className="sovereign-col-score"
+                      onClick={() => setSortMode("r1")}
+                      title="Sort by Round 01 Score"
+                    >
+                      <div className={`sovereign-col-head ${sortMode === "r1" ? "is-active-col" : ""}`}>
+                        ROUND 01 SCORE // {sortMode === "r1" ? "▼" : ""}
+                        <small>THE CURSED LEDGER</small>
+                      </div>
+                    </th>
+                    <th
+                      className="sovereign-col-score"
+                      onClick={() => setSortMode("r2")}
+                      title="Sort by Round 02 Score"
+                    >
+                      <div className={`sovereign-col-head ${sortMode === "r2" ? "is-active-col" : ""}`}>
+                        ROUND 02 SCORE // {sortMode === "r2" ? "▼" : ""}
+                        <small>LENDING CHALLENGE</small>
+                      </div>
+                    </th>
+                    <th
+                      className="sovereign-col-score"
+                      onClick={() => setSortMode("r3")}
+                      title="Sort by Round 03 Score"
+                    >
+                      <div className={`sovereign-col-head ${sortMode === "r3" ? "is-active-col" : ""}`}>
+                        ROUND 03 SCORE // {sortMode === "r3" ? "▼" : ""}
+                        <small>THE LIVING VAULT</small>
+                      </div>
+                    </th>
                   </tr>
-                );
-              })}
-              {!loading && filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="sovereign-empty-row">
-                    No registered investigator teams match this filter.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+                </thead>
+                <tbody>
+                  {filtered.map((item, idx) => {
+                    const rankClass = idx === 0 ? "is-rank-1" : idx === 1 ? "is-rank-2" : idx === 2 ? "is-rank-3" : "";
+                    const flashClass = updatedIds[item.team_id] ? "is-flash-updated" : "";
+                    return (
+                      <tr
+                        key={item.team_id}
+                        className={`sovereign-row ${rankClass} ${flashClass}`}
+                        style={{ animationDelay: `${Math.min(idx, 16) * 24}ms` }}
+                      >
+                        <td className="sovereign-rank-cell">
+                          <span className="sovereign-rank-num">{String(idx + 1).padStart(2, "0")}</span>
+                        </td>
+                        <td className="sovereign-team-cell">
+                          <div className="sovereign-team-box">
+                            <span className="sovereign-team-name">{item.team_name}</span>
+                            {item.login_id ? (
+                              <span className="sovereign-team-login">{item.login_id}</span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="sovereign-score-cell">
+                          <div className="sovereign-bracket-score">
+                            <span className="sovereign-bracket">[</span>
+                            <span className={item.round_1_score !== null ? "sovereign-val is-scored" : "sovereign-val is-pending"}>
+                              {formatScoreCell(item.round_1_score)}
+                            </span>
+                            <span className="sovereign-bracket">]</span>
+                            <span className="sovereign-pts">Pts</span>
+                          </div>
+                        </td>
+                        <td className="sovereign-score-cell">
+                          <div className="sovereign-bracket-score">
+                            <span className="sovereign-bracket">[</span>
+                            <span className={item.round_2_score !== null ? "sovereign-val is-scored" : "sovereign-val is-pending"}>
+                              {formatScoreCell(item.round_2_score)}
+                            </span>
+                            <span className="sovereign-bracket">]</span>
+                            <span className="sovereign-pts">Pts</span>
+                          </div>
+                        </td>
+                        <td className="sovereign-score-cell">
+                          <div className="sovereign-bracket-score">
+                            <span className="sovereign-bracket">[</span>
+                            <span className={item.round_3_score !== null ? "sovereign-val is-scored" : "sovereign-val is-pending"}>
+                              {formatScoreCell(item.round_3_score)}
+                            </span>
+                            <span className="sovereign-bracket">]</span>
+                            <span className="sovereign-pts">Pts</span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!loading && filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="sovereign-empty-row">
+                        No registered investigator teams match this filter.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <SovereignCrestDivider position="bottom" />
         </div>
-        <footer className="sovereign-frame-footer">
-          <span>GRINGOTTS SPECIAL INVESTIGATIONS · {filtered.length} TEAMS</span>
-          <span>FINAL STATUS: {allComplete ? "COMPLETE" : "IN PROGRESS"}</span>
+
+        <footer className="sovereign-stage-footer">
+          <div className="sovereign-iron-plaque">
+            <span className="sovereign-rivet" />
+            <span>GRINGOTTS SPECIAL INVESTIGATIONS</span>
+            <span className="sovereign-rivet" />
+          </div>
+          <div className="sovereign-status-readout">
+            STATUS: {allComplete ? "COMPLETE / OFFICIAL STANDINGS" : "INCOMPLETE / TRACKING ACTIVE"}
+          </div>
         </footer>
       </div>
     </section>
