@@ -16,7 +16,6 @@ import {
   Film,
   Lightbulb,
   LoaderCircle,
-  LogOut,
   Play,
   RotateCcw,
   ScrollText,
@@ -598,21 +597,7 @@ export function RoundOneAuditInterface({
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   const [isCheatSheetOpen, setIsCheatSheetOpen] = useState(false);
   const [isCompletionOpen, setIsCompletionOpen] = useState(false);
-  const [isTeamProfileOpen, setIsTeamProfileOpen] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
   const [isSubmittingFinal, setIsSubmittingFinal] = useState(false);
-
-  const handleSignOut = async () => {
-    setIsSigningOut(true);
-    try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-    } catch {
-      // ignore
-    }
-    router.replace("/login");
-    router.refresh();
-  };
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [uploadedScriptFile, setUploadedScriptFile] = useState<File | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string>("");
@@ -1458,13 +1443,10 @@ export function RoundOneAuditInterface({
           {/* Team Tag, Download CSV, Cheat Sheet, Story and Python Workbench Toggle */}
           <div className="r1-team-download-block">
             <div className="r1-team-label-row">
-              <button
-                type="button"
-                className="r1-team-name-tag r1-team-profile-trigger"
-                onClick={() => setIsTeamProfileOpen(true)}
-                title="View Investigator Unit Profile & Sign Out"
+              <div
+                className="r1-team-name-tag"
+                title={`Investigator Unit: ${teamName}`}
                 style={{
-                  cursor: "pointer",
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "6px",
@@ -1476,12 +1458,11 @@ export function RoundOneAuditInterface({
                   fontFamily: "var(--r1-font-mono)",
                   fontSize: "0.82rem",
                   letterSpacing: "0.05em",
-                  transition: "all 0.15s ease",
                 }}
               >
                 <User size={13} style={{ color: "#f8cf6a" }} />
                 <span>{teamName}</span>
-              </button>
+              </div>
             </div>
 
             <div className="r1-header-btn-group">
@@ -2482,7 +2463,7 @@ export function RoundOneAuditInterface({
             </p>
           ) : null}
 
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", maxWidth: "480px", margin: "0 auto", gap: "0.75rem" }}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", maxWidth: "520px", margin: "0 auto", gap: "0.75rem" }}>
             <Link
               href="/round-2"
               className="r1-submit-next-btn"
@@ -2520,8 +2501,9 @@ export function RoundOneAuditInterface({
                   textDecoration: "none",
                   whiteSpace: "nowrap",
                   textAlign: "center",
-                  padding: "0 18px",
-                  fontSize: "0.82rem",
+                  padding: "0 14px",
+                  fontSize: "0.78rem",
+                  lineHeight: 1,
                   fontWeight: 700,
                   fontFamily: "var(--r1-font-sans)",
                   letterSpacing: "0.04em",
@@ -2549,8 +2531,9 @@ export function RoundOneAuditInterface({
                   alignItems: "center",
                   whiteSpace: "nowrap",
                   textAlign: "center",
-                  padding: "0 18px",
-                  fontSize: "0.82rem",
+                  padding: "0 14px",
+                  fontSize: "0.78rem",
+                  lineHeight: 1,
                   fontWeight: 700,
                   fontFamily: "var(--r1-font-sans)",
                   letterSpacing: "0.04em",
@@ -2590,144 +2573,6 @@ export function RoundOneAuditInterface({
           setShowWorkbench(true);
         }}
       />
-
-      {/* MODAL 4: INVESTIGATOR UNIT PROFILE & SIGN OUT */}
-      <div className={`r1-modal-backdrop ${isTeamProfileOpen ? "open" : ""}`}>
-        <div
-          className="r1-modal-parchment"
-          style={{
-            maxWidth: "460px",
-            textAlign: "center",
-            padding: "2rem 2.2rem",
-            background: "linear-gradient(180deg, #f7ecd5 0%, #ecd9b7 100%)",
-            border: "3px solid #8b6538",
-            boxShadow: "0 20px 50px rgba(0,0,0,0.85), inset 0 0 30px rgba(139, 101, 56, 0.2)",
-            position: "relative",
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setIsTeamProfileOpen(false)}
-            style={{
-              position: "absolute",
-              top: "14px",
-              right: "16px",
-              background: "transparent",
-              border: "none",
-              color: "#5c3d18",
-              cursor: "pointer",
-              fontSize: "1.2rem",
-              fontWeight: 700,
-            }}
-            title="Close"
-          >
-            ✕
-          </button>
-
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: "0.75rem" }}>
-            <img
-              src="/assets/gringotts-welcome-shield.svg"
-              alt="Gringotts Crest"
-              style={{ width: "64px", height: "68px", objectFit: "contain", filter: "drop-shadow(0 3px 6px rgba(0,0,0,0.4))" }}
-            />
-          </div>
-
-          <div
-            style={{
-              fontFamily: "var(--r1-font-mono)",
-              fontSize: "0.74rem",
-              color: "#6b4920",
-              fontWeight: 700,
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
-            }}
-          >
-            Gringotts Special Investigations
-          </div>
-
-          <h3
-            style={{
-              fontFamily: "var(--r1-font-display)",
-              fontSize: "1.55rem",
-              fontWeight: 700,
-              color: "#24180c",
-              margin: "0.35rem 0 0.5rem",
-            }}
-          >
-            INVESTIGATOR UNIT
-          </h3>
-
-          <div
-            style={{
-              fontFamily: "var(--r1-font-display)",
-              fontSize: "1.25rem",
-              fontWeight: 700,
-              color: "#7e5318",
-              background: "rgba(255, 255, 255, 0.55)",
-              border: "1.5px solid #b8862a",
-              borderRadius: "4px",
-              padding: "0.6rem 1rem",
-              margin: "0.75rem 0 1rem",
-              letterSpacing: "0.06em",
-              textTransform: "uppercase",
-            }}
-          >
-            {teamName}
-          </div>
-
-          <p
-            style={{
-              fontFamily: "var(--r1-font-serif)",
-              fontStyle: "italic",
-              fontSize: "0.95rem",
-              color: "#4a3520",
-              lineHeight: 1.45,
-              margin: "0 0 1.5rem",
-            }}
-          >
-            Active forensic audit session authenticated in the central Gringotts archives.
-            All findings and pipeline drafts are isolated to this unit.
-          </p>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              disabled={isSigningOut}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "8px",
-                width: "100%",
-                padding: "10px 18px",
-                background: "linear-gradient(180deg, #8a2424 0%, #5e1414 100%)",
-                border: "1px solid #b93b3b",
-                borderRadius: "4px",
-                color: "#fff3f3",
-                fontFamily: "var(--r1-font-display)",
-                fontSize: "0.88rem",
-                fontWeight: 700,
-                letterSpacing: "0.08em",
-                cursor: "pointer",
-                boxShadow: "0 3px 10px rgba(0,0,0,0.35)",
-              }}
-            >
-              <LogOut size={15} />
-              <span>{isSigningOut ? "SIGNING OUT..." : "SIGN OUT OF UNIT"}</span>
-            </button>
-
-            <button
-              type="button"
-              className="r1-prev-question-btn"
-              onClick={() => setIsTeamProfileOpen(false)}
-              style={{ width: "100%", padding: "8px 16px", fontSize: "0.85rem", textAlign: "center" }}
-            >
-              Resume Audit
-            </button>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

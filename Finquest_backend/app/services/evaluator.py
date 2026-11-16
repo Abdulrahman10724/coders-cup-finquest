@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
@@ -73,93 +74,109 @@ def compute_round1_evaluation(
 ) -> tuple[float, dict[str, Any]]:
     structured = structured or {}
     details: dict[str, Any] = {}
-    total_score = 0.0
+    base_score = 0.0
 
-    # Q1: Duplicate rows (45)
-    q1_ans = str(structured.get("q1_answer", "")).replace(" ", "").lower()
-    q1_correct = "45" in q1_ans
+    def _has_num(val: Any, num: int) -> bool:
+        if val is None:
+            return False
+        clean = str(val).replace(",", "").strip()
+        nums = re.findall(r"\b\d+\b", clean)
+        return str(num) in nums
+
+    # Q1: Duplicate rows (45) - 5 pts
+    q1_raw = str(structured.get("q1_answer") or "").strip().lower()
+    q1_correct = _has_num(q1_raw, 45) or "forty-five" in q1_raw or "forty five" in q1_raw
+    q1_points = 5.0 if q1_correct else 0.0
     details["q1"] = {
         "title": "Duplicates Count",
         "user_answer": structured.get("q1_answer", ""),
         "correct": q1_correct,
-        "points": 5.0 if q1_correct else 0.0,
+        "points": q1_points,
     }
-    if q1_correct:
-        total_score += 5.0
+    base_score += q1_points
 
-    # Q2: Missing amounts count (30)
-    q2_ans = str(structured.get("q2_answer", "")).replace(" ", "").lower()
-    q2_correct = "30" in q2_ans
+    # Q2: Missing amounts count (30) - 5 pts
+    q2_raw = str(structured.get("q2_answer") or "").strip().lower()
+    q2_correct = _has_num(q2_raw, 30) or "thirty" in q2_raw
+    q2_points = 5.0 if q2_correct else 0.0
     details["q2"] = {
         "title": "Missing Amounts Count",
         "user_answer": structured.get("q2_answer", ""),
         "correct": q2_correct,
-        "points": 5.0 if q2_correct else 0.0,
+        "points": q2_points,
     }
-    if q2_correct:
-        total_score += 5.0
+    base_score += q2_points
 
-    # Q3: Amounts <= 0 count (22)
-    q3_ans = str(structured.get("q3_answer", "")).replace(" ", "").lower()
-    q3_correct = "22" in q3_ans
+    # Q3: Amounts <= 0 count (22) - 5 pts
+    q3_raw = str(structured.get("q3_answer") or "").strip().lower()
+    q3_correct = _has_num(q3_raw, 22) or "twenty-two" in q3_raw or "twenty two" in q3_raw
+    q3_points = 5.0 if q3_correct else 0.0
     details["q3"] = {
         "title": "Amounts <= 0 Count",
         "user_answer": structured.get("q3_answer", ""),
         "correct": q3_correct,
-        "points": 5.0 if q3_correct else 0.0,
+        "points": q3_points,
     }
-    if q3_correct:
-        total_score += 5.0
+    base_score += q3_points
 
-    # Q4: Missing gold balance discrepancy (4,500)
-    q4_ans = str(structured.get("q4_answer", "")).replace(",", "").replace(" ", "").lower()
-    q4_correct = "4500" in q4_ans
+    # Q4: Missing gold balance discrepancy (4,500) - 5 pts
+    q4_raw = str(structured.get("q4_answer") or "").strip().lower()
+    q4_correct = _has_num(q4_raw, 4500)
+    q4_points = 5.0 if q4_correct else 0.0
     details["q4"] = {
         "title": "Missing Gold Math Discrepancy",
         "user_answer": structured.get("q4_answer", ""),
         "correct": q4_correct,
-        "points": 5.0 if q4_correct else 0.0,
+        "points": q4_points,
     }
-    if q4_correct:
-        total_score += 5.0
+    base_score += q4_points
 
-    # Q5: Shell company & Galleons (MORSMORDRE HOLDINGS, 3100)
+    # Q5: Shell company & Galleons (MORSMORDRE HOLDINGS, 3100) - 5 pts (2.5 each)
     q5_raw = (
-        str(structured.get("q5_answer", ""))
+        str(structured.get("q5_answer") or "")
         + " "
-        + str(structured.get("q5_answer_part2", ""))
+        + str(structured.get("q5_answer_part2") or "")
         + " "
-        + str(structured.get("q5_part1", ""))
+        + str(structured.get("q5_part1") or "")
         + " "
-        + str(structured.get("q5_part2", ""))
-    ).upper()
-    q5_correct = "MORSMORDRE" in q5_raw or "3100" in q5_raw.replace(",", "")
+        + str(structured.get("q5_part2") or "")
+    ).strip().upper()
+    has_morsmordre = "MORSMORDRE" in q5_raw
+    has_3100 = _has_num(q5_raw, 3100)
+    if has_morsmordre and has_3100:
+        q5_points = 5.0
+        q5_correct = True
+    elif has_morsmordre or has_3100:
+        q5_points = 2.5
+        q5_correct = True
+    else:
+        q5_points = 0.0
+        q5_correct = False
     details["q5"] = {
         "title": "Rogue Shell Entity",
         "user_answer": structured.get("q5_answer", ""),
         "correct": q5_correct,
-        "points": 5.0 if q5_correct else 0.0,
+        "points": q5_points,
     }
-    if q5_correct:
-        total_score += 5.0
+    base_score += q5_points
 
-    # Q6: Feeder vaults & Top feeder (5 vaults, VLT-711, 1600)
+    # Q6: Feeder vaults & Top feeder (5 vaults, VLT-711) - 5 pts (2.5 each)
     q6_raw = (
-        str(structured.get("q6_answer", ""))
+        str(structured.get("q6_answer") or "")
         + " "
-        + str(structured.get("q6_answer_part2", ""))
+        + str(structured.get("q6_answer_part2") or "")
         + " "
-        + str(structured.get("q6_part1", ""))
+        + str(structured.get("q6_part1") or "")
         + " "
-        + str(structured.get("q6_part2", ""))
-    ).upper()
-    has_feeder = "711" in q6_raw or "1600" in q6_raw or "1,600" in q6_raw
-    has_count = "5" in q6_raw or "VLT" in q6_raw or "FIVE" in q6_raw
+        + str(structured.get("q6_part2") or "")
+    ).strip().upper()
+    has_feeder = "711" in q6_raw or "LESTRANGE" in q6_raw
+    has_count = _has_num(q6_raw, 5) or "FIVE" in q6_raw
     if has_feeder and has_count:
         q6_points = 5.0
         q6_correct = True
     elif has_feeder or has_count:
-        q6_points = 3.0
+        q6_points = 2.5
         q6_correct = True
     else:
         q6_points = 0.0
@@ -170,25 +187,25 @@ def compute_round1_evaluation(
         "correct": q6_correct,
         "points": q6_points,
     }
-    total_score += q6_points
+    base_score += q6_points
 
-    # Q7: Round 2 Loan Applicant Bridge (AETHELGARD ARCANE RESEARCH, TX-1950 / TX-992, 850)
+    # Q7: Round 2 Loan Applicant Bridge (AETHELGARD ARCANE RESEARCH, TX-1950 / TX-992) - 5 pts (2.5 each)
     q7_raw = (
-        str(structured.get("q7_answer", ""))
+        str(structured.get("q7_answer") or "")
         + " "
-        + str(structured.get("q7_answer_part2", ""))
+        + str(structured.get("q7_answer_part2") or "")
         + " "
-        + str(structured.get("q7_part1", ""))
+        + str(structured.get("q7_part1") or "")
         + " "
-        + str(structured.get("q7_part2", ""))
-    ).upper()
+        + str(structured.get("q7_part2") or "")
+    ).strip().upper()
     has_borrower = "AETHELGARD" in q7_raw
-    has_tx = "1950" in q7_raw or "992" in q7_raw or "850" in q7_raw
+    has_tx = _has_num(q7_raw, 1950) or _has_num(q7_raw, 992) or "TX-1950" in q7_raw or "TX-992" in q7_raw
     if has_borrower and has_tx:
         q7_points = 5.0
         q7_correct = True
     elif has_borrower or has_tx:
-        q7_points = 3.0
+        q7_points = 2.5
         q7_correct = True
     else:
         q7_points = 0.0
@@ -199,54 +216,94 @@ def compute_round1_evaluation(
         "correct": q7_correct,
         "points": q7_points,
     }
-    total_score += q7_points
+    base_score += q7_points
 
-    # Code Forensics Evaluation (35 pts)
+    # Code Forensics Evaluation (35 pts max)
+    # Must NOT award points for empty code or unaltered minimal starter template!
     code_points = 0.0
     code_str = str(code or "").strip()
     effective_code = code_str if len(code_str) > 40 else " ".join(str(structured.get(f"q{i}_code", "")) for i in range(1, 8)).strip()
-    if len(effective_code) > 30:
+
+    # Identify if code is just the trivial starter template
+    is_starter_template = False
+    if "Loaded " in effective_code and "transactions from gringotts_ledger_r1.csv" in effective_code:
+        code_without_comments = re.sub(r"#.*", "", effective_code).strip()
+        lines = [l.strip() for l in code_without_comments.splitlines() if l.strip()]
+        if len(lines) <= 5:
+            is_starter_template = True
+
+    if len(effective_code) > 50 and not is_starter_template:
         code_lower = effective_code.lower()
-        ops_count = sum(
-            1 for op in ["dup", "na", "null", "group", "transfer", "morsmordre", "clean", "csv", "balance", "amount"]
-            if op in code_lower
-        )
-        if ops_count >= 2 or len(effective_code) > 100:
-            code_points = 35.0
-        else:
-            code_points = 25.0
+        score_steps = 0.0
+        # 1. Deduplication (7 pts)
+        if any(kw in code_lower for kw in ["drop_duplicates", "duplicated", "keep="]):
+            score_steps += 7.0
+        # 2. Amount cleaning / null removal (7 pts)
+        if any(kw in code_lower for kw in ["dropna", "isna", "isnull", "to_numeric", "replace('g'", 'replace("g"', "replace(' g'", 'replace(" g"']):
+            score_steps += 7.0
+        # 3. Non-positive amount filtering (7 pts)
+        if any(kw in code_lower for kw in ["> 0", "<= 0", "< 0", "!= 0"]) or ("amount_clean" in code_lower and ">" in code_lower):
+            score_steps += 7.0
+        # 4. Mathematical balance reconciliation (7 pts)
+        if any(kw in code_lower for kw in ["balance_before", "balance_after", "deposit", "withdrawal", "discrepancy", "variance", "expected"]):
+            score_steps += 7.0
+        # 5. Entity aggregation / tracing / export (7 pts)
+        if any(kw in code_lower for kw in ["groupby", "morsmordre", "aethelgard", "to_csv"]):
+            score_steps += 7.0
+        code_points = min(35.0, score_steps)
+
     details["code_forensics"] = {
-        "has_pipeline_code": bool(len(effective_code) > 30),
+        "has_pipeline_code": bool(len(effective_code) > 50 and not is_starter_template),
         "code_length": len(effective_code),
         "points": code_points,
         "max_points": 35.0,
     }
-    total_score += code_points
+    base_score += code_points
 
-    # Cleaned Dataset Evidence File Evaluation (30 pts)
+    # Cleaned Dataset Evidence File Evaluation (30 pts max)
+    # The raw uncleaned ledger has 1,067 transactions (~104.8 KB).
+    # The true cleaned dataset has 952 rows (~84 KB - 98 KB).
+    # Empty files (< 2 KB) or raw uncleaned files (>= 104 KB) get 0 points!
     file_points = 0.0
     has_evidence = False
     evidence_name = ""
+
     for f in (files or []):
-        fname = (f.get("original_filename") or "").lower() if isinstance(f, dict) else ""
-        if "clean" in fname or "ledger" in fname or fname.endswith(".csv"):
-            has_evidence = True
+        if not isinstance(f, dict):
+            continue
+        fname = (f.get("original_filename") or "").lower()
+        size = int(f.get("size_bytes") or 0)
+        # Check if file is a CSV evidence file
+        if fname.endswith(".csv") or "clean" in fname or "ledger" in fname:
             evidence_name = f.get("original_filename", "")
-            file_points = 30.0
-            break
-    if not has_evidence and files:
-        has_evidence = True
-        evidence_name = files[0].get("original_filename", "") if isinstance(files[0], dict) else ""
-        file_points = 20.0
+            # Verify file is not empty and not the raw uncleaned dataset
+            if size == 0 or size < 2000 or size >= 104500:
+                has_evidence = bool(size > 0)
+                file_points = 0.0
+            elif 80000 <= size <= 100000:
+                has_evidence = True
+                file_points = 30.0
+                break
+            elif 70000 <= size < 80000 or 100000 < size < 104500:
+                has_evidence = True
+                file_points = 15.0
+                break
+            elif 2000 <= size < 70000:
+                has_evidence = True
+                file_points = 10.0
+                break
+
     details["cleaned_evidence"] = {
         "attached": has_evidence,
         "filename": evidence_name,
         "points": file_points,
         "max_points": 30.0,
     }
-    total_score += file_points
+    base_score += file_points
 
     # Time-based judging points (Speed bonus up to 20.00 pts for 120-minute competition)
+    # CRITICAL: Speed bonus scales with accuracy! An empty or wrong submission (base_score == 0)
+    # earns exactly 0.00 speed bonus!
     if remaining_seconds is None and structured and "remaining_seconds" in structured:
         try:
             remaining_seconds = float(structured["remaining_seconds"])
@@ -254,19 +311,22 @@ def compute_round1_evaluation(
             remaining_seconds = None
 
     speed_bonus = 0.0
-    if remaining_seconds is not None:
+    if base_score > 0 and remaining_seconds is not None:
         try:
             rem = float(remaining_seconds)
             alloc = float(allocated_seconds) if float(allocated_seconds) > 0 else 7200.0
             if rem > 0 and alloc > 0:
-                speed_bonus = round(min(20.0, max(0.0, (rem / alloc) * 20.0)), 2)
+                time_ratio = min(1.0, max(0.0, rem / alloc))
+                accuracy_ratio = min(1.0, max(0.0, base_score / 100.0))
+                # Speed bonus is proportional to time remaining and accuracy
+                speed_bonus = round(min(20.0, time_ratio * 20.0 * accuracy_ratio), 2)
         except (ValueError, TypeError):
             speed_bonus = 0.0
 
-    base_score = round(total_score, 2)
-    final_score = round(base_score + speed_bonus, 2)
+    final_base_score = round(base_score, 2)
+    final_score = round(final_base_score + speed_bonus, 2)
 
-    details["base_score"] = base_score
+    details["base_score"] = final_base_score
     details["time_bonus"] = {
         "speed_bonus": speed_bonus,
         "max_bonus": 20.0,
@@ -275,7 +335,7 @@ def compute_round1_evaluation(
         "summary": (
             f"+{speed_bonus:.2f} pts Speed Bonus ({int(float(remaining_seconds) // 60)}m remaining)"
             if speed_bonus > 0 and remaining_seconds is not None
-            else "0.00 pts (time expired or untimed)"
+            else "0.00 pts (time expired, untimed, or zero accuracy)"
         ),
     }
     details["total_with_time_bonus"] = final_score

@@ -16,12 +16,10 @@ export function RoundOnePageClient() {
     if (typeof window === "undefined") return false;
     try {
       const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get("cinematic") === "true") return true;
       if (urlParams.get("cinematic") === "false") return false;
-      const seen = sessionStorage.getItem(`finquest_r1_cinematic_seen_${summary?.id || "r1"}`);
-      return !seen;
+      return true;
     } catch {
-      return false;
+      return true;
     }
   });
 

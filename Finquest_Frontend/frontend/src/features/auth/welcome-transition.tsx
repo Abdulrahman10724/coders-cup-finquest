@@ -69,10 +69,10 @@ export function WelcomeTransition() {
       <section className="welcome-announcement-card" aria-label="Investigation Welcome">
         <div className="welcome-seal-container" aria-hidden="true">
           <Image
-            src="/assets/gringotts-welcome-shield.svg"
-            alt="Gringotts Bank Lion Shield"
-            width={90}
-            height={104}
+            src="/assets/vault-medallion-01-ultra.png"
+            alt="Gringotts Bank Lion Medallion"
+            width={96}
+            height={96}
             priority
             className="welcome-seal-img"
           />
