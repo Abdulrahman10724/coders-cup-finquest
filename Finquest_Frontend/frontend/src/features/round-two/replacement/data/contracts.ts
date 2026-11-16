@@ -4,7 +4,7 @@ export type DossierTabName =
   | "Financial Statement"
   | "Collateral Register"
   | "Bank Statement"
-  | "Historical Transaction Extract"
+  | "Historical Transaction Extract" 
   | "Monthly Records";
 export const DOSSIER_TAB_ORDER: DossierTabName[] = [
   "Loan Petition", "Supplier Contract", "Financial Statement", "Collateral Register",
