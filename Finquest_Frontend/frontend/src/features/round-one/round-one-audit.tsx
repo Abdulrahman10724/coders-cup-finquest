@@ -282,9 +282,8 @@ const HeaderTimer = memo(function HeaderTimer({
     hasAuthoritativeClockRef.current = true;
     const diff = Math.max(0, Math.floor((new Date(endsAt).getTime() - Date.now()) / 1000));
     setSeconds(diff);
-    if (diff <= 0 && !expiredFiredRef.current) {
-      expiredFiredRef.current = true;
-      onExpireRef.current?.();
+    if (diff > 0) {
+      expiredFiredRef.current = false;
     }
   }, [endsAt]);
 
@@ -313,6 +312,9 @@ const HeaderTimer = memo(function HeaderTimer({
             const clamped = Math.max(0, rem);
             setSeconds(clamped);
             onRemainingChangeRef.current?.(clamped);
+            if (clamped > 0 && roundState === "open") {
+              expiredFiredRef.current = false;
+            }
             if (clamped <= 0 && roundState === "open" && !expiredFiredRef.current) {
               expiredFiredRef.current = true;
               onExpireRef.current?.();
@@ -323,6 +325,9 @@ const HeaderTimer = memo(function HeaderTimer({
             const clamped = Math.max(0, Math.floor((new Date(eff).getTime() - (Date.now() + offset)) / 1000));
             setSeconds(clamped);
             onRemainingChangeRef.current?.(clamped);
+            if (clamped > 0 && roundState === "open") {
+              expiredFiredRef.current = false;
+            }
             if (clamped <= 0 && roundState === "open" && !expiredFiredRef.current) {
               expiredFiredRef.current = true;
               onExpireRef.current?.();
@@ -455,6 +460,7 @@ export function RoundOneAuditInterface({
   });
   const pendingInputsRef = useRef<Record<number, { part1: string; part2: string }>>({});
   const autoSubmitTriggeredRef = useRef<boolean>(false);
+  const evidenceUploadedToVaultRef = useRef<boolean>(false);
   const workbenchCacheRef = useRef<Map<string, { stdout: string; stderr: string; exitCode: number; durationMs: number; exportedFiles: WorkbenchExportedFile[] }>>(new Map());
 
   // Submission Lockout State (Strictly scoped to current team)
@@ -901,6 +907,7 @@ export function RoundOneAuditInterface({
     if (!files || !files[0]) return;
     const file = files[0];
     setUploadedFile(file);
+    evidenceUploadedToVaultRef.current = false;
     playSound("seal");
     setUploadStatus("Attaching evidence to team docket...");
 
@@ -908,8 +915,10 @@ export function RoundOneAuditInterface({
       const formData = new FormData();
       formData.append("file", file, file.name);
       await apiRequest(`/submissions/${challengeId}/files`, { method: "POST", body: formData });
+      evidenceUploadedToVaultRef.current = true;
       setUploadStatus(`✓ ${file.name} attached to vault.`);
     } catch {
+      evidenceUploadedToVaultRef.current = false;
       setUploadStatus(`Locally attached: ${file.name}`);
     }
   }
@@ -920,6 +929,7 @@ export function RoundOneAuditInterface({
     const blob = new Blob([generatedEvidenceCsv.content], { type: "text/csv;charset=utf-8;" });
     const file = new File([blob], "cleaned_ledger.csv", { type: "text/csv" });
     setUploadedFile(file);
+    evidenceUploadedToVaultRef.current = false;
     playSound("seal");
     setWorkbenchNotice(`✓ Generated cleaned_ledger.csv attached as Stage 8 Evidence!`);
 
@@ -927,8 +937,10 @@ export function RoundOneAuditInterface({
       const formData = new FormData();
       formData.append("file", file, "cleaned_ledger.csv");
       await apiRequest(`/submissions/${challengeId}/files`, { method: "POST", body: formData });
+      evidenceUploadedToVaultRef.current = true;
       setUploadStatus(`✓ cleaned_ledger.csv attached to vault.`);
     } catch {
+      evidenceUploadedToVaultRef.current = false;
       setUploadStatus(`Locally attached: cleaned_ledger.csv`);
     }
   }
@@ -1118,19 +1130,26 @@ export function RoundOneAuditInterface({
     playSound("seal");
 
     try {
-      // 0. Ensure evidence file is uploaded to the backend before final seal
+      if (isAutoDeadline) {
+        const jitterMs = Math.floor(Math.random() * 1800);
+        await new Promise((resolve) => window.setTimeout(resolve, jitterMs));
+      }
+
+      // 0. Ensure evidence file is uploaded to the backend before final seal (skip duplicate upload if already stored)
       let fileToUpload = uploadedFile;
       if (!fileToUpload && generatedEvidenceCsv) {
         const blob = new Blob([generatedEvidenceCsv.content], { type: "text/csv;charset=utf-8;" });
         fileToUpload = new File([blob], "cleaned_ledger.csv", { type: "text/csv" });
         setUploadedFile(fileToUpload);
+        evidenceUploadedToVaultRef.current = false;
       }
 
-      if (fileToUpload) {
+      if (fileToUpload && !evidenceUploadedToVaultRef.current) {
         try {
           const formData = new FormData();
           formData.append("file", fileToUpload, fileToUpload.name || "cleaned_ledger.csv");
           await apiRequest(`/submissions/${challengeId}/files`, { method: "POST", body: formData });
+          evidenceUploadedToVaultRef.current = true;
         } catch (uploadErr) {
           console.warn("Evidence upload prior to finalize:", uploadErr);
         }
@@ -1259,6 +1278,7 @@ export function RoundOneAuditInterface({
           rowCount: preferred.row_count,
           content: preferred.content,
         });
+        evidenceUploadedToVaultRef.current = false;
         setWorkbenchNotice(
           `Cleaned CSV generated: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). Click 'Attach Cleaned CSV to Stage 8' to attach!`,
         );
@@ -1297,6 +1317,7 @@ export function RoundOneAuditInterface({
           rowCount: preferred.row_count,
           content: preferred.content,
         });
+        evidenceUploadedToVaultRef.current = false;
         setWorkbenchNotice(
           `Cleaned CSV generated: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). Click 'Attach Cleaned CSV to Stage 8' to attach!`,
         );
@@ -1444,7 +1465,13 @@ export function RoundOneAuditInterface({
             <HeaderTimer
               endsAt={round?.ends_at}
               onExpire={() => void handleDeadlineExpired()}
-              onRemainingChange={setRemainingSeconds}
+              onRemainingChange={(rem) => {
+                setRemainingSeconds(rem);
+                if (rem > 0 && isTimeUp && !isSubmitted && !isSubmittingFinal) {
+                  setIsTimeUp(false);
+                  autoSubmitTriggeredRef.current = false;
+                }
+              }}
             />
 
             <div className="r1-hourglass-badge" title="Gringotts Audit Sandglass">

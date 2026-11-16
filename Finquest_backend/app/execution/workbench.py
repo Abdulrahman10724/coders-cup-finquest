@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 from pathlib import Path
 from queue import Empty, Full, Queue
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -461,6 +463,8 @@ def _finquest_bootstrap():
     if "--warm-worker" in sys.argv:
         import json as _json
         _setup_resilient_environment()
+        sys.stdout.write("__FQ_WARM_READY__\\n")
+        sys.stdout.flush()
         line = sys.stdin.readline()
         if not line:
             raise SystemExit(0)
@@ -603,6 +607,16 @@ def ensure_default_round1_dataset(datasets_dir: Path) -> None:
         _fast_link_or_copy(ledger_target, alias_target)
 
 
+def _get_fast_temp_dir() -> str | None:
+    shm = Path("/dev/shm")
+    try:
+        if shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
+            return str(shm)
+    except OSError:
+        pass
+    return None
+
+
 def prepare_execution_workspace(
     code_dir: Path,
     datasets_dir: Path,
@@ -610,6 +624,7 @@ def prepare_execution_workspace(
     source_code: str,
     *,
     include_default_r1_ledger: bool = True,
+    write_harness: bool = True,
 ) -> None:
     for directory in (code_dir, datasets_dir, outputs_dir):
         directory.mkdir(parents=True, exist_ok=True, mode=0o755)
@@ -623,9 +638,10 @@ def prepare_execution_workspace(
     user_script.write_text(source_code, encoding="utf-8", newline="\n")
     user_script.chmod(0o444)
 
-    harness = code_dir / "main.py"
-    harness.write_text(_HARNESS_SCRIPT, encoding="utf-8", newline="\n")
-    harness.chmod(0o444)
+    if write_harness:
+        harness = code_dir / "main.py"
+        harness.write_text(_HARNESS_SCRIPT, encoding="utf-8", newline="\n")
+        harness.chmod(0o444)
 
 
 class _WarmProcessPool:
@@ -633,9 +649,10 @@ class _WarmProcessPool:
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._queue: Queue[subprocess.Popen] = Queue(maxsize=16)
+        self._queue: Queue[subprocess.Popen] = Queue(maxsize=32)
         self._harness_path: Path | None = None
-        self._replenishing = False
+        self._active_replenishers = 0
+        self._spawn_sem = threading.BoundedSemaphore(2)
 
     def _ensure_harness_file(self) -> Path:
         if self._harness_path is not None and self._harness_path.is_file():
@@ -643,7 +660,8 @@ class _WarmProcessPool:
         with self._lock:
             if self._harness_path is not None and self._harness_path.is_file():
                 return self._harness_path
-            shared_dir = Path(tempfile.gettempdir()) / "finquest-shared-runtime"
+            base_tmp = _get_fast_temp_dir() or tempfile.gettempdir()
+            shared_dir = Path(base_tmp) / "finquest-shared-runtime"
             shared_dir.mkdir(parents=True, exist_ok=True)
             digest = hashlib.sha256(_HARNESS_SCRIPT.encode("utf-8")).hexdigest()[:12]
             harness_file = shared_dir / f"warm_harness_{digest}.py"
@@ -671,18 +689,48 @@ class _WarmProcessPool:
                     env[k] = os.environ[k]
         return env
 
-    def _spawn_one(self) -> subprocess.Popen | None:
+    @staticmethod
+    def _close_proc(proc: subprocess.Popen) -> None:
         try:
-            harness = self._ensure_harness_file()
-            return subprocess.Popen(
-                [sys.executable, "-B", str(harness), "--warm-worker"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=self._base_env(),
-            )
+            proc.kill()
         except Exception:
-            return None
+            pass
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+    def _spawn_one(self) -> subprocess.Popen | None:
+        with self._spawn_sem:
+            proc: subprocess.Popen | None = None
+            try:
+                harness = self._ensure_harness_file()
+                proc = subprocess.Popen(
+                    [sys.executable, "-B", str(harness), "--warm-worker"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=self._base_env(),
+                )
+                if proc.stdout is None:
+                    self._close_proc(proc)
+                    return None
+                if os.name != "nt":
+                    ready, _, _ = select.select([proc.stdout], [], [], 10.0)
+                    if not ready:
+                        self._close_proc(proc)
+                        return None
+                ready_line = proc.stdout.readline()
+                if b"__FQ_WARM_READY__" not in ready_line:
+                    self._close_proc(proc)
+                    return None
+                return proc
+            except Exception:
+                if proc is not None:
+                    self._close_proc(proc)
+                return None
 
     def _replenish_worker(self, target_size: int) -> None:
         try:
@@ -693,23 +741,27 @@ class _WarmProcessPool:
                 try:
                     self._queue.put_nowait(proc)
                 except Full:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
+                    self._close_proc(proc)
                     break
         finally:
             with self._lock:
-                self._replenishing = False
+                self._active_replenishers = max(0, self._active_replenishers - 1)
 
     def trigger_replenish(self, target_size: int) -> None:
         if target_size <= 0:
             return
+        to_start = 0
         with self._lock:
-            if self._replenishing or self._queue.qsize() >= target_size:
+            deficit = target_size - self._queue.qsize()
+            if deficit <= 0:
                 return
-            self._replenishing = True
-        threading.Thread(target=self._replenish_worker, args=(target_size,), daemon=True).start()
+            desired_workers = min(2, deficit)
+            if self._active_replenishers >= desired_workers:
+                return
+            to_start = desired_workers - self._active_replenishers
+            self._active_replenishers += to_start
+        for _ in range(to_start):
+            threading.Thread(target=self._replenish_worker, args=(target_size,), daemon=True).start()
 
     def acquire(self, target_size: int) -> subprocess.Popen | None:
         while True:
@@ -721,10 +773,7 @@ class _WarmProcessPool:
             if proc.poll() is None and proc.stdin is not None:
                 self.trigger_replenish(target_size)
                 return proc
-            try:
-                proc.kill()
-            except Exception:
-                pass
+            self._close_proc(proc)
 
 
 _WARM_POOL = _WarmProcessPool()
@@ -754,7 +803,7 @@ class LocalPythonSandbox:
         tmp_dir = code_dir.parent / "tmp"
         tmp_dir.mkdir(parents=True, exist_ok=True, mode=0o755)
 
-        warm_target = getattr(self.settings, "workbench_warm_pool_size", 3)
+        warm_target = getattr(self.settings, "workbench_warm_pool_size", 16)
         process = _WARM_POOL.acquire(warm_target) if warm_target > 0 else None
         if process is not None:
             try:
@@ -777,6 +826,10 @@ class LocalPythonSandbox:
                 process = None
 
         if process is None:
+            harness_file = code_dir / "main.py"
+            if not harness_file.exists():
+                harness_file.write_text(_HARNESS_SCRIPT, encoding="utf-8", newline="\n")
+                harness_file.chmod(0o444)
             env = {
                 "PATH": os.environ.get("PATH", ""),
                 "HOME": str(tmp_dir),
@@ -849,6 +902,12 @@ class LocalPythonSandbox:
             forced_status = forced_status or "timed_out"
         for thread in threads:
             thread.join(timeout=2)
+        for stream in (process.stdout, process.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
 
         duration_ms = max(1, round((time.monotonic() - started) * 1000))
         stdout, stderr = output.text("stdout"), output.text("stderr")
@@ -938,9 +997,19 @@ def _safe_cleanup_temp_dir(temp_path: Path | str) -> None:
         pass
 
 
+_CLEANUP_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="wb-cleanup")
+
+
+def _cleanup_workspace_async(temp_path: Path | str) -> None:
+    try:
+        _CLEANUP_EXECUTOR.submit(_safe_cleanup_temp_dir, temp_path)
+    except Exception:
+        _safe_cleanup_temp_dir(temp_path)
+
+
 _NON_DETERMINISTIC_RE = re.compile(r"\b(random|datetime|time\.time|uuid|secrets|urandom)\b")
-_RESULT_CACHE_MAX = 256
-_RESULT_CACHE_TTL_SECONDS = 60.0
+_RESULT_CACHE_MAX = 512
+_RESULT_CACHE_TTL_SECONDS = 300.0
 _result_cache: OrderedDict[str, tuple[dict, float]] = OrderedDict()
 _result_cache_lock = threading.Lock()
 
@@ -973,11 +1042,12 @@ def _has_docker_binary(binary_name: str) -> bool:
 
 def execute_workbench_code(settings: Settings, source_code: str, extra_datasets: list[Path] | None = None) -> dict:
     execution_id = str(uuid4())
-    can_cache = not extra_datasets and not _NON_DETERMINISTIC_RE.search(source_code)
+    can_cache = not _NON_DETERMINISTIC_RE.search(source_code)
     cache_key = ""
     if can_cache:
+        dataset_key = "|".join(sorted(str(p) for p in (extra_datasets or [])))
         cache_key = hashlib.sha256(
-            f"{settings.execution_runtime_identifier}:{source_code}".encode("utf-8")
+            f"{settings.execution_runtime_identifier}:{dataset_key}:{source_code.strip()}".encode("utf-8")
         ).hexdigest()
         now = time.monotonic()
         with _result_cache_lock:
@@ -992,7 +1062,7 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
                     }
                 _result_cache.pop(cache_key, None)
 
-    max_concurrency = getattr(settings, "workbench_max_concurrency", 8)
+    max_concurrency = getattr(settings, "workbench_max_concurrency", 32)
     semaphore = _get_workbench_semaphore(max_concurrency)
     if not semaphore.acquire(timeout=25.0):
         raise HTTPException(
@@ -1000,7 +1070,7 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
             "The Python execution workbench is currently handling high traffic. Please retry in a few seconds.",
         )
 
-    temp_root = tempfile.mkdtemp(prefix="finquest-wb-")
+    temp_root = tempfile.mkdtemp(prefix="finquest-wb-", dir=_get_fast_temp_dir())
     try:
         staging = Path(temp_root)
         staging.chmod(0o755)
@@ -1013,12 +1083,21 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
                 target = datasets_dir / f"dataset_{index}{ds_path.suffix.lower()}"
                 _fast_link_or_copy(ds_path, target)
 
+        use_docker = (
+            settings.sandbox_engine in {"docker", "auto"}
+            and _has_docker_binary(settings.sandbox_docker_binary)
+        )
         prepare_execution_workspace(
-            code_dir, datasets_dir, outputs_dir, source_code, include_default_r1_ledger=True
+            code_dir,
+            datasets_dir,
+            outputs_dir,
+            source_code,
+            include_default_r1_ledger=True,
+            write_harness=use_docker,
         )
 
         result: SandboxResult | None = None
-        if settings.sandbox_engine in {"docker", "auto"} and _has_docker_binary(settings.sandbox_docker_binary):
+        if use_docker:
             docker_sandbox = DockerSandbox(settings)
             try:
                 docker_sandbox.assert_available()
@@ -1061,11 +1140,14 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
         return response_payload
     finally:
         semaphore.release()
-        _safe_cleanup_temp_dir(temp_root)
+        _cleanup_workspace_async(temp_root)
 
 
 # Pre-warm initial worker pool in background at module import
 try:
-    _WARM_POOL.trigger_replenish(2)
+    from app.core.config import get_settings as _get_wb_settings
+    _wb_settings = _get_wb_settings()
+    _initial_warm = _wb_settings.workbench_warm_pool_size if _wb_settings.app_env != "test" else 2
+    _WARM_POOL.trigger_replenish(_initial_warm)
 except Exception:
     pass
