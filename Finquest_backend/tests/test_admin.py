@@ -142,3 +142,77 @@ def test_round2_evaluation_produces_clean_numeric_points_without_currency_suffix
     assert details["financial_return_points"] == 40.0
     assert details["compliance_points"] == 20.0
     assert details["discipline_points"] == 0.0
+
+
+def test_create_team_defaults_password_to_login_id_2026_and_supports_60_plus_teams(monkeypatch):
+    from app.api.v1.admin import create_team, teams as teams_endpoint
+    from app.schemas.admin import TeamMemberInput
+    from app.services.credentials import CredentialService
+
+    created_identities = []
+
+    def fake_create_identity(self, login_id: str, password: str):
+        created_identities.append((login_id, password))
+        return uuid4()
+
+    monkeypatch.setattr(CredentialService, "create_team_identity", fake_create_identity)
+
+    class StubRepo:
+        def __init__(self):
+            self.listed = None
+
+        def require(self, _cap):
+            return None
+
+        def create_team(self, *, name, login_id, auth_user_id, members):
+            return {"id": uuid4(), "name": name, "login_id": login_id}
+
+        def teams(self, search, status, limit, offset):
+            self.listed = (search, status, limit, offset)
+            return []
+
+    repo = StubRepo()
+    settings = Settings()
+    payload = TeamCreate(
+        name="AI",
+        login_id="ai",
+        members=[TeamMemberInput(display_name="Captain One", designation="captain", contact_email="captain@example.test")],
+    )
+    issued = create_team(payload, repo=repo, settings=settings)
+    assert created_identities == [("ai", "ai@2026")]
+    assert issued["temporary_password"] == "ai@2026"
+
+    teams_endpoint(search=None, status=None, limit=500, offset=0, repo=repo)
+    assert repo.listed == (None, None, 500, 0)
+
+
+def test_credential_service_finds_existing_user_across_pages():
+    from types import SimpleNamespace
+    from app.services.credentials import CredentialService
+
+    target_id = uuid4()
+    updated = []
+    page_calls = []
+
+    class StubAdmin:
+        def create_user(self, _payload):
+            raise RuntimeError("User already registered (422)")
+
+        def list_users(self, page=1, per_page=100):
+            page_calls.append((page, per_page))
+            if page == 1:
+                return [SimpleNamespace(id=uuid4(), email=f"other{i}@teams.finquest.invalid") for i in range(100)]
+            if page == 2:
+                return [SimpleNamespace(id=target_id, email="ai@teams.finquest.invalid")]
+            return []
+
+        def update_user_by_id(self, user_id, attrs):
+            updated.append((user_id, attrs))
+
+    svc = object.__new__(CredentialService)
+    svc.client = SimpleNamespace(auth=SimpleNamespace(admin=StubAdmin()))
+
+    resolved = svc.create_team_identity("ai", "ai@2026")
+    assert resolved == target_id
+    assert page_calls == [(1, 100), (2, 100)]
+    assert updated == [(str(target_id), {"password": "ai@2026", "user_metadata": {"account_kind": "team"}})]

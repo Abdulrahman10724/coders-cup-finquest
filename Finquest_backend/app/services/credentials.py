@@ -39,6 +39,18 @@ class CredentialService:
             settings.supabase_service_role_key.get_secret_value(),
         )
 
+    def _find_user_by_email(self, email: str):
+        page = 1
+        while page <= 100:
+            batch = self.client.auth.admin.list_users(page=page, per_page=100)
+            if not batch:
+                return None
+            found = next((u for u in batch if u.email == email), None)
+            if found is not None:
+                return found
+            page += 1
+        return None
+
     def create_team_identity(self, login_id: str, password: str) -> UUID:
         if len(password) < 6:
             raise HTTPException(400, "Password must be at least 6 characters long.")
@@ -55,8 +67,7 @@ class CredentialService:
             err_msg = str(exc).lower()
             if "already" in err_msg or "registered" in err_msg or "exists" in err_msg or "422" in err_msg:
                 try:
-                    users = self.client.auth.admin.list_users()
-                    found = next((u for u in users if u.email == email), None)
+                    found = self._find_user_by_email(email)
                     if found:
                         self.client.auth.admin.update_user_by_id(
                             str(found.id),

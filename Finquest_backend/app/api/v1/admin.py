@@ -48,7 +48,7 @@ def dashboard(repo: AdminRepository = Depends(admin_repository)):
 def teams(
     search: str | None = Query(default=None, max_length=100),
     status: str | None = Query(default=None, pattern="^(active|suspended|archived)$"),
-    limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=200, ge=1, le=500), offset: int = Query(default=0, ge=0),
     repo: AdminRepository = Depends(admin_repository),
 ):
     return repo.teams(search, status, limit, offset)
@@ -74,7 +74,7 @@ def create_team(
     password = (
         payload.password.strip()
         if payload.password and payload.password.strip()
-        else payload.login_id
+        else f"{payload.login_id}@2026"
     )
     credentials = CredentialService(settings)
     auth_user_id = credentials.create_team_identity(payload.login_id, password)

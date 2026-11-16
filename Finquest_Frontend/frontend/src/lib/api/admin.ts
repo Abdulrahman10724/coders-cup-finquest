@@ -65,7 +65,11 @@ export interface LeaderboardResponse {
 export const adminApi = {
   me: () => apiRequest<AdminIdentity>("/admin/me"),
   dashboard: () => apiRequest<Record<string, unknown>>("/admin/dashboard"),
-  teams: (search = "") => apiRequest<AdminTeam[]>(`/admin/teams${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+  teams: (search = "") => {
+    const params = new URLSearchParams({ limit: "500" });
+    if (search) params.set("search", search);
+    return apiRequest<AdminTeam[]>(`/admin/teams?${params.toString()}`);
+  },
   team: (teamId: string) => apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}`),
   setTeamStatus: (teamId: string, status: "active" | "suspended", reason: string) =>
     apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}/status`, { method: "POST", body: JSON.stringify({ status, reason }) }),

@@ -90,7 +90,7 @@ export function TeamsConsole() {
       setNewLoginId(slug);
     }
     if (!isManualPassword) {
-      setNewPassword(slug);
+      setNewPassword(slug ? `${slug}@2026` : "");
     }
   }
 
@@ -99,7 +99,7 @@ export function TeamsConsole() {
     setNewLoginId(cleaned);
     setIsManualLoginId(true);
     if (!isManualPassword) {
-      setNewPassword(cleaned);
+      setNewPassword(cleaned ? `${cleaned}@2026` : "");
     }
   }
 
@@ -135,7 +135,7 @@ export function TeamsConsole() {
     const f=new FormData(event.currentTarget);
     const name = newTeamName.trim();
     const login_id = (newLoginId || name.toLowerCase().replace(/[^a-z0-9_-]+/g, "_")).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
-    const password = newPassword.trim() || login_id;
+    const password = newPassword.trim() || `${login_id}@2026`;
     try {
       const created=await adminApi.createTeam({
         name,
@@ -251,7 +251,7 @@ export function TeamsConsole() {
         />
       </label>
       <label>
-        Password (defaults to Login ID)
+        Password (defaults to Login ID@2026)
         <input
           name="password"
           value={newPassword}
@@ -259,7 +259,7 @@ export function TeamsConsole() {
             setNewPassword(e.target.value);
             setIsManualPassword(true);
           }}
-          placeholder="e.g. code_warriors"
+          placeholder="e.g. code_warriors@2026"
         />
       </label>
       <label>Captain name<input name="captain" required placeholder="Captain Name"/></label>
