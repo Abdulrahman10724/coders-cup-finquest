@@ -14,6 +14,7 @@ from app.finance.calculations import BorrowerRule, FinancialValidationError, Sce
 from app.round_two.allocation_policy import (
     affordability_evaluation,
     require_active_scoring_content,
+    sealing_availability,
 )
 from app.round_two.compliance import evaluate_compliance, financial_ranking_key
 from app.round_two.financial_engine import RoundTwoFinancialError, evaluate_portfolio
@@ -593,9 +594,15 @@ class FinanceRepository:
             raise HTTPException(409, {"code": "ALREADY_FINALIZED", "message": "This Round 2 contract has already been finalized."})
         if session["status"] != "active":
             raise HTTPException(409, {"code": "ROUND_EXPIRED", "message": "The official Round 2 session has expired."})
+        public = scenario["public_content"]
+        # Hard gate, checked first: only content published for the active
+        # 40/40/20 scorer may be sealed. Nothing is written on refusal.
+        private_payload = self._private_payload(scenario)
+        require_active_scoring_content(
+            public, private_payload, (str(item["id"]) for item in self._public_borrowers(scenario)),
+        )
         decisions = draft.get("decisions") or []
         self._validate_workspace_decisions(scenario, decisions, final=True)
-        public = scenario["public_content"]
         try:
             portfolio = evaluate_portfolio(self._public_borrowers(scenario), decisions, public["financial_rules"])
         except RoundTwoFinancialError as exc:
@@ -609,16 +616,6 @@ class FinanceRepository:
             else:
                 code = "INVALID_ALLOCATION"
             raise HTTPException(422, {"code": code, "message": message}) from exc
-        private = self.connection.execute(
-            "select private_payload from private.competition_content_private where content_version_id=%s",
-            (scenario["content_version_id"],),
-        ).fetchone()
-        # Hard gate: only content published for the active 40/40/20 scorer may be sealed.
-        require_active_scoring_content(
-            public,
-            private["private_payload"] if private else None,
-            (str(item["id"]) for item in self._public_borrowers(scenario)),
-        )
         # Payment burden above the published ceiling is a soft, scored risk signal
         # under the active policy: it is recorded, never a finalization blocker.
         affordability = affordability_evaluation(
@@ -626,12 +623,12 @@ class FinanceRepository:
             public["financial_rules"],
             blocks_finalization=False,
         )
-        compliance = evaluate_compliance(decisions, private["private_payload"]["organizer_truth"])
+        compliance = evaluate_compliance(decisions, private_payload["organizer_truth"])
         benchmark = compute_round2_benchmark_evaluation(
             decisions=decisions,
             borrowers=public["borrowers"],
-            organizer_benchmarks=private["private_payload"]["organizer_benchmarks"],
-            organizer_truth=private["private_payload"]["organizer_truth"],
+            organizer_benchmarks=private_payload["organizer_benchmarks"],
+            organizer_truth=private_payload["organizer_truth"],
         )
         final_score, score_breakdown = compute_round2_evaluation(
             portfolio_evaluation=self._json_safe(portfolio),
@@ -746,16 +743,31 @@ class FinanceRepository:
                 "score_persistence_status": score_result["status"],
                 "round3_assignment_sync": sync_result}
 
+    def _private_payload(self, scenario: dict) -> dict | None:
+        row = self.connection.execute(
+            "select private_payload from private.competition_content_private where content_version_id=%s",
+            (scenario["content_version_id"],),
+        ).fetchone()
+        return row["private_payload"] if row else None
+
     def bootstrap(self) -> dict:
         scenario = self.scenario()
         session = self.session(scenario)
         draft = self.draft(create=True)
+        sealing = None
+        if scenario.get("schema_version") == "round2-scenario-v2":
+            sealing = sealing_availability(
+                scenario["public_content"],
+                self._private_payload(scenario),
+                (str(item["id"]) for item in self._public_borrowers(scenario)),
+            )
         return {
             "schema_version": "round2-bootstrap-v1",
             "scenario": scenario,
             "session": session,
             "draft": draft,
             "contract": self.contract(),
+            "sealing": sealing,
         }
 
     def handoff(self) -> dict:

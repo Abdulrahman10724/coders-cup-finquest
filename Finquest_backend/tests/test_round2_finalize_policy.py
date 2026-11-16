@@ -541,3 +541,85 @@ def test_authored_v3_scenario_is_publishable_for_active_scorer(authored):
     assert set(authored.private["organizer_truth"]) == set(keys)
     assert "organizer_benchmarks" not in authored.public and "organizer_truth" not in authored.public
     require_active_scoring_content(authored.public, authored.private, keys)
+
+
+def test_bootstrap_sealing_flag_is_participant_safe(authored):
+    from app.round_two.allocation_policy import sealing_availability
+
+    keys = [item["key"] for item in authored.public["borrowers"]]
+    ready = sealing_availability(authored.public, authored.private, keys)
+    assert ready == {"available": True, "code": None, "message": None}
+    blocked = sealing_availability(_legacy_public(authored), authored.private, keys)
+    assert blocked["available"] is False
+    assert blocked["code"] == "SCENARIO_VERSION_UNSUPPORTED"
+    # Only the flag/code/message leave the server — never benchmarks or truth.
+    assert set(blocked) == {"available", "code", "message"}
+
+
+def test_v3_is_selected_by_the_publisher_with_its_own_borrowers(monkeypatch, authored):
+    """Simulate the admin publish path end-to-end without touching Supabase."""
+    from app.content.loader import publication_plan
+    from app.core.config import Settings
+    from scripts import content as publisher
+
+    items = load_content(CONTENT)
+    plan = publication_plan(items)
+    entries = plan["items"] if isinstance(plan, dict) else plan
+    publishing = {(item["key"], item["version"]) for item in entries if item["action"] == "publish"}
+    assert ("round-2-treasury-400-test", 3) in publishing
+
+    # v3 must not reuse the borrower ids already published with v2, or the
+    # publisher's "on conflict(id) do nothing" would leave v3 with no borrowers.
+    legacy_v2_ids = {f"66000000-0000-4000-8000-00000000000{i}" for i in range(1, 7)}
+    v3_ids = {item["id"] for item in authored.public["borrowers"]}
+    assert len(v3_ids) == 6 and not (v3_ids & legacy_v2_ids)
+
+    class Bucket:
+        def download(self, _target): raise FileNotFoundError
+        def upload(self, *_args, **_kwargs): return None
+
+    class Storage:
+        def from_(self, _name): return Bucket()
+
+    class Client:
+        storage = Storage()
+
+    executed: list[tuple[str, tuple]] = []
+
+    class Conn:
+        def __enter__(self): return self
+        def __exit__(self, *_exc): return False
+        def execute(self, query, params=()):
+            q = " ".join(query.split())
+            executed.append((q, params))
+            if q.startswith("select id,checksum from public.competition_content_versions"):
+                match = next(i for i in items if i.key == params[0] and i.version == params[1])
+                return Result({"id": match.id, "checksum": match.checksum})
+            if q.startswith("select id from public.rounds"):
+                return Result(None)
+            if q.startswith("select round_id,storage_path,version,sha256 from public.datasets"):
+                match = next(i for i in items if i.id == params[0])
+                inserted = next(p for qq, p in executed if qq.startswith("insert into public.datasets") and p[0] == params[0])
+                return Result({"round_id": inserted[2], "storage_path": inserted[3], "version": match.version, "sha256": inserted[9]})
+            if q.startswith("select id from public.challenges where slug"):
+                return Result(None)
+            if q.startswith("select c.id,c.round_id from public.challenges"):
+                return Result({"id": params[0], "round_id": uuid4()})
+            return Result(None)
+
+    monkeypatch.setattr(publisher, "create_client", lambda *_a, **_k: Client())
+    monkeypatch.setattr(publisher, "_database", lambda _settings: Conn())
+    settings = Settings(supabase_url="https://projref.supabase.co", supabase_secret_key="x",
+                        database_url="postgresql://local/test")
+    published = publisher.publish(settings, items, "projref")
+    assert {"key": "round-2-treasury-400-test", "version": 3, "id": str(authored.id)} in published
+
+    archived = [p for q, p in executed if q.startswith("update public.competition_content_versions set state='archived'")]
+    assert ("round-2-treasury-400-test", authored.id) in archived  # the live v2 gets archived
+    scenario_rows = [p for q, p in executed if q.startswith("insert into public.financial_scenarios")]
+    assert [row[0] for row in scenario_rows] == [authored.id]
+    borrower_rows = [p for q, p in executed if q.startswith("insert into public.financial_borrowers")]
+    assert {str(row[0]) for row in borrower_rows} == v3_ids
+    assert {row[1] for row in borrower_rows} == {authored.id}
+    private_rows = [p for q, p in executed if q.startswith("insert into private.competition_content_private") and p[0] == authored.id]
+    assert set(private_rows[0][1].obj) >= {"organizer_benchmarks", "organizer_truth"}

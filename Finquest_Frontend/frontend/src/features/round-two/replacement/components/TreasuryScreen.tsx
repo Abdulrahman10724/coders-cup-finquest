@@ -32,6 +32,8 @@ interface TreasuryScreenProps {
   onBackToCouncil?: () => void;
   onSealPortfolio: () => Promise<boolean>;
   sealError?: string;
+  /** Set when the server reports the published content cannot be sealed yet. */
+  sealBlockedMessage?: string | null;
   round3Access?: { can_access: boolean } | null;
   round3AccessStatus?: 'idle' | 'checking' | 'granted' | 'locked' | 'error';
   onRetryRound3Access?: () => void;
@@ -126,6 +128,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   onJumpToCouncilFolder,
   onSealPortfolio,
   sealError = '',
+  sealBlockedMessage = null,
   round3Access = null,
   round3AccessStatus = 'idle',
   onRetryRound3Access,
@@ -182,11 +185,12 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
     return status !== 'Approved' && status !== 'Rejected';
   });
 
-  const canSealPortfolio =
+  const decisionsReady =
     unreviewedBorrowers.length === 0 &&
     !isOverBudget &&
     borrowersAboveRequest.length === 0 &&
     !gameState.portfolioSealed;
+  const canSealPortfolio = decisionsReady && !sealBlockedMessage;
 
   const handleConfirmFinalSeal = () => {
     if (sealBusy || gameState.portfolioSealed) return;
@@ -688,7 +692,13 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                 </div>
               )}
 
-              {sealError ? (
+              {sealBlockedMessage && !gameState.portfolioSealed ? (
+                <div role="status" className="mt-2 rounded border border-[#D9B45F] bg-[#2A1D17] px-3 py-2 text-[14px] text-[#F3EEE2]">
+                  <strong className="text-[#D9B45F]">Sealing unavailable:</strong> {sealBlockedMessage}
+                </div>
+              ) : null}
+
+              {sealError && sealError !== sealBlockedMessage ? (
                 <div role="alert" className="mt-2 rounded border border-[#D9B45F] bg-[#2A1D17] px-3 py-2 text-[14px] text-[#F3EEE2]">
                   <strong className="text-[#D9B45F]">Seal failed:</strong> {sealError}
                 </div>

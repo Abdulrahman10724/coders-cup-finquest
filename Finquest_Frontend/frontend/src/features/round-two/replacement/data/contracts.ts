@@ -79,6 +79,8 @@ export interface RoundTwoBootstrap {
   session: { id: string; started_at: string; ends_at: string; status: "active" | "expired" | "finalized"; server_now: string };
   draft: RoundTwoBackendDraft;
   contract: RoundTwoReceipt | null;
+  /** Server readiness flag: false when the published content cannot be sealed. */
+  sealing?: { available: boolean; code: string | null; message: string | null } | null;
 }
 
 export const MAP_COLUMN_TITLES: Record<MapColumnIndex, string> = {
