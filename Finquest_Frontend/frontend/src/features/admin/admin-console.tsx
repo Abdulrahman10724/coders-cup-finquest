@@ -76,8 +76,13 @@ export function TeamsConsole() {
   const [showDetailPassword, setShowDetailPassword] = useState(false);
   const [copiedPassword, setCopiedPassword] = useState(false);
   const [revealedTeamIds, setRevealedTeamIds] = useState<Record<string, boolean>>({});
+  const [showAllPasswords, setShowAllPasswords] = useState(false);
   const [copiedTeamId, setCopiedTeamId] = useState("");
+  const [resetTarget, setResetTarget] = useState<AdminTeam | null>(null);
+  const [resetPasswordInput, setResetPasswordInput] = useState("");
+  const [resetShowPassword, setResetShowPassword] = useState(true);
   const detailPanelRef = useRef<HTMLElement | null>(null);
+  const resetPanelRef = useRef<HTMLElement | null>(null);
   const [newTeamName, setNewTeamName] = useState("");
   const [newLoginId, setNewLoginId] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -160,15 +165,37 @@ export function TeamsConsole() {
       setError(e instanceof Error?e.message:"Could not create team.");
     }
   }
-  async function reset(team:AdminTeam){
-    if(!confirm(`Rotate ${team.name}'s login password? Existing issued credentials will stop working.`))return;
-    try{
-      const rotated = await adminApi.resetCredentials(team.id);
+  function reset(team: AdminTeam) {
+    setError("");
+    setResetTarget(team);
+    setResetPasswordInput(team.login_id ? `${team.login_id}@2026` : "");
+    setResetShowPassword(true);
+    setTimeout(() => resetPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  }
+
+  async function submitResetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetTarget) return;
+    const nextPassword = resetPasswordInput.trim();
+    if (nextPassword.length < 6) {
+      setError("New password must be at least 6 characters long.");
+      return;
+    }
+    setError("");
+    setBusy(resetTarget.id);
+    try {
+      const rotated = await adminApi.resetCredentials(resetTarget.id, nextPassword);
       setIssue(rotated);
-      setDetail(prev => prev && prev.id === team.id ? { ...prev, team_password: rotated.temporary_password, rotated_at: new Date().toISOString() } : prev);
+      setNotice(`Updated password for ${resetTarget.name}.`);
+      setRevealedTeamIds(prev => ({ ...prev, [resetTarget.id]: true }));
+      setDetail(prev => prev && prev.id === resetTarget.id ? { ...prev, team_password: rotated.temporary_password, rotated_at: new Date().toISOString() } : prev);
+      setResetTarget(null);
+      setResetPasswordInput("");
       await load();
-    }catch(e){
-      setError(e instanceof Error?e.message:"Reset failed.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Reset failed.");
+    } finally {
+      setBusy("");
     }
   }
   async function inspect(team:AdminTeam){
@@ -294,6 +321,51 @@ export function TeamsConsole() {
       <label>Contact email (optional)<input name="contact_email" type="email" placeholder="captain@example.com"/></label>
       <button className="button button-gold">Create & issue credentials</button>
     </form>
+    {resetTarget ? (
+      <section className="admin-panel" ref={resetPanelRef}>
+        <div className="admin-toolbar">
+          <h2>Set new password for {resetTarget.name}</h2>
+          <button type="button" onClick={() => { setResetTarget(null); setResetPasswordInput(""); }}>Cancel</button>
+        </div>
+        <form onSubmit={submitResetPassword} style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "end" }}>
+          <label style={{ flex: "1 1 320px" }}>
+            New password (min 6 characters · Login ID: {resetTarget.login_id ?? "—"})
+            <div className="detail-password-row" style={{ width: "100%" }}>
+              <input
+                name="new_password"
+                type={resetShowPassword ? "text" : "password"}
+                required
+                minLength={6}
+                maxLength={128}
+                value={resetPasswordInput}
+                onChange={(e) => setResetPasswordInput(e.target.value)}
+                placeholder="Enter new password"
+                style={{ flex: "1 1 220px" }}
+              />
+              <button
+                type="button"
+                onClick={() => setResetShowPassword(prev => !prev)}
+                aria-label={resetShowPassword ? "Hide password" : "Show password"}
+              >
+                {resetShowPassword ? <EyeOff size={13}/> : <Eye size={13}/>}
+                {resetShowPassword ? "Hide" : "Show"}
+              </button>
+              {resetTarget.login_id ? (
+                <button
+                  type="button"
+                  onClick={() => setResetPasswordInput(`${resetTarget.login_id}@2026`)}
+                >
+                  Use {resetTarget.login_id}@2026
+                </button>
+              ) : null}
+            </div>
+          </label>
+          <button className="button button-gold" disabled={busy === resetTarget.id}>
+            <KeyRound size={14}/>{busy === resetTarget.id ? "Saving..." : "Save new password"}
+          </button>
+        </form>
+      </section>
+    ) : null}
     {detail?(
       <section className="admin-panel" ref={detailPanelRef}>
         <div className="admin-toolbar">
@@ -352,9 +424,37 @@ export function TeamsConsole() {
                     <Clipboard size={13}/>
                     {copiedPassword ? "Copied" : "Copy"}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const teamObj = teams.find(t => t.id === detail.id) || {
+                        id: String(detail.id),
+                        name: String(detail.name),
+                        login_id: detail.login_id ? String(detail.login_id) : null,
+                      } as AdminTeam;
+                      reset(teamObj);
+                    }}
+                  >
+                    <KeyRound size={13}/>Change
+                  </button>
                 </div>
               ) : (
-                <span style={{ color: "#9c9487" }}>Not recorded (use Reset to generate and view)</span>
+                <div className="detail-password-row">
+                  <span style={{ color: "#9c9487" }}>Not recorded</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const teamObj = teams.find(t => t.id === detail.id) || {
+                        id: String(detail.id),
+                        name: String(detail.name),
+                        login_id: detail.login_id ? String(detail.login_id) : null,
+                      } as AdminTeam;
+                      reset(teamObj);
+                    }}
+                  >
+                    <KeyRound size={13}/>Set Password
+                  </button>
+                </div>
               )}
             </dd>
           </div>
@@ -375,6 +475,14 @@ export function TeamsConsole() {
         <label><Search/>Search teams<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filter by name or login ID..."/></label>
         <button><Search/>Search</button>
         <button type="button" onClick={()=>void load()}><RefreshCw/>Refresh</button>
+        <button
+          type="button"
+          onClick={() => setShowAllPasswords(prev => !prev)}
+          title={showAllPasswords ? "Mask all team passwords" : "Reveal all stored team passwords"}
+        >
+          {showAllPasswords ? <EyeOff size={14}/> : <Eye size={14}/>}
+          {showAllPasswords ? "Hide All Passwords" : "Show All Passwords"}
+        </button>
         {teams.length > 0 ? (
           <button
             type="button"
@@ -400,7 +508,8 @@ export function TeamsConsole() {
             <tr>
               <th>Team</th>
               <th>Status</th>
-              <th>Login &amp; Password</th>
+              <th>Login ID</th>
+              <th>Password</th>
               <th>Captain</th>
               <th>Members</th>
               <th>R1</th>
@@ -410,23 +519,24 @@ export function TeamsConsole() {
             </tr>
           </thead>
           <tbody>
-            {teams.map(team=>(
+            {teams.map(team=>{
+              const isRevealed = showAllPasswords || Boolean(revealedTeamIds[team.id]);
+              return (
               <tr key={team.id}>
                 <td><strong>{team.name}</strong><small>Registered {date(team.created_at)}</small></td>
                 <td>{team.status}</td>
+                <td><strong>{team.login_id??"Legacy account"}</strong><small>{team.login_status}</small></td>
                 <td>
-                  <strong>{team.login_id??"Legacy account"}</strong>
-                  <small>{team.login_status}</small>
                   {team.team_password ? (
-                    <div className="table-password-inline">
-                      <code>{revealedTeamIds[team.id] ? team.team_password : "••••••••"}</code>
+                    <div className="table-password-inline" style={{ marginTop: 0 }}>
+                      <code>{isRevealed ? team.team_password : "••••••••"}</code>
                       <button
                         type="button"
-                        onClick={() => setRevealedTeamIds(prev => ({ ...prev, [team.id]: !prev[team.id] }))}
-                        title={revealedTeamIds[team.id] ? "Hide password" : "Show password"}
+                        onClick={() => setRevealedTeamIds(prev => ({ ...prev, [team.id]: !isRevealed }))}
+                        title={isRevealed ? "Hide password" : "Show password"}
                       >
-                        {revealedTeamIds[team.id] ? <EyeOff size={11}/> : <Eye size={11}/>}
-                        {revealedTeamIds[team.id] ? "Hide" : "Show"}
+                        {isRevealed ? <EyeOff size={11}/> : <Eye size={11}/>}
+                        {isRevealed ? "Hide" : "Show"}
                       </button>
                       <button
                         type="button"
@@ -442,7 +552,15 @@ export function TeamsConsole() {
                       </button>
                     </div>
                   ) : (
-                    <small>Reset to view password</small>
+                    <button
+                      type="button"
+                      onClick={() => reset(team)}
+                      disabled={!team.login_id || busy === team.id}
+                      style={{ minHeight: 26, padding: "3px 8px", fontSize: 11 }}
+                      title="Set a new password so it can be viewed and copied"
+                    >
+                      <KeyRound size={11}/>Set password
+                    </button>
                   )}
                 </td>
                 <td>{team.captain??"—"}<small>{team.captain_email}</small></td>
@@ -455,7 +573,7 @@ export function TeamsConsole() {
                     <button onClick={()=>void inspect(team)} disabled={busy===team.id} title="View team details and members">
                       <UserRoundCheck size={12}/>Details
                     </button>
-                    <button onClick={()=>void reset(team)} disabled={!team.login_id||busy===team.id} title="Rotate team password">
+                    <button onClick={()=>reset(team)} disabled={!team.login_id||busy===team.id} title="Set a new password for this team">
                       <KeyRound size={12}/>Reset
                     </button>
                     <button onClick={()=>void toggle(team)} disabled={busy===team.id} title="Suspend or reactivate team access">
@@ -480,7 +598,8 @@ export function TeamsConsole() {
                   </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
         {!teams.length&&!error?<p className="admin-empty">No teams match this search.</p>:null}

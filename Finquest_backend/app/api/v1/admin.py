@@ -3,15 +3,15 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_database
 from app.core.security import AuthenticatedUser, get_current_user
 from app.repositories.admin import AdminRepository, ROLE_PERMISSIONS
 from app.schemas.admin import (
-    AdminIdentity, AnnouncementCreate, CompetitionTimerCommand, CredentialIssue, EvaluationWrite,
-    RoundControlCommand, RoundSwitchCommand,
+    AdminIdentity, AnnouncementCreate, CompetitionTimerCommand, CredentialIssue, CredentialResetRequest,
+    EvaluationWrite, RoundControlCommand, RoundSwitchCommand,
     ScheduleWrite, ScoreReconciliationRequest, TeamAdminSummary, TeamCreate, TeamStatusWrite,
 )
 from app.services.credentials import (
@@ -114,12 +114,18 @@ def create_team(
 
 @router.post("/teams/{team_id}/credentials/reset", response_model=CredentialIssue)
 def reset_credentials(
-    team_id: UUID, repo: AdminRepository = Depends(admin_repository),
+    team_id: UUID,
+    payload: CredentialResetRequest | None = Body(default=None),
+    repo: AdminRepository = Depends(admin_repository),
     settings: Settings = Depends(get_settings),
 ):
     repo.require("credentials.write")
     account = repo.credential_account(team_id, lock=True)
-    password = generate_temporary_password()
+    password = (
+        payload.password.strip()
+        if payload and payload.password and payload.password.strip()
+        else generate_temporary_password()
+    )
     CredentialService(settings).rotate_password(account["auth_user_id"], password)
     repo.credential_rotated(team_id, issued_password_enc=encrypt_team_password(password, settings))
     return {"team_id": team_id, "team_name": account["team_name"], "login_id": account["login_id"],

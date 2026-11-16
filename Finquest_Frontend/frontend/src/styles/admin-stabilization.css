@@ -2,7 +2,7 @@
 .admin-toolbar { flex-wrap: wrap; }
 .admin-table-wrap { overflow-x: auto; max-width: 100%; }
 .admin-table-wrap th, .admin-table-wrap td { padding: 10px 8px; }
-.admin-table-wrap td:first-child, .admin-table-wrap td:nth-child(4) {
+.admin-table-wrap td:first-child, .admin-table-wrap td:nth-child(5) {
   white-space: normal;
   min-width: 140px;
   max-width: 220px;

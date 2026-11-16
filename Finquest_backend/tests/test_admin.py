@@ -287,3 +287,46 @@ def test_teams_list_decrypts_password_for_organizer_and_hides_for_support():
     sup_rows = teams_endpoint(search=None, status=None, limit=200, offset=0, repo=StubListRepo("support"), settings=settings)
     assert "issued_password_enc" not in sup_rows[0]
     assert sup_rows[0]["team_password"] is None
+
+
+def test_reset_credentials_supports_custom_password_and_random_fallback(monkeypatch):
+    from app.api.v1.admin import reset_credentials
+    from app.schemas.admin import CredentialResetRequest
+    from app.services.credentials import CredentialService, decrypt_team_password
+
+    rotated_calls = []
+
+    def fake_rotate(self, auth_user_id, password):
+        rotated_calls.append((auth_user_id, password))
+
+    monkeypatch.setattr(CredentialService, "rotate_password", fake_rotate)
+
+    class StubResetRepo:
+        def __init__(self):
+            self.stored = []
+
+        def require(self, _cap):
+            return None
+
+        def credential_account(self, _team_id, lock=False):
+            return {"team_name": "Rafay", "login_id": "rafay", "auth_user_id": uuid4()}
+
+        def credential_rotated(self, team_id, issued_password_enc=None):
+            self.stored.append((team_id, issued_password_enc))
+            return {}
+
+    repo = StubResetRepo()
+    settings = Settings(supabase_service_role_key="test-service-role-key-secret")
+    tid = uuid4()
+
+    custom = reset_credentials(tid, payload=CredentialResetRequest(password="  CustomPass@99  "), repo=repo, settings=settings)
+    assert custom["temporary_password"] == "CustomPass@99"
+    assert rotated_calls[-1][1] == "CustomPass@99"
+    assert decrypt_team_password(repo.stored[-1][1], settings) == "CustomPass@99"
+
+    fallback = reset_credentials(tid, payload=None, repo=repo, settings=settings)
+    assert len(fallback["temporary_password"]) == 20
+    assert decrypt_team_password(repo.stored[-1][1], settings) == fallback["temporary_password"]
+
+    with pytest.raises(ValidationError):
+        CredentialResetRequest(password="short")
