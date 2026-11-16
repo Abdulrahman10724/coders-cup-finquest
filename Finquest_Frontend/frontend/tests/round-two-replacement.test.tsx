@@ -63,6 +63,9 @@ describe("Round 2 replacement frontend", () => {
     fireEvent.click(borrowerFolder);
 
     expect(await screen.findByRole("navigation", { name: "Borrower investigation views" })).toBeVisible();
+    const background = screen.getByRole("region", { name: "Background: Elara Vance" });
+    expect(background).toHaveTextContent("Weasleys' Wizard Wheezes");
+    expect(background).toHaveTextContent("110 G");
     fireEvent.click(screen.getByRole("button", { name: "Map" }));
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(screen.getByRole("button", { name: /Elara Vance Owns Silverleaf Looms/i })).toBeVisible();

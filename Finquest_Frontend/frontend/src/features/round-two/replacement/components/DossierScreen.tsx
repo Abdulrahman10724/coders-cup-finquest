@@ -14,6 +14,7 @@ import {
 } from '../data/contracts';
 import { BorrowerWorkspaceState } from '../types/gameState';
 import { playDocumentMove } from '../lib/soundEffects';
+import { getBorrowerStory } from '../lib/borrowerStories';
 
 interface DossierScreenProps {
   borrower: BorrowerScenario;
@@ -472,6 +473,7 @@ export const DossierScreen: React.FC<DossierScreenProps> = ({
     const paneKey = isComparisonPane ? `compare-${doc.id}` : `main-${doc.id}`;
     const isPinned = borrowerState.pinnedDocIds.includes(doc.id);
     const isPetition = doc.tab === 'Loan Petition';
+    const story = getBorrowerStory(borrower.id);
 
     return (
       <article
@@ -575,6 +577,22 @@ export const DossierScreen: React.FC<DossierScreenProps> = ({
 
         {/* Scrollable Full-Page Document Body on Light #EADFC4 Parchment (16px minimum body text) */}
         <div className="flex-1 overflow-y-auto px-7 py-5 space-y-5 text-[#1B1612] text-[16px] leading-relaxed">
+          {/* Borrower background story (Loan Petition only, so it is the first thing read) */}
+          {isPetition && !isComparisonPane && story ? (
+            <section
+              aria-label={`Background: ${borrower.fullName}`}
+              className="rounded border border-[#7A5824]/35 bg-[#DFCFAF]/70 px-4 py-3"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                <h2 className="font-display text-sm font-bold uppercase tracking-[0.14em] text-[#6B2327]">Background</h2>
+                <span className="text-[13px] font-mono text-[#433528]">
+                  Organization: <strong className="text-[#1B1612]">{story.organization}</strong>
+                </span>
+              </div>
+              <p className="mt-1.5 font-serif text-[15px] leading-relaxed text-[#1B1612]">{story.story}</p>
+            </section>
+          ) : null}
+
           {/* Document Preamble / Intro Paragraph */}
           <p className="font-serif text-[16px] text-[#1B1612] leading-relaxed">
             {doc.introText}
