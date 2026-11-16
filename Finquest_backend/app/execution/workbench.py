@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import hashlib
+import json
 import os
 from pathlib import Path
+from queue import Empty, Full, Queue
 import re
 import shutil
 import subprocess
@@ -13,6 +16,8 @@ import tempfile
 import threading
 import time
 from uuid import uuid4
+
+from fastapi import HTTPException
 
 from app.core.config import Settings
 from app.execution.limits import ExecutionLimits
@@ -453,10 +458,35 @@ def _setup_resilient_environment():
             sys.modules["numpy"] = np_shim
 
 def _finquest_bootstrap():
-    work_dir = os.environ.get("FINQUEST_WORKDIR", "/outputs")
-    datasets_dir = os.environ.get("FINQUEST_DATASETS_DIR", "/datasets")
-    sink_dir = os.environ.get("FINQUEST_ARTIFACT_SINK", "")
-    script_path = os.environ.get("FINQUEST_USER_SCRIPT", "/workspace/user_pipeline.py")
+    if "--warm-worker" in sys.argv:
+        import json as _json
+        _setup_resilient_environment()
+        line = sys.stdin.readline()
+        if not line:
+            raise SystemExit(0)
+        try:
+            payload = _json.loads(line)
+        except Exception:
+            raise SystemExit(1)
+        work_dir = payload.get("work_dir", "/outputs")
+        datasets_dir = payload.get("datasets_dir", "/datasets")
+        sink_dir = payload.get("sink_dir", "")
+        script_path = payload.get("script_path", "/workspace/user_pipeline.py")
+        tmp_dir = payload.get("tmp_dir", "")
+        if tmp_dir:
+            for k in ("HOME", "TMPDIR", "TEMP", "TMP"):
+                os.environ[k] = tmp_dir
+            os.environ["MPLCONFIGDIR"] = os.path.join(tmp_dir, "matplotlib")
+        os.environ["FINQUEST_WORKDIR"] = work_dir
+        os.environ["FINQUEST_DATASETS_DIR"] = datasets_dir
+        os.environ["FINQUEST_ARTIFACT_SINK"] = sink_dir
+        os.environ["FINQUEST_USER_SCRIPT"] = script_path
+    else:
+        work_dir = os.environ.get("FINQUEST_WORKDIR", "/outputs")
+        datasets_dir = os.environ.get("FINQUEST_DATASETS_DIR", "/datasets")
+        sink_dir = os.environ.get("FINQUEST_ARTIFACT_SINK", "")
+        script_path = os.environ.get("FINQUEST_USER_SCRIPT", "/workspace/user_pipeline.py")
+        _setup_resilient_environment()
 
     os.makedirs(work_dir, exist_ok=True)
     seeded_inputs = set()
@@ -486,8 +516,8 @@ def _finquest_bootstrap():
                     seeded_inputs.add("gringotts_ledger_r1.csv")
 
     os.chdir(work_dir)
-    sys.path.insert(0, work_dir)
-    _setup_resilient_environment()
+    if work_dir not in sys.path:
+        sys.path.insert(0, work_dir)
 
     exit_code = 0
     try:
@@ -536,11 +566,28 @@ def _finquest_bootstrap():
             if copied >= 5:
                 break
 
-    raise SystemExit(exit_code)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(exit_code)
 
 if __name__ == "__main__":
     _finquest_bootstrap()
 '''
+
+
+def _fast_link_or_copy(src: Path, dst: Path) -> None:
+    if dst.exists():
+        return
+    try:
+        os.link(src, dst)
+        return
+    except OSError:
+        pass
+    shutil.copyfile(src, dst)
+    try:
+        dst.chmod(0o444)
+    except OSError:
+        pass
 
 
 def ensure_default_round1_dataset(datasets_dir: Path) -> None:
@@ -549,15 +596,11 @@ def ensure_default_round1_dataset(datasets_dir: Path) -> None:
     existing_csvs = [p for p in datasets_dir.iterdir() if p.is_file() and p.suffix.lower() == ".csv"]
     ledger_target = datasets_dir / "gringotts_ledger_r1.csv"
     if not ledger_target.exists():
-        if existing_csvs:
-            shutil.copyfile(existing_csvs[0], ledger_target)
-        else:
-            shutil.copyfile(BUNDLED_R1_LEDGER, ledger_target)
-        ledger_target.chmod(0o444)
+        source_csv = existing_csvs[0] if existing_csvs else BUNDLED_R1_LEDGER
+        _fast_link_or_copy(source_csv, ledger_target)
     alias_target = datasets_dir / "dataset_1.csv"
     if not alias_target.exists():
-        shutil.copyfile(ledger_target, alias_target)
-        alias_target.chmod(0o444)
+        _fast_link_or_copy(ledger_target, alias_target)
 
 
 def prepare_execution_workspace(
@@ -585,6 +628,108 @@ def prepare_execution_workspace(
     harness.chmod(0o444)
 
 
+class _WarmProcessPool:
+    """Maintains pre-warmed single-use Python subprocesses with pandas/numpy pre-imported."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._queue: Queue[subprocess.Popen] = Queue(maxsize=16)
+        self._harness_path: Path | None = None
+        self._replenishing = False
+
+    def _ensure_harness_file(self) -> Path:
+        if self._harness_path is not None and self._harness_path.is_file():
+            return self._harness_path
+        with self._lock:
+            if self._harness_path is not None and self._harness_path.is_file():
+                return self._harness_path
+            shared_dir = Path(tempfile.gettempdir()) / "finquest-shared-runtime"
+            shared_dir.mkdir(parents=True, exist_ok=True)
+            digest = hashlib.sha256(_HARNESS_SCRIPT.encode("utf-8")).hexdigest()[:12]
+            harness_file = shared_dir / f"warm_harness_{digest}.py"
+            harness_file.write_text(_HARNESS_SCRIPT, encoding="utf-8", newline="\n")
+            self._harness_path = harness_file
+            return harness_file
+
+    def _base_env(self) -> dict[str, str]:
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONHASHSEED": "0",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONUNBUFFERED": "1",
+            "PYTHONIOENCODING": "utf-8",
+            "OPENBLAS_NUM_THREADS": "1",
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "NUMEXPR_NUM_THREADS": "1",
+        }
+        if "PYTHONPATH" in os.environ:
+            env["PYTHONPATH"] = os.environ["PYTHONPATH"]
+        if os.name == "nt":
+            for k in ("SystemRoot", "SystemDrive", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA"):
+                if k in os.environ and k not in env:
+                    env[k] = os.environ[k]
+        return env
+
+    def _spawn_one(self) -> subprocess.Popen | None:
+        try:
+            harness = self._ensure_harness_file()
+            return subprocess.Popen(
+                [sys.executable, "-B", str(harness), "--warm-worker"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=self._base_env(),
+            )
+        except Exception:
+            return None
+
+    def _replenish_worker(self, target_size: int) -> None:
+        try:
+            while self._queue.qsize() < target_size:
+                proc = self._spawn_one()
+                if proc is None:
+                    break
+                try:
+                    self._queue.put_nowait(proc)
+                except Full:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                    break
+        finally:
+            with self._lock:
+                self._replenishing = False
+
+    def trigger_replenish(self, target_size: int) -> None:
+        if target_size <= 0:
+            return
+        with self._lock:
+            if self._replenishing or self._queue.qsize() >= target_size:
+                return
+            self._replenishing = True
+        threading.Thread(target=self._replenish_worker, args=(target_size,), daemon=True).start()
+
+    def acquire(self, target_size: int) -> subprocess.Popen | None:
+        while True:
+            try:
+                proc = self._queue.get_nowait()
+            except Empty:
+                self.trigger_replenish(target_size)
+                return None
+            if proc.poll() is None and proc.stdin is not None:
+                self.trigger_replenish(target_size)
+                return proc
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+
+_WARM_POOL = _WarmProcessPool()
+
+
 class LocalPythonSandbox:
     """Isolated Python (`-I -B`) subprocess runner when Docker is unavailable or disabled."""
 
@@ -609,41 +754,65 @@ class LocalPythonSandbox:
         tmp_dir = code_dir.parent / "tmp"
         tmp_dir.mkdir(parents=True, exist_ok=True, mode=0o755)
 
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": str(tmp_dir),
-            "TMPDIR": str(tmp_dir),
-            "TEMP": str(tmp_dir),
-            "TMP": str(tmp_dir),
-            "PYTHONHASHSEED": "0",
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONUNBUFFERED": "1",
-            "PYTHONIOENCODING": "utf-8",
-            "MPLCONFIGDIR": str(tmp_dir / "matplotlib"),
-            "OPENBLAS_NUM_THREADS": "1",
-            "OMP_NUM_THREADS": "1",
-            "MKL_NUM_THREADS": "1",
-            "NUMEXPR_NUM_THREADS": "1",
-            "FINQUEST_WORKDIR": str(work_dir.resolve()),
-            "FINQUEST_DATASETS_DIR": str(datasets_dir.resolve()),
-            "FINQUEST_ARTIFACT_SINK": str(outputs_dir.resolve()),
-            "FINQUEST_USER_SCRIPT": str((code_dir / "user_pipeline.py").resolve()),
-        }
-        if "PYTHONPATH" in os.environ:
-            env["PYTHONPATH"] = os.environ["PYTHONPATH"]
-        if os.name == "nt":
-            for k in ("SystemRoot", "SystemDrive", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA"):
-                if k in os.environ and k not in env:
-                    env[k] = os.environ[k]
+        warm_target = getattr(self.settings, "workbench_warm_pool_size", 3)
+        process = _WARM_POOL.acquire(warm_target) if warm_target > 0 else None
+        if process is not None:
+            try:
+                payload = json.dumps({
+                    "work_dir": str(work_dir.resolve()),
+                    "datasets_dir": str(datasets_dir.resolve()),
+                    "sink_dir": str(outputs_dir.resolve()),
+                    "script_path": str((code_dir / "user_pipeline.py").resolve()),
+                    "tmp_dir": str(tmp_dir.resolve()),
+                }) + "\n"
+                assert process.stdin is not None
+                process.stdin.write(payload.encode("utf-8"))
+                process.stdin.flush()
+                process.stdin.close()
+            except Exception:
+                try:
+                    process.kill()
+                except Exception:
+                    pass
+                process = None
 
-        process = subprocess.Popen(
-            [sys.executable, "-B", str((code_dir / "main.py").resolve())],
-            cwd=str(work_dir.resolve()),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-        )
+        if process is None:
+            env = {
+                "PATH": os.environ.get("PATH", ""),
+                "HOME": str(tmp_dir),
+                "TMPDIR": str(tmp_dir),
+                "TEMP": str(tmp_dir),
+                "TMP": str(tmp_dir),
+                "PYTHONHASHSEED": "0",
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "PYTHONUNBUFFERED": "1",
+                "PYTHONIOENCODING": "utf-8",
+                "MPLCONFIGDIR": str(tmp_dir / "matplotlib"),
+                "OPENBLAS_NUM_THREADS": "1",
+                "OMP_NUM_THREADS": "1",
+                "MKL_NUM_THREADS": "1",
+                "NUMEXPR_NUM_THREADS": "1",
+                "FINQUEST_WORKDIR": str(work_dir.resolve()),
+                "FINQUEST_DATASETS_DIR": str(datasets_dir.resolve()),
+                "FINQUEST_ARTIFACT_SINK": str(outputs_dir.resolve()),
+                "FINQUEST_USER_SCRIPT": str((code_dir / "user_pipeline.py").resolve()),
+            }
+            if "PYTHONPATH" in os.environ:
+                env["PYTHONPATH"] = os.environ["PYTHONPATH"]
+            if os.name == "nt":
+                for k in ("SystemRoot", "SystemDrive", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA"):
+                    if k in os.environ and k not in env:
+                        env[k] = os.environ[k]
+
+            process = subprocess.Popen(
+                [sys.executable, "-B", str((code_dir / "main.py").resolve())],
+                cwd=str(work_dir.resolve()),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+            )
+
         threads = [
             threading.Thread(target=output.consume, args=("stdout", process.stdout), daemon=True),
             threading.Thread(target=output.consume, args=("stderr", process.stderr), daemon=True),
@@ -670,7 +839,7 @@ class LocalPythonSandbox:
                 forced_status = "timed_out"
                 process.kill()
                 break
-            time.sleep(0.01)
+            time.sleep(0.002 if elapsed < 0.05 else 0.008)
 
         try:
             exit_code = process.wait(timeout=3)
@@ -753,6 +922,11 @@ def _safe_cleanup_temp_dir(temp_path: Path | str) -> None:
     p = Path(temp_path)
     if not p.exists():
         return
+    try:
+        shutil.rmtree(p)
+        return
+    except Exception:
+        pass
     for item in p.glob("**/*"):
         try:
             item.chmod(0o777)
@@ -764,8 +938,68 @@ def _safe_cleanup_temp_dir(temp_path: Path | str) -> None:
         pass
 
 
+_NON_DETERMINISTIC_RE = re.compile(r"\b(random|datetime|time\.time|uuid|secrets|urandom)\b")
+_RESULT_CACHE_MAX = 256
+_RESULT_CACHE_TTL_SECONDS = 60.0
+_result_cache: OrderedDict[str, tuple[dict, float]] = OrderedDict()
+_result_cache_lock = threading.Lock()
+
+_semaphores_lock = threading.Lock()
+_concurrency_semaphores: dict[int, threading.BoundedSemaphore] = {}
+_docker_binary_cache: dict[str, tuple[bool, float]] = {}
+
+
+def _get_workbench_semaphore(max_concurrency: int) -> threading.BoundedSemaphore:
+    sem = _concurrency_semaphores.get(max_concurrency)
+    if sem is not None:
+        return sem
+    with _semaphores_lock:
+        sem = _concurrency_semaphores.get(max_concurrency)
+        if sem is None:
+            sem = threading.BoundedSemaphore(max_concurrency)
+            _concurrency_semaphores[max_concurrency] = sem
+        return sem
+
+
+def _has_docker_binary(binary_name: str) -> bool:
+    now = time.monotonic()
+    cached = _docker_binary_cache.get(binary_name)
+    if cached is not None and now - cached[1] < 60.0:
+        return cached[0]
+    found = bool(shutil.which(binary_name))
+    _docker_binary_cache[binary_name] = (found, now)
+    return found
+
+
 def execute_workbench_code(settings: Settings, source_code: str, extra_datasets: list[Path] | None = None) -> dict:
     execution_id = str(uuid4())
+    can_cache = not extra_datasets and not _NON_DETERMINISTIC_RE.search(source_code)
+    cache_key = ""
+    if can_cache:
+        cache_key = hashlib.sha256(
+            f"{settings.execution_runtime_identifier}:{source_code}".encode("utf-8")
+        ).hexdigest()
+        now = time.monotonic()
+        with _result_cache_lock:
+            cached_entry = _result_cache.get(cache_key)
+            if cached_entry is not None:
+                cached_payload, expires_at = cached_entry
+                if now < expires_at:
+                    _result_cache.move_to_end(cache_key)
+                    return {
+                        **cached_payload,
+                        "execution_id": execution_id,
+                    }
+                _result_cache.pop(cache_key, None)
+
+    max_concurrency = getattr(settings, "workbench_max_concurrency", 8)
+    semaphore = _get_workbench_semaphore(max_concurrency)
+    if not semaphore.acquire(timeout=25.0):
+        raise HTTPException(
+            429,
+            "The Python execution workbench is currently handling high traffic. Please retry in a few seconds.",
+        )
+
     temp_root = tempfile.mkdtemp(prefix="finquest-wb-")
     try:
         staging = Path(temp_root)
@@ -777,16 +1011,14 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
         for index, ds_path in enumerate(extra_datasets or [], start=1):
             if ds_path.is_file():
                 target = datasets_dir / f"dataset_{index}{ds_path.suffix.lower()}"
-                shutil.copyfile(ds_path, target)
-                target.chmod(0o444)
+                _fast_link_or_copy(ds_path, target)
 
         prepare_execution_workspace(
             code_dir, datasets_dir, outputs_dir, source_code, include_default_r1_ledger=True
         )
 
         result: SandboxResult | None = None
-        has_docker_binary = bool(shutil.which(settings.sandbox_docker_binary))
-        if has_docker_binary and settings.sandbox_engine in {"docker", "auto"}:
+        if settings.sandbox_engine in {"docker", "auto"} and _has_docker_binary(settings.sandbox_docker_binary):
             docker_sandbox = DockerSandbox(settings)
             try:
                 docker_sandbox.assert_available()
@@ -808,7 +1040,7 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
             result = local_sandbox.run(execution_id, code_dir, datasets_dir, outputs_dir)
 
         exports = collect_inline_exports(outputs_dir) if result.status == "succeeded" else []
-        return {
+        response_payload = {
             "execution_id": execution_id,
             "status": result.status,
             "stdout": result.stdout,
@@ -820,5 +1052,20 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
             "error_category": result.error_category,
             "exported_files": exports,
         }
+        if can_cache and result.status == "succeeded":
+            with _result_cache_lock:
+                _result_cache[cache_key] = (response_payload, time.monotonic() + _RESULT_CACHE_TTL_SECONDS)
+                _result_cache.move_to_end(cache_key)
+                while len(_result_cache) > _RESULT_CACHE_MAX:
+                    _result_cache.popitem(last=False)
+        return response_payload
     finally:
+        semaphore.release()
         _safe_cleanup_temp_dir(temp_root)
+
+
+# Pre-warm initial worker pool in background at module import
+try:
+    _WARM_POOL.trigger_replenish(2)
+except Exception:
+    pass

@@ -1,8 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
 import type { RoundSummary } from "@/types/api";
 
 function getVaultState(
@@ -11,7 +12,14 @@ function getVaultState(
   activeRound?: RoundSummary,
   progressionEnforced = true,
   currentAllowedRound?: number,
+  r1CompletedLocal = false,
 ): "locked" | "active" | "completed" {
+  if (vaultSeq === 1 && r1CompletedLocal) {
+    return "completed";
+  }
+  if (vaultSeq === 1 && roundData && roundData.ends_at && new Date(roundData.ends_at).getTime() <= Date.now()) {
+    return "completed";
+  }
   // Same rule as competition-shell: when ROUND_ACCESS_TEST_MODE turns progression off,
   // every round route is enterable (completed/closed still show as completed).
   if (!progressionEnforced) {
@@ -49,6 +57,17 @@ export function VaultMission({
   progressionEnforced?: boolean;
   currentAllowedRound?: number;
 }) {
+  const [r1CompletedLocal, setR1CompletedLocal] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("finquest_r1_completed_badge") === "true") {
+        setR1CompletedLocal(true);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const ordered = [...rounds].sort((a, b) => a.sequence - b.sequence).slice(0, 3);
 
   // Dynamic vault medallion configuration:
@@ -79,9 +98,18 @@ export function VaultMission({
   ];
 
   const roundNum = activeRound?.sequence ?? 1;
-  const isAwaiting = !activeRound || activeRound.state !== "active";
-  const missionTitle = isAwaiting ? "THE NEXT VAULT REMAINS SEALED" : (activeRound.title ? activeRound.title.toUpperCase() : `VAULT 0${roundNum}`);
-  const missionDesc = isAwaiting
+  const r1RoundData = ordered.find((r) => r.sequence === 1);
+  const r1State = getVaultState(1, r1RoundData, activeRound, progressionEnforced, currentAllowedRound, r1CompletedLocal);
+  const isR1Completed = r1State === "completed";
+  const isAwaiting = !activeRound || activeRound.state !== "active" || (roundNum === 1 && isR1Completed);
+  const missionTitle = (roundNum === 1 && isR1Completed)
+    ? "ROUND 1 AUDIT COMPLETED & SEALED"
+    : isAwaiting
+    ? "THE NEXT VAULT REMAINS SEALED"
+    : (activeRound.title ? activeRound.title.toUpperCase() : `VAULT 0${roundNum}`);
+  const missionDesc = (roundNum === 1 && isR1Completed)
+    ? "Your Round 1 forensic findings have been permanently recorded and sealed in the Gringotts vaults."
+    : isAwaiting
     ? "*Competition organizers have not released another investigation."
     : (activeRound.objective ?? "Analyze the ledger and file your findings.");
   const missionHref = roundNum === 1 ? "/round-1" : roundNum === 2 ? "/round-2" : "/round-3";
@@ -110,7 +138,7 @@ export function VaultMission({
               !isAwaiting ? "badge-active" : "badge-awaiting"
             }`}
           >
-            {isAwaiting ? "Awaiting Release" : "ACTIVE"}
+            {roundNum === 1 && isR1Completed ? "COMPLETED ✓" : isAwaiting ? "Awaiting Release" : "ACTIVE"}
           </span>
         </div>
 
@@ -136,6 +164,15 @@ export function VaultMission({
             <span>ENTER ROUND {roundNum}</span>
             <ArrowRight size={14} aria-hidden="true" />
           </Link>
+        ) : roundNum === 1 && isR1Completed ? (
+          <div
+            className="desk-mission-action"
+            style={{ cursor: "default", opacity: 0.95, gap: "6px" }}
+            aria-label="Round 1 Completed"
+          >
+            <CheckCircle2 size={15} aria-hidden="true" />
+            <span>ROUND 1 COMPLETED</span>
+          </div>
         ) : null}
       </div>
 
@@ -143,10 +180,11 @@ export function VaultMission({
       <div className="desk-vaults-grid" aria-label="Vault Progress Medallions">
         {defaultVaults.map((vault) => {
           const roundData = ordered.find((r) => r.sequence === vault.sequence);
-          const state = getVaultState(vault.sequence, roundData, activeRound, progressionEnforced, currentAllowedRound);
+          const state = getVaultState(vault.sequence, roundData, activeRound, progressionEnforced, currentAllowedRound, r1CompletedLocal);
           const isLocked = state === "locked";
+          const isCompletedR1 = vault.sequence === 1 && state === "completed";
           const displayTitle = isLocked ? "Sealed Vault" : (roundData?.title ?? vault.title);
-          const isInteractive = Boolean(vault.href) && !isLocked;
+          const isInteractive = Boolean(vault.href) && !isLocked && !isCompletedR1;
 
           // DYNAMIC MEDALLION:
           // When locked: shows chained iron padlock medallion (/assets/vault-medallion-03-ultra.png)
@@ -160,7 +198,7 @@ export function VaultMission({
 
           const content = (
             <>
-              <div className={`desk-vault-medallion-wrap ${isLocked ? "chained-lock" : "unlocked"}`}>
+              <div className={`desk-vault-medallion-wrap ${isLocked ? "chained-lock" : "unlocked"}`} style={{ position: "relative" }}>
                 <Image
                   src={medallionSrc}
                   alt={medallionAlt}
@@ -169,13 +207,35 @@ export function VaultMission({
                   priority
                   className={`desk-vault-medallion-img ${isLocked ? "medallion-chained" : "medallion-unlocked"}`}
                 />
+                {state === "completed" ? (
+                  <span
+                    title="Completed & Sealed"
+                    style={{
+                      position: "absolute",
+                      bottom: "2px",
+                      right: "2px",
+                      background: "linear-gradient(135deg, #10b981, #047857)",
+                      color: "#ffffff",
+                      borderRadius: "999px",
+                      width: "26px",
+                      height: "26px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      border: "2px solid #f8cf6a",
+                      boxShadow: "0 2px 8px rgba(0,0,0,0.65)",
+                    }}
+                  >
+                    <CheckCircle2 size={15} />
+                  </span>
+                ) : null}
               </div>
               <strong className="desk-vault-number">
                 Vault {String(vault.sequence).padStart(2, "0")}
               </strong>
               <span className="desk-vault-name">{displayTitle}</span>
               <span className={`desk-vault-status ${state}`}>
-                {isLocked ? "Sealed" : state.charAt(0).toUpperCase() + state.slice(1)}
+                {isLocked ? "Sealed" : state === "completed" ? "✓ Completed" : state.charAt(0).toUpperCase() + state.slice(1)}
               </span>
             </>
           );
@@ -197,8 +257,12 @@ export function VaultMission({
           return (
             <div
               key={vault.sequence}
-              className="desk-vault-card locked"
-              title={`Vault 0${vault.sequence} is currently locked by the competition organizer`}
+              className={`desk-vault-card ${isCompletedR1 ? "completed" : "locked"}`}
+              title={
+                isCompletedR1
+                  ? "Vault 01 audit is completed and permanently sealed"
+                  : `Vault 0${vault.sequence} is currently locked by the competition organizer`
+              }
             >
               {content}
             </div>

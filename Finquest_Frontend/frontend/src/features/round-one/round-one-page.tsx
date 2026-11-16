@@ -8,13 +8,14 @@ import { competitionApi } from "@/lib/api/client";
 import type { Challenge, RoundDetail } from "@/types/api";
 
 export function RoundOnePageClient() {
-  const { rounds, me } = useCompetition();
+  const { rounds, me, refreshRounds } = useCompetition();
   const summary = rounds.find((round) => round.sequence === 1);
   const [detail, setDetail] = useState<RoundDetail>();
 
   const [showCinematic, setShowCinematic] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     try {
+      if (localStorage.getItem("finquest_r1_completed_badge") === "true") return false;
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get("cinematic") === "false") return false;
       return true;
@@ -57,7 +58,7 @@ export function RoundOnePageClient() {
   } as unknown as Challenge : undefined);
   const teamName = me?.team?.name || me?.profile?.display_name || "TEAM 14";
 
-  if (showCinematic) {
+  if (showCinematic && summary?.state !== "completed" && summary?.state !== "closed") {
     return <RoundVisualStory round={1} onComplete={handleCinematicComplete} />;
   }
 
@@ -67,6 +68,7 @@ export function RoundOnePageClient() {
       challenge={challenge}
       teamName={teamName}
       onReplayCinematic={() => setShowCinematic(true)}
+      onRoundCompleted={() => void refreshRounds?.()}
     />
   );
 }

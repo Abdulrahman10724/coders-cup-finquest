@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RoundOneWorkspace } from "@/features/rounds/round-one-workspace";
+import { recomputeQuestionChain, verifyQuestionAnswer, type QuestionItem } from "@/features/round-one/round-one-audit";
 import type { Challenge, ExecutionRecord, ExecutionResult, RoundSummary } from "@/types/api";
 
 const mocks = vi.hoisted(() => ({
@@ -92,5 +93,20 @@ describe("Round I real execution integration", () => {
     await user.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() => expect(mocks.cancel).toHaveBeenCalledWith("execution-1"));
     expect(await screen.findByText("Cancelled")).toBeInTheDocument();
+  });
+
+  it("keeps the frontier question CURRENT when navigating back and enforces explicit submit", () => {
+    const sample: QuestionItem[] = [
+      { number: 1, shortTitle: "Question 1", fullTitle: "Q1", prompt: "", placeholder: "", userAnswer: "45", status: "resolved", thinkingHint: "" },
+      { number: 2, shortTitle: "Question 2", fullTitle: "Q2", prompt: "", placeholder: "", userAnswer: "30", status: "resolved", thinkingHint: "" },
+      { number: 3, shortTitle: "Question 3", fullTitle: "Q3", prompt: "", placeholder: "", userAnswer: "", status: "locked", thinkingHint: "" },
+      { number: 4, shortTitle: "Question 4", fullTitle: "Q4", prompt: "", placeholder: "", userAnswer: "", status: "locked", thinkingHint: "" },
+    ];
+    const chain = recomputeQuestionChain(sample, false);
+    expect(chain.map((q) => q.status)).toEqual(["resolved", "resolved", "current", "locked"]);
+
+    // 2-part questions require both parts before recording
+    expect(verifyQuestionAnswer(5, "OnlyOnePart", "").valid).toBe(false);
+    expect(verifyQuestionAnswer(5, "Part1", "Part2").valid).toBe(true);
   });
 });

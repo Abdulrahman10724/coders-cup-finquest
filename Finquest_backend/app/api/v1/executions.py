@@ -1,7 +1,12 @@
+import asyncio
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+import threading
+import time
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_database
@@ -11,8 +16,41 @@ from app.execution.schemas import (
     ArtifactDownload, ExecutionCreate, ExecutionHistory, ExecutionReadiness, ExecutionRecord, ExecutionResult,
     WorkbenchRunRequest, WorkbenchRunResponse,
 )
+from app.execution.workbench import execute_workbench_code
+from app.repositories.competition import is_round1_closed_cached
 
 router = APIRouter(prefix="/executions", tags=["executions"])
+
+_WORKBENCH_EXECUTOR = ThreadPoolExecutor(max_workers=16, thread_name_prefix="finquest-wb")
+_rate_lock = threading.Lock()
+_user_run_timestamps: dict[UUID, deque[float]] = defaultdict(deque)
+_user_inflight: set[UUID] = set()
+
+
+def _check_workbench_limits(user_id: UUID, settings: Settings) -> None:
+    if is_round1_closed_cached():
+        raise HTTPException(409, "The submission deadline has passed.")
+    now = time.monotonic()
+    limit_per_min = getattr(settings, "workbench_rate_limit_per_minute", 30)
+    with _rate_lock:
+        if user_id in _user_inflight:
+            raise HTTPException(429, "A Python Workbench script is already running for your account.")
+        history = _user_run_timestamps[user_id]
+        while history and history[0] <= now - 60.0:
+            history.popleft()
+        if len(history) >= limit_per_min:
+            raise HTTPException(429, "Too many code executions in a short period. Please wait a few seconds.")
+        history.append(now)
+        _user_inflight.add(user_id)
+        if len(_user_run_timestamps) > 5000:
+            for uid in list(_user_run_timestamps):
+                if not _user_run_timestamps[uid] or _user_run_timestamps[uid][-1] <= now - 60.0:
+                    _user_run_timestamps.pop(uid, None)
+
+
+def _release_workbench_inflight(user_id: UUID) -> None:
+    with _rate_lock:
+        _user_inflight.discard(user_id)
 
 
 def execution_repository(
@@ -30,12 +68,34 @@ def create_execution(payload: ExecutionCreate, repo: ExecutionRepository = Depen
 
 
 @router.post("/workbench-run", response_model=WorkbenchRunResponse)
-def run_workbench_execution(
+async def run_workbench_execution(
+    request: Request,
     payload: WorkbenchRunRequest,
-    repo: ExecutionRepository = Depends(execution_repository),
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
 ):
-    """Execute Round 1 Python Workbench script inside isolated sandbox and return stdout + CSV exports."""
-    return repo.workbench_run(payload.source_code, payload.challenge_id)
+    """Execute Round 1 Python Workbench script in isolated sandbox without holding a DB connection."""
+    override = request.app.dependency_overrides.get(execution_repository)
+    if override is not None:
+        repo = override()
+        return repo.workbench_run(payload.source_code, payload.challenge_id)
+
+    source_bytes = len(payload.source_code.encode("utf-8"))
+    if source_bytes > settings.execution_max_source_bytes:
+        raise HTTPException(413, f"Python source exceeds the {settings.execution_max_source_bytes}-byte limit.")
+
+    _check_workbench_limits(user.id, settings)
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            _WORKBENCH_EXECUTOR,
+            execute_workbench_code,
+            settings,
+            payload.source_code,
+            None,
+        )
+    finally:
+        _release_workbench_inflight(user.id)
 
 
 @router.get("", response_model=ExecutionHistory)

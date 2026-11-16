@@ -26,7 +26,7 @@ import {
   Paperclip,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { PythonCodeEditor } from "@/features/execution/python-code-editor";
+import { PythonCodeEditor, prefetchPythonEditor } from "@/features/execution/python-code-editor";
 import { useExecutionSession } from "@/features/execution/use-execution-session";
 import { ApiError, apiRequest, competitionApi, executionApi } from "@/lib/api/client";
 import type { Challenge, RoundSummary, WorkbenchExportedFile } from "@/types/api";
@@ -72,107 +72,41 @@ export function verifyQuestionAnswer(
       feedback: "⚠ Please enter your forensic finding before submitting.",
     };
   }
-  const clean1 = ans1.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const clean2 = ans2.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const combined = `${ans1} ${ans2}`.toLowerCase();
-
-  switch (questionNumber) {
-    case 1:
-      if (clean1.includes("45") || clean2.includes("45") || combined.includes("forty five") || combined.includes("fortyfive")) {
-        return { valid: true, feedback: "✓ Verified: Duplicate transaction count confirmed." };
-      }
+  if (questionNumber >= 5 && questionNumber <= 7) {
+    if (!ans1 || !ans2) {
       return {
         valid: false,
-        feedback: "Finding recorded. (Duplicate count does not match expected calculation)",
-      };
-
-    case 2:
-      if (clean1.includes("30") || clean2.includes("30") || combined.includes("thirty")) {
-        return { valid: true, feedback: "✓ Verified: Dropped missing amount rows confirmed." };
-      }
-      return {
-        valid: false,
-        feedback: "Finding recorded. (Dropped row count does not match expected calculation)",
-      };
-
-    case 3:
-      if (clean1.includes("22") || clean2.includes("22") || combined.includes("twenty two") || combined.includes("twentytwo")) {
-        return { valid: true, feedback: "✓ Verified: Non-positive amount transactions confirmed." };
-      }
-      return {
-        valid: false,
-        feedback: "Finding recorded. (Non-positive count does not match expected calculation)",
-      };
-
-    case 4:
-      if (clean1.includes("4500") || clean2.includes("4500")) {
-        return { valid: true, feedback: "✓ Verified: Reconciliation discrepancy confirmed." };
-      }
-      return {
-        valid: false,
-        feedback: "Finding recorded. (Reconciliation discrepancy does not match expected math)",
-      };
-
-    case 5: {
-      const hasEntity = combined.includes("morsmordre");
-      const hasAmount = clean1.includes("3100") || clean2.includes("3100") || combined.includes("3100") || combined.includes("3,100");
-
-      if (hasEntity && hasAmount) {
-        return { valid: true, feedback: "✓ Verified: Rogue shell entity and transfer volume confirmed." };
-      }
-      if (hasEntity && !hasAmount) {
-        return { valid: false, feedback: "⚠ Shell company recognized! Please enter the total Galleons transferred into it." };
-      }
-      if (!hasEntity && hasAmount) {
-        return { valid: false, feedback: "⚠ Transfer volume recognized! Please enter the rogue shell company entity name." };
-      }
-      return {
-        valid: false,
-        feedback: "Finding recorded. Please ensure both shell entity and transferred amount are provided.",
+        feedback: "⚠ Please enter both Part 1 and Part 2 findings before submitting.",
       };
     }
-
-    case 6: {
-      const hasCount = clean1 === "5" || clean2 === "5" || clean1.includes("5") || clean2.includes("5") || combined.includes("five");
-      const hasTopVault = clean1.includes("711") || clean2.includes("711") || combined.includes("711");
-
-      if (hasCount && hasTopVault) {
-        return { valid: true, feedback: "✓ Verified: Feeder vaults count and top vault contributor confirmed." };
-      }
-      if (hasCount && !hasTopVault) {
-        return { valid: false, feedback: "⚠ Vault count recognized! Please identify which single vault sent the highest total Galleons." };
-      }
-      if (!hasCount && hasTopVault) {
-        return { valid: false, feedback: "⚠ Top contributing vault recognized! Please enter the count of distinct feeder vaults." };
-      }
-      return {
-        valid: false,
-        feedback: "Finding recorded. Please ensure both feeder vault count and top vault ID are provided.",
-      };
-    }
-
-    case 7: {
-      const hasBorrower = combined.includes("aethelgard");
-      const hasTxCode = clean1.includes("1950") || clean2.includes("1950") || combined.includes("1950") || combined.includes("992") || combined.includes("850");
-
-      if (hasBorrower && hasTxCode) {
-        return { valid: true, feedback: "✓ Verified: Round 2 loan applicant and largest transfer code confirmed." };
-      }
-      if (hasBorrower && !hasTxCode) {
-        return { valid: false, feedback: "⚠ Loan applicant recognized! Please enter the transaction code of the largest transfer." };
-      }
-      if (!hasBorrower && hasTxCode) {
-        return { valid: false, feedback: "⚠ Transaction code recognized! Please enter the Round 2 loan applicant entity name." };
-      }
-      return {
-        valid: false,
-        feedback: "Finding recorded. Please ensure both loan applicant entity and largest transfer code are provided.",
-      };
-    }
-
-    default:
-      return { valid: true, feedback: "✓ Finding recorded." };
   }
+  return {
+    valid: true,
+    feedback: "✓ Finding recorded and permanently locked into team docket.",
+  };
+}
+
+export function recomputeQuestionChain(
+  list: QuestionItem[],
+  isSubmitted: boolean
+): QuestionItem[] {
+  if (isSubmitted) {
+    return list.map((q) => ({ ...q, status: "resolved" }));
+  }
+  let foundCurrent = false;
+  return list.map((q) => {
+    const hasPart1 = Boolean(q.userAnswer && q.userAnswer.trim().length > 0);
+    const hasPart2 = Boolean(q.userAnswerPart2 && q.userAnswerPart2.trim().length > 0);
+    const hasFullAnswer = q.inputCount === 2 ? (hasPart1 && hasPart2) : hasPart1;
+    if (q.number < 8 && q.status === "resolved" && hasFullAnswer) {
+      return { ...q, status: "resolved" };
+    }
+    if (!foundCurrent) {
+      foundCurrent = true;
+      return { ...q, status: "current" };
+    }
+    return { ...q, status: "locked" };
+  });
 }
 
 const INITIAL_QUESTIONS: QuestionItem[] = [
@@ -313,20 +247,45 @@ print("Cleaned ledger exported successfully as 'cleaned_ledger.csv'.")
 `;
 
 // Isolated timer component so 1-second countdown ticks do NOT re-render the main audit interface
-const HeaderTimer = memo(function HeaderTimer({ endsAt }: { endsAt?: string | null }) {
+const HeaderTimer = memo(function HeaderTimer({
+  endsAt,
+  onExpire,
+  onRemainingChange,
+}: {
+  endsAt?: string | null;
+  onExpire?: () => void;
+  onRemainingChange?: (seconds: number) => void;
+}) {
   const [seconds, setSeconds] = useState<number>(() => {
     if (endsAt) {
       const diff = Math.floor((new Date(endsAt).getTime() - Date.now()) / 1000);
-      if (diff > 0) return diff;
+      return Math.max(0, diff);
     }
     return 120 * 60;
   });
   const [timerPaused, setTimerPaused] = useState(false);
+  const hasAuthoritativeClockRef = useRef<boolean>(Boolean(endsAt));
+  const expiredFiredRef = useRef<boolean>(false);
+  const onExpireRef = useRef(onExpire);
+  const onRemainingChangeRef = useRef(onRemainingChange);
+
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+  }, [onExpire]);
+
+  useEffect(() => {
+    onRemainingChangeRef.current = onRemainingChange;
+  }, [onRemainingChange]);
 
   useEffect(() => {
     if (!endsAt) return;
+    hasAuthoritativeClockRef.current = true;
     const diff = Math.max(0, Math.floor((new Date(endsAt).getTime() - Date.now()) / 1000));
     setSeconds(diff);
+    if (diff <= 0 && !expiredFiredRef.current) {
+      expiredFiredRef.current = true;
+      onExpireRef.current?.();
+    }
   }, [endsAt]);
 
   useEffect(() => {
@@ -336,13 +295,40 @@ const HeaderTimer = memo(function HeaderTimer({ endsAt }: { endsAt?: string | nu
       competitionApi.officialTimers?.()
         .then((res) => {
           if (!active) return;
-          if (typeof res.remaining_seconds === "number") {
-            setSeconds(Math.max(0, res.remaining_seconds));
-          } else if (res.effective_deadline) {
-            const offset = new Date(res.server_time).getTime() - Date.now();
-            setSeconds(Math.max(0, Math.floor((new Date(res.effective_deadline).getTime() - (Date.now() + offset)) / 1000)));
+          const r1 = res.rounds?.find((r) => r.sequence === 1);
+          const roundState = r1?.state ?? res.state;
+          if (roundState === "closed") {
+            hasAuthoritativeClockRef.current = true;
+            setSeconds(0);
+            if (!expiredFiredRef.current) {
+              expiredFiredRef.current = true;
+              onExpireRef.current?.();
+            }
+            return;
           }
-          setTimerPaused(res.state === "paused" || res.state === "locked");
+          const rem = typeof r1?.remaining_seconds === "number" ? r1.remaining_seconds : res.remaining_seconds;
+          const eff = r1?.effective_deadline ?? res.effective_deadline;
+          if (typeof rem === "number") {
+            hasAuthoritativeClockRef.current = true;
+            const clamped = Math.max(0, rem);
+            setSeconds(clamped);
+            onRemainingChangeRef.current?.(clamped);
+            if (clamped <= 0 && roundState === "open" && !expiredFiredRef.current) {
+              expiredFiredRef.current = true;
+              onExpireRef.current?.();
+            }
+          } else if (eff) {
+            hasAuthoritativeClockRef.current = true;
+            const offset = new Date(res.server_time).getTime() - Date.now();
+            const clamped = Math.max(0, Math.floor((new Date(eff).getTime() - (Date.now() + offset)) / 1000));
+            setSeconds(clamped);
+            onRemainingChangeRef.current?.(clamped);
+            if (clamped <= 0 && roundState === "open" && !expiredFiredRef.current) {
+              expiredFiredRef.current = true;
+              onExpireRef.current?.();
+            }
+          }
+          setTimerPaused(roundState === "paused" || roundState === "locked");
         })
         .catch(() => undefined);
     };
@@ -356,7 +342,17 @@ const HeaderTimer = memo(function HeaderTimer({ endsAt }: { endsAt?: string | nu
 
   useEffect(() => {
     if (timerPaused) return;
-    const t = setInterval(() => setSeconds((s) => (s > 0 ? s - 1 : 0)), 1000);
+    const t = setInterval(() => {
+      setSeconds((s) => {
+        const next = s > 0 ? s - 1 : 0;
+        onRemainingChangeRef.current?.(next);
+        if (next === 0 && hasAuthoritativeClockRef.current && !expiredFiredRef.current) {
+          expiredFiredRef.current = true;
+          window.setTimeout(() => onExpireRef.current?.(), 0);
+        }
+        return next;
+      });
+    }, 1000);
     return () => clearInterval(t);
   }, [timerPaused]);
 
@@ -379,11 +375,13 @@ export function RoundOneAuditInterface({
   challenge,
   teamName = "TEAM 14",
   onReplayCinematic,
+  onRoundCompleted,
 }: {
   round?: RoundSummary;
   challenge?: Challenge;
   teamName?: string;
   onReplayCinematic?: () => void;
+  onRoundCompleted?: () => void;
 }) {
   const router = useRouter();
   const challengeId = challenge?.id || DEFAULT_CHALLENGE_ID;
@@ -391,9 +389,13 @@ export function RoundOneAuditInterface({
     record: executionRecord,
     result: executionResult,
     error: executionError,
-    isActive: executionIsActive,
     run: runExecution,
   } = useExecutionSession(challengeId);
+
+  // Prefetch Monaco editor in idle time so Python Workbench opens instantaneously
+  useEffect(() => {
+    prefetchPythonEditor();
+  }, []);
 
   // Team-scoped storage keys so multiple teams never bleed answers or status on the same browser
   const teamScope = useMemo(() => {
@@ -405,7 +407,7 @@ export function RoundOneAuditInterface({
   const submittedStorageKey = `finquest_r1_submitted_${teamScope}_${challengeId}`;
   const submittedAtStorageKey = `finquest_r1_submitted_at_${teamScope}_${challengeId}`;
 
-  // Questions State: Only questions with non-empty answers can ever be "resolved"
+  // Questions State: Only questions explicitly submitted with complete answers are "resolved"
   const [questions, setQuestions] = useState<QuestionItem[]>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -415,37 +417,22 @@ export function RoundOneAuditInterface({
           if (parsed && typeof parsed === "object") {
             const list: QuestionItem[] = INITIAL_QUESTIONS.map((base): QuestionItem => {
               const item = parsed[base.number];
-              const userAns = typeof item?.userAnswer === "string" ? item.userAnswer.trim() : "";
+              let userAns = typeof item?.userAnswer === "string" ? item.userAnswer.trim() : "";
               let userAnsPart2 = typeof item?.userAnswerPart2 === "string" ? item.userAnswerPart2.trim() : "";
               if (base.inputCount === 2 && !userAnsPart2 && userAns.includes(" | ")) {
                 const parts = userAns.split(" | ");
-                const hasA = (parts[0]?.trim() || "").length > 0;
-                return {
-                  ...base,
-                  userAnswer: parts[0]?.trim() || "",
-                  userAnswerPart2: parts.slice(1).join(" | ").trim(),
-                  status: hasA ? "resolved" : "locked",
-                };
+                userAns = parts[0]?.trim() || "";
+                userAnsPart2 = parts.slice(1).join(" | ").trim();
               }
-              const hasAnswer = userAns.length > 0 || userAnsPart2.length > 0;
+              const hasFull = base.inputCount === 2 ? (userAns.length > 0 && userAnsPart2.length > 0) : userAns.length > 0;
               return {
                 ...base,
                 userAnswer: userAns,
                 userAnswerPart2: userAnsPart2,
-                status: hasAnswer ? "resolved" : "locked",
+                status: hasFull && item?.status === "resolved" ? "resolved" : hasFull ? "resolved" : "locked",
               };
             });
-            let foundCurrent = false;
-            for (let i = 0; i < list.length; i++) {
-              if (list[i].status === "resolved") continue;
-              if (!foundCurrent) {
-                list[i].status = "current";
-                foundCurrent = true;
-              } else {
-                list[i].status = "locked";
-              }
-            }
-            return list;
+            return recomputeQuestionChain(list, false);
           }
         }
       } catch {
@@ -460,6 +447,15 @@ export function RoundOneAuditInterface({
   const [currentAnswerPart2, setCurrentAnswerPart2] = useState<string>("");
   const [saveStatus, setSaveStatus] = useState<string>("");
   const [showHint, setShowHint] = useState<boolean>(false);
+  const [isTimeUp, setIsTimeUp] = useState<boolean>(() => {
+    if (!round) return false;
+    if (round.state === "closed" || round.state === "completed") return true;
+    if (round.ends_at && new Date(round.ends_at).getTime() <= Date.now()) return true;
+    return false;
+  });
+  const pendingInputsRef = useRef<Record<number, { part1: string; part2: string }>>({});
+  const autoSubmitTriggeredRef = useRef<boolean>(false);
+  const workbenchCacheRef = useRef<Map<string, { stdout: string; stderr: string; exitCode: number; durationMs: number; exportedFiles: WorkbenchExportedFile[] }>>(new Map());
 
   // Submission Lockout State (Strictly scoped to current team)
   const [isSubmitted, setIsSubmitted] = useState<boolean>(() => {
@@ -708,25 +704,17 @@ export function RoundOneAuditInterface({
                   effectiveAns = parts[0]?.trim() || "";
                   effectivePart2 = parts.slice(1).join(" | ").trim();
                 }
-                const hasAns = (effectiveAns && effectiveAns.trim().length > 0) || (effectivePart2 && effectivePart2.trim().length > 0);
+                const hasFull = q.inputCount === 2
+                  ? (Boolean(effectiveAns && effectiveAns.trim().length > 0) && Boolean(effectivePart2 && effectivePart2.trim().length > 0))
+                  : Boolean(effectiveAns && effectiveAns.trim().length > 0);
                 return {
                   ...q,
                   userAnswer: effectiveAns,
                   userAnswerPart2: effectivePart2,
-                  status: hasAns ? "resolved" : "locked",
+                  status: hasFull ? "resolved" : "locked",
                 };
               });
-              let foundCurrent = false;
-              for (let i = 0; i < mapped.length; i++) {
-                if (mapped[i].status === "resolved") continue;
-                if (!foundCurrent) {
-                  mapped[i].status = "current";
-                  foundCurrent = true;
-                } else {
-                  mapped[i].status = "locked";
-                }
-              }
-              return mapped;
+              return recomputeQuestionChain(mapped, false);
             });
           }
           if (draft?.code && typeof draft.code === "string" && draft.code.trim().length > 40) {
@@ -768,11 +756,13 @@ export function RoundOneAuditInterface({
     return () => window.clearTimeout(timer);
   }, [workbenchCode, workbenchStorageKey]);
 
-  // Sync active question input value when switching steps
+  // Sync active question input value when switching steps (preserving unsaved typing on current question)
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      let ans1 = activeQuestion?.userAnswer || "";
-      let ans2 = activeQuestion?.userAnswerPart2 || "";
+      const qNum = activeQuestion?.number ?? 1;
+      const pending = pendingInputsRef.current[qNum];
+      let ans1 = activeQuestion?.userAnswer || (pending?.part1 ?? "");
+      let ans2 = activeQuestion?.userAnswerPart2 || (pending?.part2 ?? "");
       if (activeQuestion?.inputCount === 2 && !ans2 && ans1.includes(" | ")) {
         const parts = ans1.split(" | ");
         ans1 = parts[0]?.trim() || "";
@@ -992,39 +982,53 @@ export function RoundOneAuditInterface({
         }),
       });
       return true;
-    } catch {
-      // offline / mock fallback
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 409) {
+        const msg = err.message.toLowerCase();
+        if (msg.includes("deadline") || msg.includes("passed") || msg.includes("sealed")) {
+          void handleDeadlineExpired();
+        }
+      }
       return false;
     }
   }
 
-  // SUBMIT FINDING & ADVANCE (Records finding into dossier and unlocks next stage)
+  // SUBMIT FINDING & ADVANCE (Only explicit Submit records finding and unlocks next stage; recorded answers are immutable)
   async function handleRecordFinding() {
-    if (isSubmitted) return;
-    const val = currentAnswer.trim();
-    const val2 = currentAnswerPart2.trim();
-    if (!val && !val2) {
+    if (isSubmitted || isTimeUp) return;
+    const currentQ = questions[safeStepIndex];
+    if (!currentQ) return;
+
+    // Recorded answers are permanently locked and cannot be changed
+    if (currentQ.status === "resolved") {
       playSound("error");
       setValidationFeedback({
         type: "error",
-        message: "⚠ Please enter your forensic finding before submitting.",
+        message: "🔒 This finding has already been recorded and cannot be changed.",
       });
       return;
     }
 
-    const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val, val2);
-    if (verification.valid) {
-      playSound("validate");
+    const val = currentAnswer.trim();
+    const val2 = currentAnswerPart2.trim();
+    const verification = verifyQuestionAnswer(currentQ.number, val, val2);
+    if (!verification.valid) {
+      playSound("error");
       setValidationFeedback({
-        type: "success",
+        type: "error",
         message: verification.feedback,
       });
-      setSaveStatus(verification.feedback);
-    } else {
-      playSound("seal");
-      setValidationFeedback(null);
-      setSaveStatus("Finding recorded into team docket.");
+      return;
     }
+
+    playSound("validate");
+    setValidationFeedback({
+      type: "success",
+      message: verification.feedback,
+    });
+    setSaveStatus(verification.feedback);
+
+    delete pendingInputsRef.current[currentQ.number];
 
     const updated = [...questions];
     updated[safeStepIndex] = {
@@ -1034,131 +1038,83 @@ export function RoundOneAuditInterface({
       status: "resolved",
     };
 
+    const recomputed = recomputeQuestionChain(updated, false);
+    const nextIdx = Math.min(recomputed.length - 1, safeStepIndex + 1);
+
+    setQuestions(recomputed);
+    setActiveStepIndex(nextIdx);
+    void saveDraftAsync(recomputed);
+  }
+
+  // Pure Navigation to Next Unlocked Stage (Never auto-records or implicitly unlocks locked questions)
+  async function handleRecordAndAdvance() {
+    if (isSubmitted || isTimeUp) return;
+
     const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
-    if (updated[nextIdx].status === "locked") {
-      updated[nextIdx] = {
-        ...updated[nextIdx],
-        status: "current",
+    const currentQ = questions[safeStepIndex];
+    const nextQ = questions[nextIdx];
+
+    if (currentQ && currentQ.status !== "resolved" && currentQ.number < 8) {
+      pendingInputsRef.current[currentQ.number] = {
+        part1: currentAnswer,
+        part2: currentAnswerPart2,
       };
     }
 
-    setQuestions(updated);
-    setActiveStepIndex(nextIdx);
-    void saveDraftAsync(updated);
-  }
-
-  // Move to next question instantly, saving any in-progress answers
-  async function handleRecordAndAdvance() {
-    if (isSubmitted) {
-      setActiveStepIndex((prev) => Math.min(questions.length - 1, prev + 1));
-      return;
-    }
-
-    const nextIdx = Math.min(questions.length - 1, safeStepIndex + 1);
-    const val = currentAnswer.trim();
-    const val2 = currentAnswerPart2.trim();
-
-    // Check if next question is locked and current question is not resolved
-    if (questions[nextIdx].status === "locked" && !val && !val2 && questions[safeStepIndex].status !== "resolved") {
+    // Block advancing into a locked stage — only explicit SUBMIT on the current stage unlocks the next stage
+    if (!nextQ || nextQ.status === "locked") {
       playSound("error");
       setValidationFeedback({
         type: "error",
-        message: `🔒 Stage ${questions[nextIdx].number === 8 ? "8 (Seal)" : questions[nextIdx].number} is locked. Complete Question ${questions[safeStepIndex].number} before advancing.`,
+        message: `🔒 Stage ${nextQ?.number === 8 ? "8 (Seal)" : nextQ?.number} is locked. Click SUBMIT to record your answer for Question ${currentQ?.number} before advancing.`,
       });
       return;
     }
 
-    if (val || val2) {
-      const verification = verifyQuestionAnswer(questions[safeStepIndex].number, val, val2);
-      if (verification.valid) {
-        playSound("validate");
-        setValidationFeedback({
-          type: "success",
-          message: verification.feedback,
-        });
-      } else {
-        playSound("seal");
-        setValidationFeedback(null);
-      }
-
-      const updated = [...questions];
-      updated[safeStepIndex] = {
-        ...updated[safeStepIndex],
-        userAnswer: val,
-        userAnswerPart2: val2,
-        status: "resolved",
-      };
-
-      if (updated[nextIdx].status === "locked") {
-        updated[nextIdx] = {
-          ...updated[nextIdx],
-          status: "current",
-        };
-      }
-
-      setQuestions(updated);
-      setActiveStepIndex(nextIdx);
-      void saveDraftAsync(updated);
-      return;
-    }
-
-    // Advance to next question if unlocked
     playSound("validate");
     setValidationFeedback(null);
-    const updated = [...questions];
-    if (updated[nextIdx].status === "locked") {
-      updated[nextIdx] = {
-        ...updated[nextIdx],
-        status: "current",
-      };
-      setQuestions(updated);
-    }
     setActiveStepIndex(nextIdx);
   }
 
   function handleSelectStep(idx: number) {
+    if (isSubmitted || isTimeUp) return;
     const targetIdx = Math.max(0, Math.min(idx, questions.length - 1));
-    if (isSubmitted) {
-      setActiveStepIndex(targetIdx);
-      return;
-    }
-
+    const currentQ = questions[safeStepIndex];
     const targetQ = questions[targetIdx];
+
     // Check if clicked question is locked
-    if (targetQ.status === "locked") {
+    if (!targetQ || targetQ.status === "locked") {
       playSound("error");
       setValidationFeedback({
         type: "error",
-        message: `🔒 Stage ${targetQ.number === 8 ? "8 (Seal)" : targetQ.number} is locked. You cannot jump ahead until previous stages are recorded.`,
+        message: `🔒 Stage ${targetQ?.number === 8 ? "8 (Seal)" : targetQ?.number} is locked. You cannot jump ahead until previous stages are recorded via SUBMIT.`,
       });
       return;
     }
 
-    // If leaving with typed text, record it
-    const val = currentAnswer.trim();
-    const val2 = currentAnswerPart2.trim();
-    const updated = [...questions];
-    if (val || val2) {
-      updated[safeStepIndex] = {
-        ...updated[safeStepIndex],
-        userAnswer: val,
-        userAnswerPart2: val2,
-        status: "resolved",
+    // Preserve any unsaved typing on the current question without marking it resolved or unlocking anything
+    if (currentQ && currentQ.status !== "resolved" && currentQ.number < 8) {
+      pendingInputsRef.current[currentQ.number] = {
+        part1: currentAnswer,
+        part2: currentAnswerPart2,
       };
-      void saveDraftAsync(updated);
     }
 
-    setQuestions(updated);
     setValidationFeedback(null);
     setActiveStepIndex(targetIdx);
   }
 
-  // FINAL SEAL & SUBMIT (Once only, no duplicates)
-  async function handleFinalSealAndSubmit() {
-    if (isSubmitted) return;
+  // FINAL SEAL & SUBMIT (Once only, no duplicates; also used for automatic deadline submission)
+  async function handleFinalSealAndSubmit(options?: { isAutoDeadline?: boolean }) {
+    const isAutoDeadline = Boolean(options?.isAutoDeadline);
+    if (isSubmitted && !isAutoDeadline) return;
 
     setIsSubmittingFinal(true);
-    setSaveStatus("Saving final audit and certifying ledger...");
+    setSaveStatus(
+      isAutoDeadline
+        ? "Countdown finished — automatically submitting your recorded findings..."
+        : "Saving final audit and certifying ledger..."
+    );
     playSound("seal");
 
     try {
@@ -1180,7 +1136,7 @@ export function RoundOneAuditInterface({
         }
       }
 
-      // 1. Await draft save first (with single official workbenchCode)
+      // 1. Await draft save first (only already-recorded answers + official workbenchCode)
       await saveDraftAsync(questions);
 
       // 2. Finalize submission with valid UUID idempotency key
@@ -1200,21 +1156,29 @@ export function RoundOneAuditInterface({
         localStorage.setItem(submittedAtStorageKey, timeStr);
         localStorage.setItem(`finquest_r1_submitted_${challengeId}`, "true");
         localStorage.setItem(`finquest_r1_submitted_at_${challengeId}`, timeStr);
+        localStorage.setItem("finquest_r1_completed_badge", "true");
       } catch {
         // ignore
       }
       setQuestions((prev) => prev.map((q) => ({ ...q, status: "resolved" })));
       setSaveStatus("✓ Official audit sealed and certified in Gringotts vaults.");
-      setIsCompletionOpen(true);
+      onRoundCompleted?.();
+      if (isAutoDeadline) {
+        router.replace("/dashboard");
+      } else {
+        setIsCompletionOpen(true);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       if (
+        isAutoDeadline ||
         msg.includes("already been sealed") ||
         msg.includes("already submitted") ||
         msg.includes("Multiple submissions") ||
         msg.includes("forbidden") ||
         msg.includes("duplicate") ||
-        msg.includes("Finalized")
+        msg.includes("Finalized") ||
+        msg.includes("deadline")
       ) {
         setIsSubmitted(true);
         const timeStr = new Date().toLocaleString();
@@ -1224,12 +1188,18 @@ export function RoundOneAuditInterface({
           localStorage.setItem(submittedAtStorageKey, timeStr);
           localStorage.setItem(`finquest_r1_submitted_${challengeId}`, "true");
           localStorage.setItem(`finquest_r1_submitted_at_${challengeId}`, timeStr);
+          localStorage.setItem("finquest_r1_completed_badge", "true");
         } catch {
           // ignore
         }
         setQuestions((prev) => prev.map((q) => ({ ...q, status: "resolved" })));
-        setSaveStatus("Notice: Audit has already been officially submitted and sealed.");
-        setIsCompletionOpen(true);
+        setSaveStatus("Notice: Audit has been officially submitted and sealed.");
+        onRoundCompleted?.();
+        if (isAutoDeadline) {
+          router.replace("/dashboard");
+        } else {
+          setIsCompletionOpen(true);
+        }
       } else {
         setSaveStatus(`Submission error: ${msg}`);
       }
@@ -1238,21 +1208,64 @@ export function RoundOneAuditInterface({
     }
   }
 
+  // Triggered automatically when the countdown reaches 00:00
+  async function handleDeadlineExpired() {
+    if (autoSubmitTriggeredRef.current) return;
+    autoSubmitTriggeredRef.current = true;
+    setIsTimeUp(true);
+    setShowWorkbench(false);
+    setIsInspectorOpen(false);
+    setIsCheatSheetOpen(false);
+    await handleFinalSealAndSubmit({ isAutoDeadline: true });
+  }
+
   // =========================================================================
   // PYTHON WORKBENCH
   // =========================================================================
 
   function openWorkbench() {
+    if (isSubmitted || isTimeUp) return;
     setWorkbenchNotice("");
     setShowWorkbench(true);
   }
 
   async function handleRunCode() {
-    if (workbenchIsRunning) return;
-    if (!workbenchCode.trim()) {
+    if (workbenchIsRunning || isSubmitted || isTimeUp) return;
+    const trimmedCode = workbenchCode.trim();
+    if (!trimmedCode) {
       setWorkbenchNotice("Enter Python code before executing.");
       return;
     }
+
+    // Instant client-side cache check for identical deterministic scripts
+    const isDeterministic = !/\b(random|datetime|time\.time|uuid|secrets|urandom)\b/.test(trimmedCode);
+    if (isDeterministic && workbenchCacheRef.current.has(trimmedCode)) {
+      const cached = workbenchCacheRef.current.get(trimmedCode)!;
+      playSound("validate");
+      setWorkbenchOutput({
+        stdout: cached.stdout,
+        stderr: cached.stderr,
+        exitCode: cached.exitCode,
+        durationMs: cached.durationMs,
+        linesPrinted: cached.stdout ? cached.stdout.split("\n").length : 0,
+      });
+      setWorkbenchTab("console");
+      if (cached.exportedFiles.length > 0) {
+        setExportedCsvFiles(cached.exportedFiles);
+        const preferred =
+          cached.exportedFiles.find((f) => f.filename.toLowerCase() === "cleaned_ledger.csv") ?? cached.exportedFiles[0];
+        setGeneratedEvidenceCsv({
+          filename: preferred.filename,
+          rowCount: preferred.row_count,
+          content: preferred.content,
+        });
+        setWorkbenchNotice(
+          `Cleaned CSV generated: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). Click 'Attach Cleaned CSV to Stage 8' to attach!`,
+        );
+      }
+      return;
+    }
+
     setWorkbenchIsRunning(true);
     setWorkbenchNotice("");
     playSound("validate");
@@ -1262,10 +1275,12 @@ export function RoundOneAuditInterface({
         source_code: workbenchCode,
         dataset_ids: challenge?.dataset_id ? [challenge.dataset_id] : [],
       });
+      const outStdout = inline.stdout || (inline.exit_code === 0 ? "(Script executed with exit code 0 and no stdout output)" : "");
+      const outExit = inline.exit_code ?? (inline.status === "succeeded" ? 0 : 1);
       setWorkbenchOutput({
-        stdout: inline.stdout || (inline.exit_code === 0 ? "(Script executed with exit code 0 and no stdout output)" : ""),
+        stdout: outStdout,
         stderr: inline.stderr,
-        exitCode: inline.exit_code ?? (inline.status === "succeeded" ? 0 : 1),
+        exitCode: outExit,
         durationMs: inline.duration_ms,
         linesPrinted: inline.stdout ? inline.stdout.split("\n").length : 0,
       });
@@ -1286,7 +1301,24 @@ export function RoundOneAuditInterface({
           `Cleaned CSV generated: ${preferred.filename} (${preferred.row_count} rows · ${Math.max(1, Math.round(preferred.size_bytes / 1024))} KB). Click 'Attach Cleaned CSV to Stage 8' to attach!`,
         );
       }
+      if (isDeterministic && inline.status === "succeeded") {
+        if (workbenchCacheRef.current.size > 50) {
+          const oldestKey = workbenchCacheRef.current.keys().next().value;
+          if (oldestKey !== undefined) workbenchCacheRef.current.delete(oldestKey);
+        }
+        workbenchCacheRef.current.set(trimmedCode, {
+          stdout: outStdout,
+          stderr: inline.stderr,
+          exitCode: outExit,
+          durationMs: inline.duration_ms,
+          exportedFiles: csvExports,
+        });
+      }
     } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 409) {
+        void handleDeadlineExpired();
+        return;
+      }
       if (err instanceof ApiError && err.status === 404) {
         try {
           await runExecution(workbenchCode, challenge?.dataset_id ? [challenge.dataset_id] : []);
@@ -1409,7 +1441,11 @@ export function RoundOneAuditInterface({
         <div className="r1-header-right-cluster">
           {/* Live Countdown Timer (Isolated to avoid re-rendering entire page) */}
           <div className="r1-timer-cluster">
-            <HeaderTimer endsAt={round?.ends_at} />
+            <HeaderTimer
+              endsAt={round?.ends_at}
+              onExpire={() => void handleDeadlineExpired()}
+              onRemainingChange={setRemainingSeconds}
+            />
 
             <div className="r1-hourglass-badge" title="Gringotts Audit Sandglass">
               <svg viewBox="0 0 64 68" width="100%" height="100%" style={{ transform: "rotate(14deg)" }} aria-hidden="true">
@@ -1520,18 +1556,22 @@ export function RoundOneAuditInterface({
       </header>
 
       {/* 3. Short, Crisp 8-Stage Stepper Bar: "Question 1", "Question 2", ..., "Stage 8: Seal" */}
+      {!isSubmitted && !isTimeUp ? (
       <nav className="r1-stepper-section" aria-label="Audit Stage Progress">
         <div className="r1-stepper-row">
           {questions.map((q, idx) => {
             const isCurrentView = idx === safeStepIndex;
-            const hasAnswer = Boolean((q.userAnswer && q.userAnswer.trim().length > 0) || (q.userAnswerPart2 && q.userAnswerPart2.trim().length > 0));
-            const isResolved = isSubmitted || (q.status === "resolved" && hasAnswer);
-            const isLocked = !isResolved && !isCurrentView && q.status === "locked";
+            const hasPart1 = Boolean(q.userAnswer && q.userAnswer.trim().length > 0);
+            const hasPart2 = Boolean(q.userAnswerPart2 && q.userAnswerPart2.trim().length > 0);
+            const hasAnswer = q.inputCount === 2 ? (hasPart1 && hasPart2) : hasPart1;
+            const isResolved = q.status === "resolved" && hasAnswer;
+            const isCurrentChain = !isResolved && q.status === "current";
+            const isLocked = !isResolved && !isCurrentChain;
 
             let stateClass = "locked";
             if (isResolved) {
               stateClass = "resolved";
-            } else if (isCurrentView) {
+            } else if (isCurrentChain) {
               stateClass = "current";
             }
 
@@ -1539,6 +1579,11 @@ export function RoundOneAuditInterface({
               <div key={q.number} style={{ display: "contents" }}>
                 <div
                   className={`r1-step-card ${stateClass}`}
+                  style={
+                    isCurrentView && !isCurrentChain
+                      ? { outline: "2px solid rgba(248, 207, 106, 0.85)", outlineOffset: "1px" }
+                      : undefined
+                  }
                   onClick={() => handleSelectStep(idx)}
                   role="button"
                   tabIndex={0}
@@ -1555,7 +1600,7 @@ export function RoundOneAuditInterface({
 
                   {isResolved ? (
                     <div className="r1-step-status-tag resolved">{q.number === 8 ? "SEALED ✓" : "RECORDED ✓"}</div>
-                  ) : isCurrentView ? (
+                  ) : isCurrentChain ? (
                     <div className="r1-step-status-tag current">CURRENT</div>
                   ) : (
                     <div className="r1-step-status-tag locked">🔒 LOCKED</div>
@@ -1573,8 +1618,10 @@ export function RoundOneAuditInterface({
           })}
         </div>
       </nav>
+      ) : null}
 
       {/* 4. Main Two-Column Interactive Workspace */}
+      {!isSubmitted && !isTimeUp ? (
       <main className="r1-main-workspace">
         {/* Left Column: Pure High-Definition Parchment Desk */}
         <section
@@ -1653,12 +1700,13 @@ export function RoundOneAuditInterface({
                             className="r1-ornate-input-box"
                             value={currentAnswer}
                             onChange={(e) => {
+                              if (activeQuestion.status === "resolved") return;
                               setCurrentAnswer(e.target.value);
                               setValidationFeedback(null);
                             }}
                             placeholder={activeQuestion.part1Placeholder || ""}
                             autoComplete="off"
-                            readOnly={isSubmitted}
+                            readOnly={isSubmitted || isTimeUp || activeQuestion.status === "resolved"}
                             onKeyDown={(e) => {
                               if (e.key === "Enter") void handleRecordFinding();
                             }}
@@ -1690,12 +1738,13 @@ export function RoundOneAuditInterface({
                             className="r1-ornate-input-box"
                             value={currentAnswerPart2}
                             onChange={(e) => {
+                              if (activeQuestion.status === "resolved") return;
                               setCurrentAnswerPart2(e.target.value);
                               setValidationFeedback(null);
                             }}
                             placeholder={activeQuestion.part2Placeholder || ""}
                             autoComplete="off"
-                            readOnly={isSubmitted}
+                            readOnly={isSubmitted || isTimeUp || activeQuestion.status === "resolved"}
                             onKeyDown={(e) => {
                               if (e.key === "Enter") void handleRecordFinding();
                             }}
@@ -1710,7 +1759,7 @@ export function RoundOneAuditInterface({
                       </div>
                     </div>
 
-                    {!isSubmitted ? (
+                    {!isSubmitted && !isTimeUp && activeQuestion.status !== "resolved" ? (
                       <button
                         type="button"
                         className="r1-validate-finding-btn r1-dual-submit-btn"
@@ -1719,7 +1768,15 @@ export function RoundOneAuditInterface({
                       >
                         SUBMIT
                       </button>
-                    ) : null}
+                    ) : (
+                      <div
+                        className="r1-forensic-badge recorded"
+                        style={{ padding: "0.55rem 0.9rem", fontWeight: 700, whiteSpace: "nowrap" }}
+                        title="Recorded answers in Round 1 are permanently locked and cannot be edited"
+                      >
+                        ✓ RECORDED (LOCKED)
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="r1-filigree-input-row">
@@ -1737,12 +1794,13 @@ export function RoundOneAuditInterface({
                         className="r1-ornate-input-box"
                         value={currentAnswer}
                         onChange={(e) => {
+                          if (activeQuestion.status === "resolved") return;
                           setCurrentAnswer(e.target.value);
                           setValidationFeedback(null);
                         }}
                         placeholder={activeQuestion?.placeholder || ""}
                         autoComplete="off"
-                        readOnly={isSubmitted}
+                        readOnly={isSubmitted || isTimeUp || activeQuestion.status === "resolved"}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") void handleRecordFinding();
                         }}
@@ -1756,7 +1814,7 @@ export function RoundOneAuditInterface({
                       </svg>
                     </div>
 
-                    {!isSubmitted ? (
+                    {!isSubmitted && !isTimeUp && activeQuestion.status !== "resolved" ? (
                       <button
                         type="button"
                         className="r1-validate-finding-btn"
@@ -1765,7 +1823,15 @@ export function RoundOneAuditInterface({
                       >
                         SUBMIT
                       </button>
-                    ) : null}
+                    ) : (
+                      <div
+                        className="r1-forensic-badge recorded"
+                        style={{ padding: "0.55rem 0.9rem", fontWeight: 700, whiteSpace: "nowrap" }}
+                        title="Recorded answers in Round 1 are permanently locked and cannot be edited"
+                      >
+                        ✓ RECORDED (LOCKED)
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2109,6 +2175,7 @@ export function RoundOneAuditInterface({
           </div>
         </aside>
       </main>
+      ) : null}
 
       {/* CONTINUOUS PIPELINE PYTHON WORKBENCH MODAL (ONE OFFICIAL SCRIPT) */}
       {showWorkbench ? (
@@ -2415,7 +2482,7 @@ export function RoundOneAuditInterface({
       </div>
 
       {/* MODAL 2: ROUND 1 COMPLETION — DUMBLEDORE'S SEALED DISPATCH */}
-      <div className={`r1-modal-backdrop ${isCompletionOpen ? "open" : ""}`}>
+      <div className={`r1-modal-backdrop ${isCompletionOpen || isSubmitted || isTimeUp ? "open" : ""}`}>
         <div className="r1-modal-parchment" style={{ textAlign: "center" }}>
           <div
             style={{
@@ -2426,7 +2493,7 @@ export function RoundOneAuditInterface({
               letterSpacing: "0.16em",
             }}
           >
-            ROUND 1 COMPLETE // OFFICIAL AUDIT DOSSIER SEALED
+            {isTimeUp ? "ROUND 1 TIME EXPIRED // AUDIT AUTOMATICALLY SEALED" : "ROUND 1 COMPLETE // OFFICIAL AUDIT DOSSIER SEALED"}
           </div>
           <h3
             style={{
@@ -2452,10 +2519,9 @@ export function RoundOneAuditInterface({
               textAlign: "left",
             }}
           >
-            “You have discovered something far more perilous than corrupted ledgers. Through your audit,
-            the rogue flows into <strong>MORSMORDRE HOLDINGS</strong> and its secret bridge to{" "}
-            <strong>Aethelgard Arcane Research</strong> have been laid bare. Proceed with caution to Round 2: The
-            Goblin’s Gambit.”
+            “Your forensic audit of the Cursed Gringotts Ledger has been permanently sealed in the subterranean
+            archives. Further alterations or inspections of the Round 1 dossier are strictly closed. Return to the
+            Investigation Desk or proceed with caution to Round 2.”
           </blockquote>
           {submittedAtTime ? (
             <p style={{ fontFamily: "var(--r1-font-mono)", fontSize: "0.75rem", color: "#6e4e19", marginBottom: "1.25rem" }}>
@@ -2465,7 +2531,7 @@ export function RoundOneAuditInterface({
 
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", maxWidth: "520px", margin: "0 auto", gap: "0.75rem" }}>
             <Link
-              href="/round-2"
+              href="/dashboard"
               className="r1-submit-next-btn"
               style={{
                 width: "100%",
@@ -2485,13 +2551,13 @@ export function RoundOneAuditInterface({
                 boxSizing: "border-box",
               }}
             >
-              <span>PROCEED TO ROUND 2 // LENDING CHALLENGE</span>
+              <span>RETURN TO VAULT DASHBOARD (COMPLETED ✓)</span>
               <span style={{ fontSize: "1.25rem" }}>→</span>
             </Link>
 
             <div style={{ display: "flex", gap: "0.75rem", width: "100%", justifyContent: "center" }}>
               <Link
-                href="/dashboard"
+                href="/round-2"
                 style={{
                   flex: 1,
                   height: "44px",
@@ -2518,38 +2584,8 @@ export function RoundOneAuditInterface({
                   transition: "all 0.15s ease",
                 }}
               >
-                Return to Vault Dashboard
+                Proceed to Round 2 // Lending Challenge
               </Link>
-              <button
-                type="button"
-                onClick={() => setIsCompletionOpen(false)}
-                style={{
-                  flex: 1,
-                  height: "44px",
-                  display: "inline-flex",
-                  justifyContent: "center",
-                  alignItems: "center",
-                  whiteSpace: "nowrap",
-                  textAlign: "center",
-                  padding: "0 14px",
-                  fontSize: "0.78rem",
-                  lineHeight: 1,
-                  fontWeight: 700,
-                  fontFamily: "var(--r1-font-sans)",
-                  letterSpacing: "0.04em",
-                  textTransform: "uppercase",
-                  background: "linear-gradient(180deg, #3d2f21 0%, #241b12 100%)",
-                  color: "#ecd9b7",
-                  border: "1.5px solid #8b6538",
-                  borderRadius: "5px",
-                  boxShadow: "0 2px 6px rgba(0, 0, 0, 0.4)",
-                  cursor: "pointer",
-                  boxSizing: "border-box",
-                  transition: "all 0.15s ease",
-                }}
-              >
-                View Sealed Dossier
-              </button>
             </div>
           </div>
         </div>
