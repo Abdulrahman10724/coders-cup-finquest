@@ -210,6 +210,9 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
   // Tooltip state for Scratchpad "i" icons
   const [activeInfoKey, setActiveInfoKey] = useState<string | null>(null);
   // Tooltip state for disabled "SEAL & SAVE SLIP" button
+  // A loan can only be rejected once its allocation has been cleared.
+  // Remembers the amount for which Reject was refused, so the notice clears with it.
+  const [rejectBlockedFor, setRejectBlockedFor] = useState<string | null>(null);
   const [showSealMissingTooltip, setShowSealMissingTooltip] =
     useState<boolean>(false);
 
@@ -357,6 +360,10 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     rawAllocTrimmed === '' || !/^-?\d+$/.test(rawAllocTrimmed)
       ? NaN
       : Number(rawAllocTrimmed);
+
+  const hasAllocatedAmount =
+    rawAllocTrimmed !== '' && !Number.isNaN(parsedAllocation) && parsedAllocation > 0;
+  const rejectBlockedNotice = hasAllocatedAmount && rejectBlockedFor === rawAllocTrimmed;
 
   const isAllocationOutOfBounds =
     rawAllocTrimmed !== '' &&
@@ -1618,18 +1625,37 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
                   <span>Undo reject (restore draft terms)</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  disabled={isReadOnly}
-                  onClick={() => {
-                    if (soundEnabled) playDocumentMove();
-                    onToggleReject(true);
-                  }}
-                  className="w-full py-1.5 px-3 rounded bg-[#F3EEE2] hover:bg-[#3A2A22] text-[#1B1612] hover:text-[#F3EEE2] border border-[#3A2A22] font-serif-cinzel text-[15px] font-bold flex items-center justify-center gap-2 transition-opacity cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B1612]"
-                >
-                  <Ban className="w-4 h-4" />
-                  <span>Reject this loan</span>
-                </button>
+                <>
+                  {/* aria-disabled (not disabled) so a click can explain why rejecting is blocked. */}
+                  <button
+                    type="button"
+                    disabled={isReadOnly}
+                    aria-disabled={hasAllocatedAmount ? "true" : undefined}
+                    aria-describedby={rejectBlockedNotice ? "reject-blocked-notice" : undefined}
+                    onClick={() => {
+                      if (hasAllocatedAmount) {
+                        setRejectBlockedFor(rawAllocTrimmed);
+                        return;
+                      }
+                      setRejectBlockedFor(null);
+                      if (soundEnabled) playDocumentMove();
+                      onToggleReject(true);
+                    }}
+                    className={`w-full py-1.5 px-3 rounded border font-serif-cinzel text-[15px] font-bold flex items-center justify-center gap-2 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B1612] disabled:cursor-default ${
+                      hasAllocatedAmount
+                        ? 'bg-[#E6DCC6] text-[#1B1612]/45 border-[#3A2A22]/30 cursor-not-allowed'
+                        : 'bg-[#F3EEE2] hover:bg-[#3A2A22] text-[#1B1612] hover:text-[#F3EEE2] border-[#3A2A22] cursor-pointer'
+                    }`}
+                  >
+                    <Ban className="w-4 h-4" />
+                    <span>Reject this loan</span>
+                  </button>
+                  {rejectBlockedNotice ? (
+                    <p id="reject-blocked-notice" role="alert" className="mt-1 text-[13px] font-semibold text-[#6B2327]">
+                      Clear the allocated amount before rejecting this loan.
+                    </p>
+                  ) : null}
+                </>
               )}
             </div>
           </section>

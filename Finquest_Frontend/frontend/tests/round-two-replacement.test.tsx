@@ -212,13 +212,61 @@ describe("Round 2 replacement frontend", () => {
   it("Undo Reject restores the earlier classification and editable terms", async () => {
     await openElaraSlip();
     fireEvent.click(screen.getByRole("button", { name: "Eligible" }));
-    fireEvent.change(screen.getByLabelText("Allocation"), { target: { value: "55" } });
     fireEvent.click(screen.getByRole("button", { name: /Reject this loan/i }));
     expect(screen.getByLabelText("Allocation")).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /Undo reject/i }));
     expect(screen.getByLabelText("Allocation")).toBeEnabled();
-    expect(screen.getByLabelText("Allocation")).toHaveValue("55");
     expect(screen.getByRole("button", { name: "Eligible" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("only allows rejecting once the allocated amount is cleared", async () => {
+    await openElaraSlip();
+    const allocation = screen.getByLabelText("Allocation");
+    fireEvent.change(allocation, { target: { value: "55" } });
+    const reject = screen.getByRole("button", { name: /Reject this loan/i });
+    expect(reject).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(reject);
+    expect(screen.getByRole("alert")).toHaveTextContent("Clear the allocated amount before rejecting this loan.");
+    expect(screen.queryByRole("button", { name: /Undo reject/i })).not.toBeInTheDocument();
+    // Clearing the amount removes the notice and allows the rejection.
+    fireEvent.change(allocation, { target: { value: "" } });
+    expect(screen.queryByText("Clear the allocated amount before rejecting this loan.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Reject this loan/i }));
+    expect(screen.getByRole("button", { name: /Undo reject/i })).toBeInTheDocument();
+  });
+
+  it("opens Council Rules from the top bar, outside the menu, without private answers", async () => {
+    render(<RoundTwoReplacement />);
+    await screen.findByRole("heading", { name: "THE CREDIT COUNCIL" });
+    fireEvent.click(screen.getByRole("button", { name: "Council Rules" }));
+    const dialog = screen.getByRole("dialog", { name: "Council Rules" });
+    expect(dialog).toHaveTextContent("Points system (out of 100)");
+    expect(dialog).toHaveTextContent("−10 points for every policy-restricted borrower you fund");
+    expect(dialog).toHaveTextContent("Clause II");
+    // Private organizer data never appears.
+    expect(dialog.textContent).not.toMatch(/organizer_benchmarks|prohibitedRouteExists|55 G|64 G/);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Council Rules" })).not.toBeInTheDocument();
+    // The old menu entry is gone.
+    fireEvent.click(screen.getByRole("button", { name: "More options: Treasury and Settings" }));
+    expect(screen.queryByText("Lending Policy")).not.toBeInTheDocument();
+  });
+
+  it("Formula Sheet downloads the PDF when published, otherwise says it is coming", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<RoundTwoReplacement />);
+    await screen.findByRole("heading", { name: "THE CREDIT COUNCIL" });
+    fireEvent.click(screen.getByRole("button", { name: "Formula Sheet" }));
+    expect(await screen.findByText("The formula sheet will be available soon.")).toBeInTheDocument();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 200, headers: { "content-type": "application/pdf" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Formula Sheet" }));
+    expect(await screen.findByText("Formula sheet downloaded.")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith("/downloads/finquest-round2-formula-sheet.pdf", expect.anything());
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it("shows no compliance warnings in the final confirmation dialog", async () => {

@@ -5,7 +5,6 @@ import {
   VolumeX,
   Sparkles,
   RotateCcw,
-  BookOpen,
   Landmark,
   FolderCheck,
   Clock,
@@ -14,6 +13,8 @@ import {
   X,
   AlertTriangle,
   MoreHorizontal,
+  FileDown,
+  ScrollText,
 } from 'lucide-react';
 import {
   BorrowerScenario,
@@ -22,6 +23,7 @@ import {
 } from '../data/contracts';
 import { BorrowerTab, GameState } from '../types/gameState';
 import { playDocumentMove } from '../lib/soundEffects';
+import { COUNCIL_RULE_GROUPS, downloadFormulaSheet } from '../lib/councilRules';
 
 interface TopBarProps {
   gameState: GameState;
@@ -56,11 +58,36 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [timerExpiredDismissed, setTimerExpiredDismissed] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [settingsExpanded, setSettingsExpanded] = useState(false);
-  const [policyDrawerOpen, setPolicyDrawerOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [sheetNotice, setSheetNotice] = useState('');
+  const [sheetBusy, setSheetBusy] = useState(false);
   const [trayPopoverOpen, setTrayPopoverOpen] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
   const moreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!rulesOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRulesOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rulesOpen]);
+
+  useEffect(() => {
+    if (!sheetNotice) return;
+    const timer = window.setTimeout(() => setSheetNotice(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [sheetNotice]);
+
+  const handleFormulaSheet = async () => {
+    if (sheetBusy) return;
+    setSheetBusy(true);
+    const result = await downloadFormulaSheet();
+    setSheetBusy(false);
+    setSheetNotice(result === 'downloaded' ? 'Formula sheet downloaded.' : 'The formula sheet will be available soon.');
+  };
   const trayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -113,6 +140,8 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const activeBorrower = borrowers.find((b) => b.id === gameState.activeBorrowerId);
   const activeBorrowerState = gameState.borrowers[gameState.activeBorrowerId];
+  // Inside a borrower the tabs need the room: rule/sheet buttons go icon-only below 1440px.
+  const toolLabelClass = gameState.screen === 'borrower_workspace' ? 'hidden min-[1440px]:inline whitespace-nowrap' : 'whitespace-nowrap';
   const pinnedDocs =
     activeBorrower && activeBorrowerState
       ? activeBorrower.documents.filter((doc) => activeBorrowerState.pinnedDocIds.includes(doc.id))
@@ -239,6 +268,40 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* RIGHT: Timer, Evidence Tray (inside borrower workspace), and "⋯" Menu (Treasury & Settings) */}
         <div className="flex items-center gap-2 justify-end shrink-0">
+          {/* Council Rules (popup) and Formula Sheet (PDF download): always visible */}
+          <button
+            type="button"
+            onClick={() => {
+              if (gameState.soundEnabled) playDocumentMove();
+              setRulesOpen(true);
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#2A1D17] hover:bg-[#38271F] border border-[#D4AF37]/55 text-xs text-[#F4EFE6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+            aria-haspopup="dialog"
+            aria-label="Council Rules"
+            title="Council Rules"
+          >
+            <ScrollText className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
+            <span className={toolLabelClass}>Council Rules</span>
+          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => void handleFormulaSheet()}
+              disabled={sheetBusy}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#2A1D17] hover:bg-[#38271F] border border-[#D4AF37]/55 text-xs text-[#F4EFE6] cursor-pointer disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+              aria-label="Formula Sheet"
+              title="Download the Round 2 formula sheet (PDF)"
+            >
+              <FileDown className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
+              <span className={toolLabelClass}>Formula Sheet</span>
+            </button>
+            {sheetNotice ? (
+              <div role="status" className="absolute right-0 mt-2 w-60 rounded border border-[#D4AF37]/60 bg-[#2A1D17] px-3 py-2 text-xs text-[#F4EFE6] shadow-2xl z-50">
+                {sheetNotice}
+              </div>
+            ) : null}
+          </div>
+
           {/* 45:00 Countdown Timer */}
           <div
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-mono text-xs ${
@@ -392,22 +455,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
                 {settingsExpanded && (
                   <div className="mt-1 pt-1 border-t border-[#8C6D3F]/25 bg-[#1C130E]/60">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setSettingsExpanded(false);
-                        setPolicyDrawerOpen(true);
-                      }}
-                      className="w-full px-4 py-2 text-left flex items-center gap-2.5 hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      <div>
-                        <div className="font-semibold text-[#F4EFE6]">Lending Policy</div>
-                        <div className="text-[11px] text-[#D7C9B1]/75">Published Council Charter</div>
-                      </div>
-                    </button>
 
                     <button
                       type="button"
@@ -487,58 +534,75 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       )}
 
-      {/* Published Lending Policy Side Drawer */}
-      {policyDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[1px]">
-          <div className="w-full max-w-md bg-[#F3E7C9] text-[#231915] h-full shadow-2xl border-l border-[#8C6D3F] flex flex-col justify-between p-6 overflow-y-auto">
-            <div>
-              <div className="flex items-start justify-between pb-4 border-b border-[#8C6D3F]/40">
-                <div>
-                  <span className="font-mono text-xs uppercase tracking-widest text-[#6B2327] block">
-                    Gringotts Wizarding Bank · Charter Extract
-                  </span>
-                  <h2 className="font-display text-lg font-bold text-[#1C130E] mt-0.5">
-                    Published Lending Policy
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPolicyDrawerOpen(false)}
-                  className="p-1.5 rounded bg-[#E6D3A7] hover:bg-[#D6BF8C] text-[#231915] border border-[#8C6D3F]/50"
-                  aria-label="Close Lending Policy"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+      {/* Council Rules popup: short participant rules, then the published charter clauses */}
+      {rulesOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+          onClick={() => setRulesOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="council-rules-title"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-2xl max-h-[86vh] overflow-y-auto rounded-md bg-[#F3E7C9] text-[#231915] border-2 border-[#8C6D3F] shadow-2xl p-6"
+          >
+            <div className="flex items-start justify-between pb-3 border-b border-[#8C6D3F]/40">
+              <div>
+                <span className="font-mono text-xs uppercase tracking-widest text-[#6B2327] block">
+                  Gringotts Credit Council
+                </span>
+                <h2 id="council-rules-title" className="font-display text-lg font-bold text-[#1C130E] mt-0.5">
+                  Council Rules
+                </h2>
               </div>
-
-              <div className="mt-4 space-y-4">
-                {publishedPolicy.map((clause) => (
-                  <div
-                    key={clause.id}
-                    className="p-3.5 rounded bg-[#FAF3E1] border border-[#8C6D3F]/40 shadow-sm"
-                  >
-                    <div className="font-mono text-xs font-bold text-[#6B2327] uppercase tracking-wider">
-                      {clause.clauseNumber}
-                    </div>
-                    <h3 className="font-display text-sm font-bold text-[#1C130E] mt-0.5">
-                      {clause.title}
-                    </h3>
-                    <p className="text-xs text-[#231915] leading-relaxed mt-1.5">
-                      {clause.body}
-                    </p>
-                  </div>
-                ))}
-              </div>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setRulesOpen(false)}
+                className="p-1.5 rounded bg-[#E6D3A7] hover:bg-[#D6BF8C] text-[#231915] border border-[#8C6D3F]/50"
+                aria-label="Close Council Rules"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div className="pt-4 mt-6 border-t border-[#8C6D3F]/40 flex items-center justify-between text-xs text-[#594133]">
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {COUNCIL_RULE_GROUPS.map((group) => (
+                <section key={group.title} className="p-3.5 rounded bg-[#FAF3E1] border border-[#8C6D3F]/40 shadow-sm">
+                  <h3 className="font-display text-sm font-bold text-[#1C130E]">{group.title}</h3>
+                  <ul className="mt-1.5 space-y-1.5 list-disc pl-4 text-xs leading-relaxed text-[#231915]">
+                    {group.rules.map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+
+            <h3 className="mt-5 font-mono text-xs font-bold uppercase tracking-wider text-[#6B2327]">
+              Published charter clauses
+            </h3>
+            <div className="mt-2 space-y-3">
+              {publishedPolicy.map((clause) => (
+                <div key={clause.id} className="p-3.5 rounded bg-[#FAF3E1] border border-[#8C6D3F]/40 shadow-sm">
+                  <div className="font-mono text-xs font-bold text-[#6B2327] uppercase tracking-wider">
+                    {clause.clauseNumber}
+                  </div>
+                  <h4 className="font-display text-sm font-bold text-[#1C130E] mt-0.5">{clause.title}</h4>
+                  <p className="text-xs text-[#231915] leading-relaxed mt-1.5">{clause.body}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-4 mt-5 border-t border-[#8C6D3F]/40 flex items-center justify-between text-xs text-[#594133]">
               <span className="font-mono">Ref: POL-GR-2026-R2</span>
               <button
                 type="button"
-                onClick={() => setPolicyDrawerOpen(false)}
+                onClick={() => setRulesOpen(false)}
                 className="px-4 py-1.5 rounded bg-[#2A1D17] text-[#F4EFE6] font-display text-xs tracking-wider uppercase hover:bg-[#38271F]"
               >
-                Close Charter
+                Close Rules
               </button>
             </div>
           </div>
