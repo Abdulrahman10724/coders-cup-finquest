@@ -1229,10 +1229,6 @@ export default function App() {
     }
   };
 
-  const handleResetDemo = () => {
-    window.location.reload();
-  };
-
   return (
     <div
       className={`round-two-replacement h-[100svh] w-full min-w-0 overflow-hidden flex flex-col bg-[#1C130E] text-[#F4EFE6] ${
@@ -1248,22 +1244,6 @@ export default function App() {
         serverNow={bootstrap.session.server_now}
         onBackToCouncil={handleBackToCouncil}
         onSelectBorrowerTab={handleSelectBorrowerTab}
-        onOpenTreasury={() =>
-          setGameState((prev) => ({ ...prev, screen: "treasury" }))
-        }
-        onToggleSound={() =>
-          setGameState((prev) => ({
-            ...prev,
-            soundEnabled: !prev.soundEnabled,
-          }))
-        }
-        onToggleReducedMotion={() =>
-          setGameState((prev) => ({
-            ...prev,
-            reducedMotion: !prev.reducedMotion,
-          }))
-        }
-        onResetDemo={handleResetDemo}
         onJumpToDossierTab={handleSelectDossierTab}
       />
 

@@ -78,8 +78,9 @@ describe("Round 2 replacement frontend", () => {
     render(<RoundTwoReplacement />);
     await screen.findByRole("heading", { name: "THE CREDIT COUNCIL" });
 
-    fireEvent.click(screen.getByRole("button", { name: "More options: Treasury and Settings" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Treasury/i }));
+    fireEvent.click(screen.getByRole("button", { name: /ENTER THE COUNCIL/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Open Treasury/i }));
+    expect(screen.queryByRole("button", { name: /More options/i })).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i })).toBeVisible();
     expect(screen.getByLabelText("Six Borrower Petitions Ledger")).toBeVisible();
   });
@@ -247,8 +248,8 @@ describe("Round 2 replacement frontend", () => {
     expect(dialog.textContent).not.toMatch(/organizer_benchmarks|prohibitedRouteExists|55 G|64 G/);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Council Rules" })).not.toBeInTheDocument();
-    // The old menu entry is gone.
-    fireEvent.click(screen.getByRole("button", { name: "More options: Treasury and Settings" }));
+    // The old "⋯" menu (Treasury & Settings, Lending Policy) is gone.
+    expect(screen.queryByRole("button", { name: /More options/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Lending Policy")).not.toBeInTheDocument();
   });
 
@@ -497,8 +498,8 @@ describe("Round 2 replacement frontend", () => {
     render(<RoundTwoReplacement />);
     await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i });
     // Trigger an autosave (any state change) and let its debounce fire.
-    fireEvent.click(screen.getByRole("button", { name: /More options: Treasury and Settings/i }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Treasury/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Council Table/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Open Treasury/i }));
     await waitFor(() => expect(call).toBe(1), { timeout: 3000 });
     fireEvent.click(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i }));
     fireEvent.click(screen.getByRole("button", { name: /Confirm & Seal Portfolio/i }));
@@ -533,8 +534,8 @@ describe("Round 2 replacement frontend", () => {
     vi.mocked(roundTwoApi.finalize).mockResolvedValue(receipt() as never);
     render(<RoundTwoReplacement />);
     await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i });
-    fireEvent.click(screen.getByRole("button", { name: /More options: Treasury and Settings/i }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Treasury/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Council Table/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Open Treasury/i }));
     await waitFor(() => expect(call).toBe(2), { timeout: 3000 });
     expect(revisions).toEqual([1, 7]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

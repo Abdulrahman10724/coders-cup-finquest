@@ -1,18 +1,11 @@
 import React, { useEffect, useState, useRef } from 'react';
 import {
-  Settings,
-  Volume2,
-  VolumeX,
-  Sparkles,
-  RotateCcw,
-  Landmark,
   FolderCheck,
   Clock,
-  ChevronRight,
   ArrowLeft,
+  ChevronRight,
   X,
   AlertTriangle,
-  MoreHorizontal,
   FileDown,
   ScrollText,
 } from 'lucide-react';
@@ -33,10 +26,6 @@ interface TopBarProps {
   serverNow: string;
   onBackToCouncil: () => void;
   onSelectBorrowerTab: (tab: BorrowerTab) => void;
-  onOpenTreasury: () => void;
-  onToggleSound: () => void;
-  onToggleReducedMotion: () => void;
-  onResetDemo: () => void;
   onJumpToDossierTab?: (tab: DossierTabName) => void;
 }
 
@@ -48,23 +37,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   serverNow,
   onBackToCouncil,
   onSelectBorrowerTab,
-  onOpenTreasury,
-  onToggleSound,
-  onToggleReducedMotion,
-  onResetDemo,
   onJumpToDossierTab,
 }) => {
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [timerExpiredDismissed, setTimerExpiredDismissed] = useState(false);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [settingsExpanded, setSettingsExpanded] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [sheetNotice, setSheetNotice] = useState('');
   const [sheetBusy, setSheetBusy] = useState(false);
   const [trayPopoverOpen, setTrayPopoverOpen] = useState(false);
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
-  const moreMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!rulesOpen) return;
@@ -104,10 +85,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
-        setMoreMenuOpen(false);
-        setSettingsExpanded(false);
-      }
       if (trayRef.current && !trayRef.current.contains(e.target as Node)) {
         setTrayPopoverOpen(false);
       }
@@ -115,10 +92,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (moreMenuOpen) {
-          setMoreMenuOpen(false);
-          setSettingsExpanded(false);
-        }
         if (trayPopoverOpen) {
           setTrayPopoverOpen(false);
         }
@@ -131,7 +104,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [moreMenuOpen, trayPopoverOpen]);
+  }, [trayPopoverOpen]);
 
   const minutes = Math.floor(remainingSeconds / 60);
   const seconds = remainingSeconds % 60;
@@ -266,7 +239,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* RIGHT: Timer, Evidence Tray (inside borrower workspace), and "⋯" Menu (Treasury & Settings) */}
+        {/* RIGHT: Council Rules, Formula Sheet, Timer and Evidence Tray (inside borrower workspace) */}
         <div className="flex items-center gap-2 justify-end shrink-0">
           {/* Council Rules (popup) and Formula Sheet (PDF download): always visible */}
           <button
@@ -385,135 +358,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           )}
 
-          {/* Single "⋯" Menu Button on the right containing Treasury and Settings */}
-          <div className="relative" ref={moreMenuRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setMoreMenuOpen((prev) => {
-                  const next = !prev;
-                  if (!next) setSettingsExpanded(false);
-                  return next;
-                });
-              }}
-              className="px-2.5 py-1 rounded bg-[#2A1D17] hover:bg-[#38271F] border border-[#8C6D3F]/50 text-[#D7C9B1] hover:text-[#D4AF37] transition-opacity duration-150 flex items-center justify-center font-mono text-sm leading-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
-              aria-label="More options: Treasury and Settings"
-              aria-haspopup="menu"
-              aria-expanded={moreMenuOpen}
-              title="Treasury & Settings (⋯)"
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
-
-            {moreMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Treasury and Settings menu"
-                className="absolute right-0 mt-2 w-60 rounded-md bg-[#2A1D17] border border-[#D4AF37]/60 shadow-2xl py-1.5 z-50 text-xs text-[#F4EFE6]"
-              >
-                {/* Item 1: Treasury */}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    if (gameState.soundEnabled) playDocumentMove();
-                    setMoreMenuOpen(false);
-                    setSettingsExpanded(false);
-                    onOpenTreasury();
-                  }}
-                  className={`w-full px-3.5 py-2 text-left flex items-center justify-between hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer ${
-                    gameState.screen === 'treasury' ? 'text-[#D4AF37] font-semibold' : 'text-[#F4EFE6]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Landmark className="w-4 h-4 text-[#D4AF37]" />
-                    <span>Treasury</span>
-                  </span>
-                  <ChevronRight className="w-3.5 h-3.5 text-[#8C6D3F]" />
-                </button>
-
-                <div className="my-1 border-t border-[#8C6D3F]/30" />
-
-                {/* Item 2: Settings */}
-                <button
-                  type="button"
-                  role="menuitem"
-                  aria-expanded={settingsExpanded}
-                  onClick={() => setSettingsExpanded((prev) => !prev)}
-                  className="w-full px-3.5 py-2 text-left flex items-center justify-between hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer text-[#F4EFE6]"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Settings className="w-4 h-4 text-[#D4AF37]" />
-                    <span>Settings</span>
-                  </span>
-                  <ChevronRight
-                    className={`w-3.5 h-3.5 text-[#8C6D3F] transition-transform duration-150 ${
-                      settingsExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                </button>
-
-                {settingsExpanded && (
-                  <div className="mt-1 pt-1 border-t border-[#8C6D3F]/25 bg-[#1C130E]/60">
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onToggleSound();
-                      }}
-                      className="w-full px-4 py-2 text-left flex items-center justify-between hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        {gameState.soundEnabled ? (
-                          <Volume2 className="w-3.5 h-3.5 text-[#D4AF37]" />
-                        ) : (
-                          <VolumeX className="w-3.5 h-3.5 text-[#D7C9B1]/70" />
-                        )}
-                        <span>Sound Effects</span>
-                      </span>
-                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#1C130E] border border-[#8C6D3F]/40 text-[#D4AF37]">
-                        {gameState.soundEnabled ? 'ON' : 'OFF'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onToggleReducedMotion();
-                      }}
-                      className="w-full px-4 py-2 text-left flex items-center justify-between hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
-                        <span>Reduce Motion</span>
-                      </span>
-                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#1C130E] border border-[#8C6D3F]/40 text-[#D4AF37]">
-                        {gameState.reducedMotion ? 'ON' : 'OFF'}
-                      </span>
-                    </button>
-
-                    <div className="my-1 border-t border-[#8C6D3F]/25" />
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setSettingsExpanded(false);
-                        setResetConfirmOpen(true);
-                      }}
-                      className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-[#E5A9A9] hover:bg-[#6B2327]/30 transition-opacity duration-150 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Reset Demo…</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
         </div>
       </header>
 
@@ -609,41 +453,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       )}
 
-      {/* Reset Demo Confirmation Modal */}
-      {resetConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-md bg-[#2A1D17] border-2 border-[#D4AF37] p-5 text-[#F4EFE6] shadow-2xl">
-            <div className="flex items-center gap-2.5 text-[#D4AF37] pb-3 border-b border-[#8C6D3F]/40">
-              <AlertTriangle className="w-5 h-5 shrink-0" />
-              <h2 className="font-display text-base uppercase tracking-wider">
-                Reset Credit Council Demo?
-              </h2>
-            </div>
-            <p className="text-xs text-[#D7C9B1] leading-relaxed mt-3">
-              This reloads the latest authoritative Round 2 state from the server. Saved work remains preserved.
-            </p>
-            <div className="mt-5 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setResetConfirmOpen(false)}
-                className="px-3.5 py-1.5 rounded bg-[#1C130E] hover:bg-[#38271F] border border-[#8C6D3F]/60 text-xs text-[#D7C9B1]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetConfirmOpen(false);
-                  onResetDemo();
-                }}
-                className="px-4 py-1.5 rounded bg-[#6B2327] hover:bg-[#822B30] border border-[#D4AF37]/60 text-xs font-display uppercase tracking-wider text-[#F4EFE6] font-semibold"
-              >
-                Confirm Reset
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
     </>
   );
