@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BORROWERS,
   ROUND3_DEADLINE_DURATION_MS,
   ROUND3_DEADLINE_TIMESTAMP,
   ROUND3_MENU_BACKGROUNDS,
@@ -17,6 +16,9 @@ const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 
 export interface BorrowersDeskScreenProps {
   navigate: (to: string) => void;
+  /** When provided, only these Round-2-funded borrowers appear. */
+  borrowers?: BorrowerRecord[];
+  contracts?: import('../round2-bridge').BorrowerContract[];
 }
 
 interface EnvelopeVisualConfig {
@@ -113,8 +115,13 @@ function MonogramCrestSvg({ initials }: { initials: string }) {
   );
 }
 
-export default function BorrowersDeskScreen({ navigate }: BorrowersDeskScreenProps) {
+export default function BorrowersDeskScreen({
+  navigate,
+  borrowers: borrowersProp,
+}: BorrowersDeskScreenProps) {
   const resultsMap = useBorrowerResults();
+  // Never fall back to the static six-borrower catalog — unlock comes from Round 2 only.
+  const visibleBorrowers = borrowersProp ?? [];
 
   // Preload /images/round3/borrowers.webp
   const [bgLoaded, setBgLoaded] = useState<boolean>(false);
@@ -169,13 +176,13 @@ export default function BorrowersDeskScreen({ navigate }: BorrowersDeskScreenPro
   ).padStart(2, '0')}`;
   const isLastTwoMinutes = remainingMs <= 2 * 60 * 1000;
 
-  // Compute total outstanding Galleons (539,000 G) and settled count from results store
-  const amountsBySlug = BORROWERS.map((b) => parseGalleonAmount(b.amount));
-  const minAmount = Math.min(...amountsBySlug); // 64,000
-  const maxAmount = Math.max(...amountsBySlug); // 120,000
+  // Outstanding totals and settled count from the unlocked (funded) borrower set
+  const amountsBySlug = visibleBorrowers.map((b) => parseGalleonAmount(b.amount));
+  const minAmount = amountsBySlug.length ? Math.min(...amountsBySlug) : 0;
+  const maxAmount = amountsBySlug.length ? Math.max(...amountsBySlug) : 0;
   const totalOutstandingGalleons = amountsBySlug.reduce((sum, val) => sum + val, 0);
 
-  const settledCount = BORROWERS.reduce((count, b) => {
+  const settledCount = visibleBorrowers.reduce((count, b) => {
     const entry = resultsMap[b.slug];
     return entry?.status === 'finished' ? count + 1 : count;
   }, 0);
@@ -265,7 +272,8 @@ export default function BorrowersDeskScreen({ navigate }: BorrowersDeskScreenPro
   ) => {
     if (openingSlug !== null) return;
 
-    const total = BORROWERS.length; // 6 in a 3x2 grid
+    const total = visibleBorrowers.length;
+    if (total === 0) return;
     let nextIndex: number | null = null;
 
     if (e.key === 'ArrowRight') {
@@ -288,7 +296,7 @@ export default function BorrowersDeskScreen({ navigate }: BorrowersDeskScreenPro
 
     if (nextIndex !== null) {
       setActiveIndex(nextIndex);
-      setTouchSelectedSlug(BORROWERS[nextIndex].slug);
+      setTouchSelectedSlug(visibleBorrowers[nextIndex].slug);
       envelopeRefs.current[nextIndex]?.focus();
     }
   };
@@ -325,7 +333,7 @@ export default function BorrowersDeskScreen({ navigate }: BorrowersDeskScreenPro
   };
 
   const openingBorrower =
-    openingSlug !== null ? BORROWERS.find((b) => b.slug === openingSlug) ?? null : null;
+    openingSlug !== null ? visibleBorrowers.find((b) => b.slug === openingSlug) ?? null : null;
 
   return (
     <div className="r3-borrowers-scope relative h-screen w-full overflow-hidden select-none flex flex-col justify-between">
@@ -401,7 +409,7 @@ export default function BorrowersDeskScreen({ navigate }: BorrowersDeskScreenPro
 
           {/* Center-Right Summary */}
           <div className="r3-garamond r3-tabular text-[18px] text-[#f1e4c3] whitespace-nowrap">
-            <span>{BORROWERS.length} letters</span>
+            <span>{visibleBorrowers.length} letters</span>
             <span className="mx-2 text-[#c9a45c]/60" aria-hidden="true">
               ·
             </span>
@@ -437,8 +445,19 @@ export default function BorrowersDeskScreen({ navigate }: BorrowersDeskScreenPro
         aria-label="Letters on the Goblin's Desk"
         className="relative z-10 flex-1 min-h-0 w-full max-w-[1320px] mx-auto px-8 py-4 flex flex-col justify-center"
       >
+        {visibleBorrowers.length === 0 ? (
+          <div className="mx-auto max-w-xl rounded-[2px] border border-[#c9a45c]/35 bg-[#1a1410]/70 px-8 py-10 text-center">
+            <p className="r3-cinzel text-[20px] tracking-[0.08em] text-[#e5c378]">
+              No funded correspondents
+            </p>
+            <p className="r3-garamond mt-3 text-[16px] leading-relaxed text-[#f1e4c3]/85">
+              Round 2 left every petition at 0 G. There are no borrower
+              conversations to open in Round 3 for this team.
+            </p>
+          </div>
+        ) : null}
         <div className="grid grid-cols-3 gap-x-10 gap-y-6 items-center justify-items-center w-full">
-          {BORROWERS.map((borrower, index) => {
+          {visibleBorrowers.map((borrower, index) => {
             const numericAmount = parseGalleonAmount(borrower.amount);
             // Scale envelope subtly with amount (max ~14% difference between 64,000 G and 120,000 G)
             const amountRatio =

@@ -23,23 +23,12 @@ INDICATOR_ORDER = (
     "Future growth",
     "Existing obligations",
 )
+# Confidential fields stay sealed until investigation. Public finance is on the card.
 HIDDEN_FIELDS = (
-    "annual_income",
-    "annual_maintenance",
-    "annual_net_contribution",
-    "operational_dependency",
-    "operational_impact",
-    "operational_importance",
-    "consequences_of_selling",
-    "existing_obligations",
-    "obligations",
-    "expected_direction",
-    "expected_financial_direction",
-    "market_conditions",
-    "future_growth_rate",
-    "market_uncertainty",
-    "future_outlook",
-    "financial_performance",
+    "confidential_hint",
+    "strategic_twist",
+    "hint_prefers_sell",
+    "relationship_tag",
 )
 
 
@@ -96,6 +85,10 @@ def text_money(value: Decimal) -> str:
     return format(quantize(value), "f")
 
 
+def text_pct(value: Decimal) -> str:
+    return format(quantize(value * Decimal(100)), "f")
+
+
 def indicators(asset: CatalogAsset) -> list[str]:
     """Derive card labels from authored properties. Order is stable."""
     selected = {
@@ -110,14 +103,32 @@ def indicators(asset: CatalogAsset) -> list[str]:
 
 
 def public_card(asset: CatalogAsset, *, investigated: bool, sold: bool) -> dict:
+    """All ownership and facility financials are public. Hints stay sealed."""
     return {
         "asset_id": asset.asset_id,
         "name": asset.name,
         "category": asset.category,
         "description": asset.description,
+        "acquired_year": asset.acquired_year,
+        "ownership_pct": text_money(asset.ownership_pct),
+        "ownership_percent": text_pct(asset.ownership_pct),
+        "co_owner_name": asset.co_owner_name,
+        "co_owner_pct": text_money(asset.co_owner_pct),
+        "co_owner_percent": text_pct(asset.co_owner_pct),
+        "co_owner_role": asset.co_owner_role,
         "book_value": text_money(asset.book_value),
+        "buyer_offer": text_money(asset.buyer_offer),
+        "annual_facility_revenue": text_money(asset.annual_facility_revenue),
+        "annual_facility_expenses": text_money(asset.annual_facility_expenses),
+        "facility_operating_result": text_money(asset.facility_operating_result),
+        "gringotts_annual_operating_share": text_money(asset.gringotts_annual_operating_share),
+        "disposal_deduction": text_money(asset.disposal_deduction),
+        "gringotts_gross_sale_proceeds": text_money(asset.gringotts_gross_sale_proceeds),
         "net_selling_price": text_money(asset.net_selling_price),
         "immediate_loss": text_money(asset.immediate_loss),
+        "annual_income": text_money(asset.annual_income),
+        "annual_maintenance": text_money(asset.annual_maintenance),
+        "annual_net_contribution": text_money(asset.annual_net_contribution),
         "indicators": indicators(asset),
         "investigation_status": "investigated" if investigated else "locked",
         "sale_status": "sold" if sold else "available",
@@ -125,11 +136,18 @@ def public_card(asset: CatalogAsset, *, investigated: bool, sold: bool) -> dict:
 
 
 def investigation_report(asset: CatalogAsset) -> dict:
+    """Unlocks the confidential hint (one credit). Public figures are repeated for UI compat."""
     return {
+        "confidential_hint": asset.confidential_hint,
+        "strategic_twist": asset.strategic_twist,
         "financial_performance": {
             "annual_income": text_money(asset.annual_income),
             "annual_maintenance": text_money(asset.annual_maintenance),
             "annual_net_contribution": text_money(asset.annual_net_contribution),
+            "annual_facility_revenue": text_money(asset.annual_facility_revenue),
+            "annual_facility_expenses": text_money(asset.annual_facility_expenses),
+            "facility_operating_result": text_money(asset.facility_operating_result),
+            "gringotts_annual_operating_share": text_money(asset.gringotts_annual_operating_share),
         },
         "operational_dependency": {
             "operational_importance": asset.operational_importance,
@@ -150,6 +168,10 @@ def sale_preview(asset: CatalogAsset) -> dict:
     return {
         "asset_id": asset.asset_id,
         "book_value": text_money(asset.book_value),
+        "buyer_offer": text_money(asset.buyer_offer),
+        "ownership_pct": text_money(asset.ownership_pct),
+        "disposal_deduction": text_money(asset.disposal_deduction),
+        "gringotts_gross_sale_proceeds": text_money(asset.gringotts_gross_sale_proceeds),
         "net_proceeds": text_money(asset.net_selling_price),
         "immediate_loss": text_money(asset.immediate_loss),
         "state_changed": False,
@@ -164,11 +186,9 @@ def evaluate(
 ) -> EvaluationMetrics:
     """Objective consequences of the sales actually made.
 
-    Annual net contribution is income minus maintenance and is allowed to be
-    negative. The horizon figure repeats that annual result for the configured
-    number of years. Growth rates are not applied; that adjustment is not an
-    approved scoring rule. The liquidity gap is zero once current liquidity
-    meets the target, and null when no target is configured.
+    Annual net contribution is Gringotts' operating share and may be negative.
+    The liquidity gap is zero once current liquidity meets the target, and null
+    when no target is configured. There is no artificial liquidity ceiling.
     """
     if horizon_years < 1:
         raise ValueError("Evaluation horizon must be at least 1 year.")
@@ -207,7 +227,4 @@ def metrics_payload(metrics: EvaluationMetrics, *, completed: bool) -> dict:
         "assets_sold": metrics.assets_sold,
         "remaining_liquidity_gap": None if gap is None else text_money(gap),
         "completed": completed,
-        # Asset scoring is implemented as provisional unapproved defaults in
-        # app.round3.scoring.asset_scoring. Use GET /round-3/score-summary for points.
-        "scoring_status": "provisional_unapproved" if completed else "pending_completion",
     }

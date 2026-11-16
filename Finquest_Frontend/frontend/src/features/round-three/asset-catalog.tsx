@@ -25,6 +25,9 @@ const CLUES = [
 
 function clueText(report: InvestigationReport, key: (typeof CLUES)[number]["key"]): string {
   if (key === "ownership") {
+    if (report.confidential_hint) {
+      return `Confidential hint: ${report.confidential_hint}${report.strategic_twist ? ` Strategic note: ${report.strategic_twist}` : ""}`;
+    }
     const obligations = report.operational_dependency.existing_obligations;
     return `${report.operational_dependency.operational_importance} ${report.operational_dependency.consequences_of_selling}${obligations ? ` Obligations: ${obligations}` : ""}`;
   }

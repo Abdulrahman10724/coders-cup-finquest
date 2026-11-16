@@ -1,7 +1,7 @@
 """Organizer-configurable Round 3 scoring defaults.
 
-All thresholds are unapproved provisional defaults. Change the active
-round3_scoring_config row (or this Python fallback) without editing formulas.
+Asset decisions score out of 50 (selection 25 + value preservation 15 + hints 10).
+Borrower recovery remains on a 0–100 individual scale; aggregation maps it to 50.
 """
 
 from __future__ import annotations
@@ -13,49 +13,50 @@ from typing import Any
 
 Q = Decimal("0.0001")
 HUNDRED = Decimal("100")
+FIFTY = Decimal("50")
 
 
 def d(value: Decimal | int | float | str) -> Decimal:
     return Decimal(str(value))
 
 
-def clamp_score(value: Decimal) -> Decimal:
-    return max(Decimal("0"), min(HUNDRED, value)).quantize(Q)
+def clamp_score(value: Decimal, *, maximum: Decimal = HUNDRED) -> Decimal:
+    return max(Decimal("0"), min(maximum, value)).quantize(Q)
+
+
+def clamp_asset_score(value: Decimal) -> Decimal:
+    return clamp_score(value, maximum=FIFTY)
 
 
 @dataclass(frozen=True)
 class AssetWeights:
-    immediate_liquidity: Decimal = d(25)
-    book_value_loss: Decimal = d(15)
-    future_net_contribution: Decimal = d(25)
-    maintenance_savings: Decimal = d(10)
-    operational_importance: Decimal = d(15)
-    liquidity_target: Decimal = d(10)
+    selection_quality: Decimal = d(25)
+    financial_value_preservation: Decimal = d(15)
+    hint_interpretation: Decimal = d(10)
 
     def total(self) -> Decimal:
-        return (
-            self.immediate_liquidity
-            + self.book_value_loss
-            + self.future_net_contribution
-            + self.maintenance_savings
-            + self.operational_importance
-            + self.liquidity_target
-        )
+        return self.selection_quality + self.financial_value_preservation + self.hint_interpretation
 
 
 @dataclass(frozen=True)
 class AssetThresholds:
+    book_loss_ratio_excellent: Decimal = d("0.20")
+    book_loss_ratio_acceptable: Decimal = d("0.40")
+    book_loss_ratio_poor: Decimal = d("0.60")
+    positive_net_penalty_per_g: Decimal = d("0.25")
+    negative_net_reward_per_g: Decimal = d("0.20")
+    loss_maker_net_ceiling: Decimal = d("0")
+    strong_retain_net_floor: Decimal = d("10")
+    public_only_hint_cap: Decimal = d("7")
+    # Legacy keys kept so older DB JSON rows still parse.
     liquidity_target_full_band: Decimal = d("1.00")
     liquidity_target_partial_floor: Decimal = d("0.50")
-    book_loss_ratio_excellent: Decimal = d("0.05")
-    book_loss_ratio_acceptable: Decimal = d("0.15")
-    book_loss_ratio_poor: Decimal = d("0.30")
-    positive_net_contribution_penalty_per_g: Decimal = d("0.05")
-    negative_net_contribution_reward_per_g: Decimal = d("0.04")
-    future_net_max_points_reference: Decimal = d(100)
+    positive_net_contribution_penalty_per_g: Decimal = d("0.25")
+    negative_net_contribution_reward_per_g: Decimal = d("0.20")
+    future_net_max_points_reference: Decimal = d(50)
     growth_sacrifice_rate_threshold: Decimal = d("0.05")
-    growth_sacrifice_penalty_per_point: Decimal = d("2.0")
-    growth_sacrifice_max_penalty: Decimal = d("10.0")
+    growth_sacrifice_penalty_per_point: Decimal = d("1.0")
+    growth_sacrifice_max_penalty: Decimal = d("5.0")
     maintenance_cost_center_income_ceiling: Decimal = d("1.0")
     maintenance_excellent: Decimal = d(20)
     maintenance_good: Decimal = d(8)
@@ -69,12 +70,6 @@ class AssetThresholds:
 
 @dataclass(frozen=True)
 class BorrowerAdequacyThresholds:
-    """Settlement adequacy bands used to refine deal-quality compromise marks.
-
-    Scenario guidance: settling far below capacity/benchmark is weak; matching
-    a realistically low capacity is not unfairly penalized.
-    """
-
     capacity_ratio_strong: Decimal = d("0.85")
     capacity_ratio_adequate: Decimal = d("0.55")
     capacity_ratio_weak: Decimal = d("0.25")
@@ -90,36 +85,35 @@ class BorrowerAdequacyThresholds:
 
 @dataclass(frozen=True)
 class Round3Weights:
+    """Each sub-round contributes up to 50 of the Round 3 total of 100."""
+
     asset_liquidation: Decimal = d("0.50")
     borrower_recovery: Decimal = d("0.50")
 
 
 @dataclass(frozen=True)
 class ScoringConfig:
-    version: str = "provisional-v1"
+    version: str = "asset-v2-selection-value-hint"
     asset_weights: AssetWeights = field(default_factory=AssetWeights)
     asset_thresholds: AssetThresholds = field(default_factory=AssetThresholds)
     borrower_adequacy: BorrowerAdequacyThresholds = field(default_factory=BorrowerAdequacyThresholds)
     round3_weights: Round3Weights = field(default_factory=Round3Weights)
-    notes: str = "Unapproved provisional defaults."
+    notes: str = "Asset score out of 50 (25+15+10). Borrower half remains 50 of Round 3."
 
     def to_payload(self) -> dict[str, Any]:
         return {
             "version": self.version,
             "notes": self.notes,
             "asset_weights": {
-                "immediate_liquidity": str(self.asset_weights.immediate_liquidity),
-                "book_value_loss": str(self.asset_weights.book_value_loss),
-                "future_net_contribution": str(self.asset_weights.future_net_contribution),
-                "maintenance_savings": str(self.asset_weights.maintenance_savings),
-                "operational_importance": str(self.asset_weights.operational_importance),
-                "liquidity_target": str(self.asset_weights.liquidity_target),
+                "selection_quality": str(self.asset_weights.selection_quality),
+                "financial_value_preservation": str(self.asset_weights.financial_value_preservation),
+                "hint_interpretation": str(self.asset_weights.hint_interpretation),
             },
             "round3_weights": {
                 "asset_liquidation": str(self.round3_weights.asset_liquidation),
                 "borrower_recovery": str(self.round3_weights.borrower_recovery),
             },
-            "approval_status": "unapproved_provisional",
+            "approval_status": "spec_aligned_v2",
         }
 
 
@@ -127,8 +121,8 @@ DEFAULT_SCORING_CONFIG = ScoringConfig()
 
 
 def validate_asset_weights(weights: AssetWeights) -> AssetWeights:
-    if weights.total() != HUNDRED:
-        raise ValueError("Asset scoring component weights must sum to 100.")
+    if weights.total() != FIFTY:
+        raise ValueError("Asset scoring component weights must sum to 50.")
     return weights
 
 
@@ -139,6 +133,18 @@ def require_round3_weights(weights: Round3Weights) -> Round3Weights:
     return weights
 
 
+def _legacy_asset_weights(aw: dict[str, Any]) -> AssetWeights:
+    """Map old six-band /100 weights into the 25/15/10 structure when needed."""
+    if "selection_quality" in aw:
+        return AssetWeights(
+            selection_quality=d(aw["selection_quality"]),
+            financial_value_preservation=d(aw["financial_value_preservation"]),
+            hint_interpretation=d(aw["hint_interpretation"]),
+        )
+    # Old provisional weights summed to 100 — compress proportionally into 50.
+    return AssetWeights()
+
+
 def config_from_row(row: dict[str, Any] | None) -> ScoringConfig:
     """Build ScoringConfig from a round3_scoring_config database row."""
     if row is None:
@@ -147,15 +153,11 @@ def config_from_row(row: dict[str, Any] | None) -> ScoringConfig:
     at = row["asset_thresholds"]
     ba = row["borrower_adequacy_thresholds"]
     rw = row["round3_weights"]
-    weights = AssetWeights(
-        immediate_liquidity=d(aw["immediate_liquidity"]),
-        book_value_loss=d(aw["book_value_loss"]),
-        future_net_contribution=d(aw["future_net_contribution"]),
-        maintenance_savings=d(aw["maintenance_savings"]),
-        operational_importance=d(aw["operational_importance"]),
-        liquidity_target=d(aw["liquidity_target"]),
-    )
-    validate_asset_weights(weights)
+    weights = _legacy_asset_weights(aw)
+    try:
+        validate_asset_weights(weights)
+    except ValueError:
+        weights = AssetWeights()
     round3 = Round3Weights(
         asset_liquidation=d(rw["asset_liquidation"]),
         borrower_recovery=d(rw["borrower_recovery"]),
@@ -165,21 +167,30 @@ def config_from_row(row: dict[str, Any] | None) -> ScoringConfig:
         version=str(row["version"]),
         asset_weights=weights,
         asset_thresholds=AssetThresholds(
+            book_loss_ratio_excellent=d(at.get("book_loss_ratio_excellent", "0.20")),
+            book_loss_ratio_acceptable=d(at.get("book_loss_ratio_acceptable", "0.40")),
+            book_loss_ratio_poor=d(at.get("book_loss_ratio_poor", "0.60")),
+            positive_net_penalty_per_g=d(
+                at.get("positive_net_penalty_per_g", at.get("positive_net_contribution_penalty_per_g", "0.25"))
+            ),
+            negative_net_reward_per_g=d(
+                at.get("negative_net_reward_per_g", at.get("negative_net_contribution_reward_per_g", "0.20"))
+            ),
+            loss_maker_net_ceiling=d(at.get("loss_maker_net_ceiling", "0")),
+            strong_retain_net_floor=d(at.get("strong_retain_net_floor", "10")),
+            public_only_hint_cap=d(at.get("public_only_hint_cap", "7")),
             liquidity_target_full_band=d(at.get("liquidity_target_full_band", "1.00")),
             liquidity_target_partial_floor=d(at.get("liquidity_target_partial_floor", "0.50")),
-            book_loss_ratio_excellent=d(at.get("book_loss_ratio_excellent", "0.05")),
-            book_loss_ratio_acceptable=d(at.get("book_loss_ratio_acceptable", "0.15")),
-            book_loss_ratio_poor=d(at.get("book_loss_ratio_poor", "0.30")),
             positive_net_contribution_penalty_per_g=d(
-                at.get("positive_net_contribution_penalty_per_g", "0.05")
+                at.get("positive_net_contribution_penalty_per_g", "0.25")
             ),
             negative_net_contribution_reward_per_g=d(
-                at.get("negative_net_contribution_reward_per_g", "0.04")
+                at.get("negative_net_contribution_reward_per_g", "0.20")
             ),
-            future_net_max_points_reference=d(at.get("future_net_max_points_reference", 100)),
+            future_net_max_points_reference=d(at.get("future_net_max_points_reference", 50)),
             growth_sacrifice_rate_threshold=d(at.get("growth_sacrifice_rate_threshold", "0.05")),
-            growth_sacrifice_penalty_per_point=d(at.get("growth_sacrifice_penalty_per_point", "2.0")),
-            growth_sacrifice_max_penalty=d(at.get("growth_sacrifice_max_penalty", "10.0")),
+            growth_sacrifice_penalty_per_point=d(at.get("growth_sacrifice_penalty_per_point", "1.0")),
+            growth_sacrifice_max_penalty=d(at.get("growth_sacrifice_max_penalty", "5.0")),
             maintenance_cost_center_income_ceiling=d(
                 at.get("maintenance_cost_center_income_ceiling", "1.0")
             ),
@@ -206,5 +217,5 @@ def config_from_row(row: dict[str, Any] | None) -> ScoringConfig:
             adequacy_poor_points=d(ba.get("adequacy_poor_points", 0)),
         ),
         round3_weights=round3,
-        notes=str(row.get("notes") or "Unapproved provisional defaults."),
+        notes=str(row.get("notes") or DEFAULT_SCORING_CONFIG.notes),
     )

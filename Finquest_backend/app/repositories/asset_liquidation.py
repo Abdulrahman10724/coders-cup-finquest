@@ -21,7 +21,7 @@ from app.round3.asset_liquidation import (
     StoredEvaluation,
     TeamAssetState,
 )
-from app.round3.liquidation_catalog import CatalogAsset, quantize
+from app.round3.liquidation_catalog import CatalogAsset, catalog_by_id, money, pct, quantize
 from app.round3.liquidation_rules import EvaluationMetrics, SaleSnapshot, SessionLiquidity
 
 
@@ -92,6 +92,8 @@ class PostgresLiquidationStore:
             max_sales=rules_row["max_sales"],
             min_sales_for_completion=rules_row["min_sales_for_completion"],
         )
+        # Base columns are enough for identity; authored Python catalog is the figure source
+        # of truth once asset_key matches (migration replaces keys + stored proceeds).
         asset_rows = self.connection.execute(
             """select asset_key, name, category, description, book_value, net_selling_price,
                       annual_income, annual_maintenance, operational_dependency, operational_impact,
@@ -102,7 +104,11 @@ class PostgresLiquidationStore:
                order by sort_order, asset_key""",
             (scenario.scenario_key,),
         ).fetchall()
-        assets = tuple(self._asset(row) for row in asset_rows)
+        authored = catalog_by_id()
+        assets = tuple(
+            authored[row["asset_key"]] if row["asset_key"] in authored else self._asset(dict(row))
+            for row in asset_rows
+        )
         team_id = self.team_id()
         state_rows = self.connection.execute(
             """select a.asset_key, st.is_investigated, st.sale_status
@@ -326,15 +332,50 @@ class PostgresLiquidationStore:
 
     @staticmethod
     def _asset(row: dict) -> CatalogAsset:
+        ownership = row.get("ownership_pct")
+        buyer_offer = row.get("buyer_offer")
+        disposal = row.get("disposal_deduction")
+        facility_rev = row.get("annual_facility_revenue")
+        facility_exp = row.get("annual_facility_expenses")
+        # Prefer authored facility figures; fall back to stored income/maintenance as facility totals.
+        if ownership is None:
+            ownership = money("1")
+        else:
+            ownership = pct(ownership)
+        if buyer_offer is None:
+            # Legacy rows stored net proceeds directly.
+            buyer_offer = quantize(row["net_selling_price"])
+            disposal = money("0")
+        else:
+            buyer_offer = quantize(buyer_offer)
+            disposal = money("0") if disposal is None else quantize(disposal)
+        if facility_rev is None:
+            facility_rev = quantize(row["annual_income"])
+            facility_exp = quantize(row["annual_maintenance"])
+            if ownership > 0:
+                facility_rev = quantize(facility_rev / ownership)
+                facility_exp = quantize(facility_exp / ownership)
+        else:
+            facility_rev = quantize(facility_rev)
+            facility_exp = money("0") if facility_exp is None else quantize(facility_exp)
+        prefers = row.get("hint_prefers_sell")
         return CatalogAsset(
             asset_id=row["asset_key"],
             name=row["name"],
             category=row["category"],
             description=row["description"],
+            acquired_year=int(row["acquired_year"] or 1900),
+            ownership_pct=ownership,
+            co_owner_name=row.get("co_owner_name"),
+            co_owner_pct=pct(row["co_owner_pct"] or 0),
+            co_owner_role=row.get("co_owner_role"),
             book_value=quantize(row["book_value"]),
-            net_selling_price=quantize(row["net_selling_price"]),
-            annual_income=quantize(row["annual_income"]),
-            annual_maintenance=quantize(row["annual_maintenance"]),
+            buyer_offer=buyer_offer,
+            annual_facility_revenue=facility_rev,
+            annual_facility_expenses=facility_exp,
+            disposal_deduction=disposal,
+            confidential_hint=row.get("confidential_hint") or "",
+            strategic_twist=row.get("strategic_twist") or "",
             operational_dependency=int(row["operational_dependency"]),
             operational_impact=int(row["operational_impact"]),
             operational_importance=row["operational_importance"],
@@ -344,6 +385,8 @@ class PostgresLiquidationStore:
             market_conditions=row["market_conditions"],
             future_growth_rate=quantize(row["future_growth_rate"]),
             market_uncertainty=row["market_uncertainty"],
+            hint_prefers_sell=None if prefers is None else bool(prefers),
+            relationship_tag=row.get("relationship_tag"),
             active=row["active"],
             sort_order=row["sort_order"],
         )

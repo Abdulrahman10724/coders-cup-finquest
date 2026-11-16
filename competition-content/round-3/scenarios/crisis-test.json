@@ -2,7 +2,7 @@
   "id": "64000000-0000-4000-8000-000000000003", "key": "round-3-crisis-test", "type": "scenario", "version": 1, "state": "test",
   "public": {
     "round_key": "round-3", "question_key": "round-3-question-01", "ruleset_version": "living-vault-test-v1", "round2_contract_policy": "require_finalized", "initial_chapter_key": "bells-of-gringotts",
-    "opening": {"unrestricted_cash": "300.0000", "restricted_cash": "100.0000", "minimum_required_reserves": "75.0000", "outstanding_withdrawals": "180.0000", "financing_cost_rate": "0.0500", "max_emergency_financing": "250.0000"},
+    "opening": {"unrestricted_cash": "200.0000", "restricted_cash": "100.0000", "minimum_required_reserves": "75.0000", "outstanding_withdrawals": "180.0000", "financing_cost_rate": "0.0500", "max_emergency_financing": "250.0000"},
     "allowed_action_categories": ["route_gold", "pay_obligation", "draw_financing", "recover_debt", "sell_asset", "deploy_defense"],
     "chapters": [{"key": "bells-of-gringotts", "released": true, "title": "The Bells of Gringotts", "objective": "Route liquidity and manage released withdrawals."}, {"key": "broken-promises", "released": false}, {"key": "the-siege", "released": false}, {"key": "final-lockdown", "released": false}],
     "released_events": [{"key": "bells-opening", "chapter_key": "bells-of-gringotts", "title": "The withdrawal bells sound", "released": true}]

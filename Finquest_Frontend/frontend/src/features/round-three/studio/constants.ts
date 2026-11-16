@@ -524,15 +524,17 @@ export const ROUND3_STATION_DESCRIPTIONS = {
   borrowers:
     'Open each correspondence file, question the borrower, and settle a recovery plan.',
   auction:
-    'Inspect vault holdings, unseal intelligence records, and execute distressed sales.',
+    'Inspect vault holdings, unlock confidential hints, and execute distressed sales.',
   vault:
     'Certify recovered reserves and seal the final emergency treasury ledger.',
 } as const;
 
 export const REQUIRED_BORROWERS = 6;
-export const REQUIRED_ASSET_SALES = 5;
+/** Minimum sales required to complete the asset desk (backend enforces 1–3). */
+export const REQUIRED_ASSET_SALES = 1;
+export const MAX_ASSET_SALES = 3;
 export const ROUND3_OPENING_RESERVES = 0;
-export const ROUND3_TARGET_RESERVES = 1000;
+export const ROUND3_TARGET_RESERVES = 800;
 
 
 

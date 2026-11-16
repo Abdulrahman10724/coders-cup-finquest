@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BORROWERS,
+  MAX_ASSET_SALES,
   REQUIRED_ASSET_SALES,
   REQUIRED_BORROWERS,
   ROUND3_DEADLINE_DURATION_MS,
@@ -18,6 +19,7 @@ import {
   type BorrowerResultsMap,
 } from '../state/borrowerResults';
 import {
+  hydrateAuctionFromBackend,
   readAuctionState,
   writeAssetResults,
   writeAuctionState,
@@ -27,6 +29,7 @@ import {
   FINAL_SUBMISSION_STORAGE_KEY,
   VAULT3_UNLOCK_SEEN_KEY,
   hasSeenVault3Unlock,
+  hydrateFinalSubmissionFromBackend,
   isFinalUnlocked,
   markVault3UnlockSeen,
   readFinalSubmission,
@@ -47,6 +50,9 @@ export interface GringottsMainHallProps {
   assetLockedIn?: boolean;
   onAuditLedgerClick?: () => void;
   onFinalSubmissionClick?: () => void;
+  /** Round-2-funded borrowers only; empty when none are unlocked. */
+  borrowers?: typeof BORROWERS;
+  requiredBorrowers?: number;
 }
 
 interface MenuEntrySpec {
@@ -209,31 +215,65 @@ export default function DashboardRedesignScreen({
   navigate,
   reserves: propReserves,
   required: propRequired,
+  agreements: agreementsProp,
+  borrowerLockedIn,
+  assetLockedIn,
   onAuditLedgerClick,
+  borrowers: borrowersProp,
+  requiredBorrowers: requiredBorrowersProp,
 }: GringottsMainHallProps) {
+  // Never fall back to the full six-borrower catalog when Round 2 handoff is absent.
+  const visibleBorrowers = borrowersProp ?? [];
+  const requiredBorrowerFiles =
+    typeof requiredBorrowersProp === 'number'
+      ? requiredBorrowersProp
+      : REQUIRED_BORROWERS;
   const requiredReserves =
     typeof propRequired === 'number' && propRequired > 0
       ? propRequired
       : ROUND3_TARGET_RESERVES;
+  const hasApiBorrowerDesk =
+    typeof agreementsProp === 'number' || typeof borrowerLockedIn === 'boolean';
 
-  // Live persisted state from localStorage
+  // Live persisted state from localStorage (auction) + optional API desk overrides (borrowers)
   const [borrowerResults, setBorrowerResults] = useState<BorrowerResultsMap>(() =>
     readBorrowerResults()
   );
   const [auctionState, setAuctionState] = useState<PersistedAuctionState>(() =>
     readAuctionState()
   );
-  const [unlocked, setUnlocked] = useState<boolean>(() => isFinalUnlocked());
+  const [unlocked, setUnlocked] = useState<boolean>(() =>
+    isFinalUnlocked(requiredBorrowerFiles, visibleBorrowers.map((b) => b.slug), {
+      borrowerTrackComplete:
+        requiredBorrowerFiles === 0 || borrowerLockedIn === true,
+    }),
+  );
   const [finalSubmission, setFinalSubmission] =
     useState<FinalSubmissionRecord | null>(() => readFinalSubmission());
 
   // Re-evaluate all persisted tracks & unlock condition on storage events and screen focus
+  const unlockedSlugList = useMemo(
+    () => visibleBorrowers.map((b) => b.slug),
+    [visibleBorrowers],
+  );
+
   const syncAllStorage = useCallback(() => {
     setBorrowerResults(readBorrowerResults());
     setAuctionState(readAuctionState());
-    setUnlocked(isFinalUnlocked());
+    const apiComplete =
+      requiredBorrowerFiles === 0 || borrowerLockedIn === true;
+    setUnlocked(
+      isFinalUnlocked(requiredBorrowerFiles, unlockedSlugList, {
+        borrowerTrackComplete: hasApiBorrowerDesk ? apiComplete : undefined,
+      }),
+    );
     setFinalSubmission(readFinalSubmission());
-  }, []);
+  }, [
+    borrowerLockedIn,
+    hasApiBorrowerDesk,
+    requiredBorrowerFiles,
+    unlockedSlugList,
+  ]);
 
   useEffect(() => {
     syncAllStorage();
@@ -257,27 +297,56 @@ export default function DashboardRedesignScreen({
     };
   }, [syncAllStorage]);
 
+  // Authoritative restore of sold assets + completion from Supabase-backed APIs.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      await hydrateAuctionFromBackend();
+      await hydrateFinalSubmissionFromBackend();
+      if (!cancelled) syncAllStorage();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [syncAllStorage]);
+
   // Compute live Track 01 (Borrowers) & Track 02 (Assets) counts and Galleons
-  const validBorrowerSlugs = new Set(BORROWERS.map((b) => b.slug));
-  let finishedBorrowersCount = 0;
+  const validBorrowerSlugs = new Set(visibleBorrowers.map((b) => b.slug));
+  let localFinishedBorrowers = 0;
   let borrowerImmediateCash = 0;
 
   for (const [slug, entry] of Object.entries(borrowerResults)) {
     if (validBorrowerSlugs.has(slug) && entry && entry.status === 'finished') {
-      finishedBorrowersCount += 1;
+      localFinishedBorrowers += 1;
       borrowerImmediateCash +=
         typeof entry.immediateCash === 'number' ? entry.immediateCash : 0;
     }
   }
+
+  // Prefer negotiation-desk closed count when the host wired the API inbox.
+  const finishedBorrowersCount = hasApiBorrowerDesk
+    ? typeof agreementsProp === 'number'
+      ? agreementsProp
+      : borrowerLockedIn
+        ? requiredBorrowerFiles
+        : 0
+    : localFinishedBorrowers;
 
   const soldAssetsCount =
     auctionState.status === 'sold' ? auctionState.soldSlugs.length : 0;
   const assetProceedsGold =
     auctionState.status === 'sold' ? auctionState.cashRaised : 0;
 
-  const isTrack1Complete = finishedBorrowersCount >= REQUIRED_BORROWERS;
+  // Zero funded borrowers completes the recovery track immediately.
+  const isTrack1Complete =
+    requiredBorrowerFiles === 0 ||
+    borrowerLockedIn === true ||
+    finishedBorrowersCount >= requiredBorrowerFiles;
   const isTrack2Complete =
-    auctionState.status === 'sold' && soldAssetsCount === REQUIRED_ASSET_SALES;
+    assetLockedIn === true ||
+    (auctionState.status === 'sold' &&
+      soldAssetsCount >= REQUIRED_ASSET_SALES &&
+      soldAssetsCount <= MAX_ASSET_SALES);
 
   // Dev-only ?demo=1 timer helper
   const [demoUrgentTimer, setDemoUrgentTimer] = useState<boolean>(false);
@@ -474,7 +543,7 @@ export default function DashboardRedesignScreen({
       title: 'BORROWER RECOVERY',
       backdropKey: 'borrowers',
       description: ROUND3_STATION_DESCRIPTIONS.borrowers,
-      statusLine: `${finishedBorrowersCount} / ${REQUIRED_BORROWERS} files closed · ${borrowerImmediateCash.toLocaleString()} G collected`,
+      statusLine: `${finishedBorrowersCount} / ${requiredBorrowerFiles} files closed · ${borrowerImmediateCash.toLocaleString()} G collected`,
       isComplete: isTrack1Complete,
       isLocked: false,
     },
@@ -484,7 +553,7 @@ export default function DashboardRedesignScreen({
       title: 'ASSET LIQUIDATION',
       backdropKey: 'auction',
       description: ROUND3_STATION_DESCRIPTIONS.auction,
-      statusLine: `${soldAssetsCount} / ${REQUIRED_ASSET_SALES} sold · ${assetProceedsGold.toLocaleString()} G proceeds`,
+      statusLine: `${soldAssetsCount} / ${MAX_ASSET_SALES} sold · ${assetProceedsGold.toLocaleString()} G proceeds`,
       isComplete: isTrack2Complete,
       isLocked: false,
     },
@@ -611,7 +680,7 @@ export default function DashboardRedesignScreen({
         { type: 'middle', immediateCash: 60, futureCommitted: 30 },
         { type: 'bad', immediateCash: 25, futureCommitted: 0 },
       ];
-      BORROWERS.forEach((b, idx) => {
+      visibleBorrowers.forEach((b, idx) => {
         const sample = sampleEndings[idx % sampleEndings.length];
         demoMap[b.slug] = {
           status: 'finished',
@@ -775,7 +844,7 @@ export default function DashboardRedesignScreen({
                 onClick={handleDemoToggleTrack1}
                 className="r3-garamond text-[16px] text-[#f1e4c3] hover:text-[#c9a45c] underline decoration-[#c9a45c]/50 cursor-pointer px-1.5"
               >
-                T1 ({finishedBorrowersCount}/6)
+                T1 ({finishedBorrowersCount}/{requiredBorrowerFiles})
               </button>
               <button
                 type="button"

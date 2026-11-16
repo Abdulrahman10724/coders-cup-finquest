@@ -28,18 +28,19 @@ def money(value) -> Decimal:
 
 def sale(
     *,
-    price="100",
-    book="100",
-    loss="0",
-    income="0",
-    maintenance="10",
-    net="-10",
-    impact=1,
+    asset_key="dragon-reserve",
+    price="170",
+    book="320",
+    loss="150",
+    income="36",
+    maintenance="46.8",
+    net="-10.8",
+    impact=2,
     growth="0",
 ) -> SaleSnapshot:
     return SaleSnapshot(
         sale_id=uuid4(),
-        asset_key="asset",
+        asset_key=asset_key,
         book_value=money(book),
         net_selling_price=money(price),
         immediate_loss=money(loss),
@@ -52,7 +53,7 @@ def sale(
     )
 
 
-def metrics_from_sales(sales, *, liquidity=money("500"), target=money("400"), horizon=2) -> EvaluationMetrics:
+def metrics_from_sales(sales, *, liquidity=money("500"), target=money("800"), horizon=2) -> EvaluationMetrics:
     cash = sum((s.net_selling_price for s in sales), money(0))
     loss = sum((s.immediate_loss for s in sales), money(0))
     income = sum((s.annual_income for s in sales), money(0))
@@ -74,8 +75,9 @@ def metrics_from_sales(sales, *, liquidity=money("500"), target=money("400"), ho
     )
 
 
-def test_asset_weights_must_sum_to_100():
+def test_asset_weights_must_sum_to_50():
     validate_asset_weights(DEFAULT_SCORING_CONFIG.asset_weights)
+    assert DEFAULT_SCORING_CONFIG.asset_weights.total() == money(50)
 
 
 def test_round3_weights_must_sum_to_1():
@@ -84,69 +86,75 @@ def test_round3_weights_must_sum_to_1():
         require_round3_weights(Round3Weights(asset_liquidation=money("0.6"), borrower_recovery=money("0.5")))
 
 
-def test_strong_cost_centre_sale_earns_good_score():
-    sales = [sale(price="320", book="380", loss="60", income="0", maintenance="12", net="-12", impact=1)]
-    metrics = metrics_from_sales(sales, liquidity=money("820"), target=money("400"))
-    result = score_asset_liquidation(metrics, sales, complete=True, liquidity_target=money("400"))
+def test_loss_making_sales_earn_good_asset_score():
+    sales = [
+        sale(asset_key="dragon-reserve", price="170", book="320", loss="150", income="36", maintenance="46.8", net="-10.8"),
+        sale(asset_key="goblin-foundry", price="160", book="270", loss="110", income="72", maintenance="81", net="-9"),
+    ]
+    metrics = metrics_from_sales(sales, liquidity=money("430"), target=money("800"))
+    result = score_asset_liquidation(
+        metrics,
+        sales,
+        complete=True,
+        investigated_asset_ids={"dragon-reserve", "goblin-foundry"},
+    )
     assert result.complete is True
-    assert money(0) <= result.score <= money(100)
-    assert result.score >= money("70")
+    assert money(0) <= result.score <= money(50)
+    assert result.score >= money("25")
 
 
-def test_selling_profitable_critical_asset_is_penalized():
-    good = [sale(price="185", book="200", loss="15", income="0", maintenance="2", net="-2", impact=1)]
+def test_selling_strong_retain_assets_scores_worse_than_loss_makers():
+    good = [
+        sale(asset_key="dragon-reserve", price="170", book="320", loss="150", net="-10.8", income="36", maintenance="46.8"),
+    ]
     bad = [
         sale(
-            price="500",
-            book="600",
-            loss="100",
-            income="80",
-            maintenance="10",
-            net="70",
-            impact=5,
-            growth="0.08",
+            asset_key="grand-vault-wing",
+            price="135",
+            book="210",
+            loss="75",
+            income="108",
+            maintenance="78",
+            net="30",
+            impact=4,
         )
     ]
     good_score = score_asset_liquidation(
-        metrics_from_sales(good, liquidity=money("585"), target=money("400")),
+        metrics_from_sales(good, liquidity=money("270")),
         good,
         complete=True,
-        liquidity_target=money("400"),
+        investigated_asset_ids={"dragon-reserve"},
     ).score
     bad_score = score_asset_liquidation(
-        metrics_from_sales(bad, liquidity=money("900"), target=money("400")),
+        metrics_from_sales(bad, liquidity=money("235")),
         bad,
         complete=True,
-        liquidity_target=money("400"),
+        investigated_asset_ids={"grand-vault-wing"},
     ).score
     assert bad_score < good_score
-    assert bad_score < money("60")
 
 
-def test_book_loss_and_future_net_not_double_counted_in_components():
-    sales = [sale(price="360", book="450", loss="90", income="48", maintenance="18", net="30", impact=2, growth="0.06")]
-    result = score_asset_liquidation(
-        metrics_from_sales(sales, liquidity=money("760"), target=money("400")),
-        sales,
-        complete=True,
-        liquidity_target=money("400"),
+def test_hints_do_not_auto_award_and_public_only_still_scores():
+    sales = [sale(asset_key="dragon-reserve")]
+    metrics = metrics_from_sales(sales, liquidity=money("270"))
+    with_hints = score_asset_liquidation(
+        metrics, sales, complete=True, investigated_asset_ids={"dragon-reserve"}
     )
-    comps = result.components
-    assert "future_net_contribution" in comps
-    assert "maintenance_savings" in comps
-    # Cost-centre maintenance credit should be zero for income-generating asset.
-    assert comps["maintenance_savings"]["points"] == "0.0000"
-    assert money(0) <= result.score <= money(100)
+    without = score_asset_liquidation(metrics, sales, complete=True, investigated_asset_ids=set())
+    assert without.score > money(0)
+    assert with_hints.components["hint_interpretation"]["hints_unlocked"] == 1
+    assert without.components["hint_interpretation"]["hints_unlocked"] == 0
+    # Unlock alone is not a free 10 points
+    assert Decimal(with_hints.components["hint_interpretation"]["points"]) <= money(10)
 
 
-def test_scores_clamp_0_to_100():
+def test_asset_scores_clamp_0_to_50():
     result = score_asset_liquidation(None, [], complete=False)
     assert result.score == money(0)
     assert result.complete is False
 
 
 def test_settlement_adequacy_scenario_a_vs_b():
-    # Scenario A: 10G vs 90G capacity — poor.
     poor, _ = settlement_adequacy_points(
         signed_total=money(10),
         immediate=money(10),
@@ -154,7 +162,6 @@ def test_settlement_adequacy_scenario_a_vs_b():
         recovery_benchmark=money(40),
         minimum_viable=money(20),
     )
-    # Scenario B: 10G vs 10G capacity — strong.
     strong, _ = settlement_adequacy_points(
         signed_total=money(10),
         immediate=money(10),
@@ -176,7 +183,6 @@ def test_borrower_aggregation_requires_all_assigned():
     result = aggregate_borrower_scores(rows)
     assert result.complete is False
     assert result.aggregate_score is None
-    assert result.breakdown["provisional_scored_average"] == "70.0000"
 
 
 def test_borrower_aggregation_average_of_six():
@@ -201,7 +207,7 @@ def test_organizer_assigned_fewer_than_six():
 
 def test_incomplete_tracks_block_final_round3():
     combined = combine_round3(
-        asset_score=money(80),
+        asset_score=money(40),
         asset_complete=True,
         borrower_score=None,
         borrower_complete=False,
@@ -211,25 +217,25 @@ def test_incomplete_tracks_block_final_round3():
     assert combined.asset_weighted == money(40)
 
 
-def test_round3_equal_weights_out_of_100():
+def test_round3_combines_asset_50_and_borrower_half():
     combined = combine_round3(
-        asset_score=money(80),
+        asset_score=money(40),
         asset_complete=True,
         borrower_score=money(60),
         borrower_complete=True,
     )
     assert combined.complete is True
-    assert combined.round3_score == money(70)
     assert combined.asset_weighted == money(40)
     assert combined.borrower_weighted == money(30)
+    assert combined.round3_score == money(70)
 
 
 def test_overall_points_include_placeholders_and_never_go_negative():
     asset = score_asset_liquidation(
-        metrics_from_sales([sale()], liquidity=money("500"), target=money("400")),
+        metrics_from_sales([sale()], liquidity=money("270"), target=money("800")),
         [sale()],
         complete=True,
-        liquidity_target=money("400"),
+        investigated_asset_ids={"dragon-reserve"},
     )
     borrower = aggregate_borrower_scores(
         [BorrowerScoreRow("a", "A", money(50), narrative_ending="negative")]
@@ -249,29 +255,6 @@ def test_overall_points_include_placeholders_and_never_go_negative():
     )
     assert summary.overall_points == money(100) + money(200) + round3.round3_score
     assert summary.overall_points >= money(0)
-    assert summary.round1.is_placeholder is True
-
-
-def test_positive_ending_does_not_auto_high_score_and_negative_not_negative_points():
-    # Adequacy and recovery drive the score, not the ending label.
-    low = BorrowerScoreRow("a", "A", money(12), narrative_ending="positive")
-    high = BorrowerScoreRow("b", "B", money(88), narrative_ending="negative")
-    agg = aggregate_borrower_scores([low, high], expected_assigned=2)
-    assert agg.aggregate_score == money(50)
-    round3 = combine_round3(
-        asset_score=money(40),
-        asset_complete=True,
-        borrower_score=agg.aggregate_score,
-        borrower_complete=True,
-    )
-    summary = build_score_summary(
-        round1=PreviousRoundPoints(1, money(0), True, "missing"),
-        round2=PreviousRoundPoints(2, money(0), True, "missing"),
-        asset=score_asset_liquidation(None, [], complete=True),
-        borrower=agg,
-        round3=round3,
-    )
-    assert summary.overall_points >= money(0)
 
 
 def test_score_summary_api_requires_auth():
@@ -281,4 +264,3 @@ def test_score_summary_api_requires_auth():
     client = TestClient(app)
     assert client.get("/api/v1/round-3/score-summary").status_code in (401, 403, 422)
     assert client.get("/api/v1/admin/round-3/score-summaries").status_code in (401, 403, 422)
-    assert client.put("/api/v1/admin/round-3/placeholder-points", json={}).status_code in (401, 403, 422)

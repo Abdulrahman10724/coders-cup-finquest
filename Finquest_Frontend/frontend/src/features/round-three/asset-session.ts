@@ -3,19 +3,42 @@ export interface AssetCard {
   name: string;
   category: string;
   description: string;
+  acquired_year?: number;
+  ownership_pct?: string;
+  ownership_percent?: string;
+  co_owner_name?: string | null;
+  co_owner_pct?: string;
+  co_owner_percent?: string;
+  co_owner_role?: string | null;
   book_value: string;
+  buyer_offer?: string;
+  annual_facility_revenue?: string;
+  annual_facility_expenses?: string;
+  facility_operating_result?: string;
+  gringotts_annual_operating_share?: string;
+  disposal_deduction?: string;
+  gringotts_gross_sale_proceeds?: string;
   net_selling_price: string;
   immediate_loss: string;
+  annual_income?: string;
+  annual_maintenance?: string;
+  annual_net_contribution?: string;
   indicators: string[];
   investigation_status: "locked" | "investigated";
   sale_status: "available" | "sold";
 }
 
 export interface InvestigationReport {
+  confidential_hint?: string;
+  strategic_twist?: string;
   financial_performance: {
     annual_income: string;
     annual_maintenance: string;
     annual_net_contribution: string;
+    annual_facility_revenue?: string;
+    annual_facility_expenses?: string;
+    facility_operating_result?: string;
+    gringotts_annual_operating_share?: string;
   };
   operational_dependency: {
     operational_importance: string;
@@ -48,6 +71,10 @@ export interface AssetMarketplace {
 export interface SalePreview {
   asset_id: string;
   book_value: string;
+  buyer_offer?: string;
+  ownership_pct?: string;
+  disposal_deduction?: string;
+  gringotts_gross_sale_proceeds?: string;
   net_proceeds: string;
   immediate_loss: string;
   state_changed: boolean;
@@ -100,16 +127,16 @@ export interface LiquidationEvaluation {
 }
 
 export const ASSET_IMAGES: Record<string, string> = {
-  "golden-astrolabe": "/assets/vaults.jpg",
-  "silver-bullion": "/assets/bank.jpg",
-  "diagon-real-estate": "/assets/r2-hall.jpg",
-  "dragon-egg": "/assets/r3-vault.jpg",
-  "flamel-crucibles": "/assets/records.jpg",
-  "ministry-bonds": "/assets/ledger.jpg",
-  "phoenix-feathers": "/assets/r3-finale.jpg",
-  "mine-cart-fleet": "/assets/r3-run.jpg",
-  "ledger-presses": "/assets/gringotts-vault.webp",
-  "knockturn-warehouse": "/assets/r2-shadow.jpg",
+  "dragon-reserve": "/assets/r3-vault.jpg",
+  "goblin-foundry": "/assets/bank.jpg",
+  "black-lake-port": "/assets/r2-hall.jpg",
+  "grand-vault-wing": "/assets/gringotts-vault.webp",
+  "floo-exchange-hall": "/assets/vaults.jpg",
+  "diagon-arcade": "/assets/r2-shadow.jpg",
+  "enchanted-silver-mine": "/assets/records.jpg",
+  "hogsmeade-branch": "/assets/ledger.jpg",
+  "enchanted-ledger-archive": "/assets/r3-finale.jpg",
+  "magical-courier-network": "/assets/r3-run.jpg",
 };
 
 export function assetImage(assetId: string): string {

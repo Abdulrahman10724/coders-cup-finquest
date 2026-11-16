@@ -26,7 +26,7 @@ OTHER = UUID("10000000-0000-4000-8000-00000000000b")
 USER = UUID("20000000-0000-4000-8000-00000000000a")
 ROWAN = "rowan-thorne"
 OPENING = money("1000")
-BULLION = money("185")
+COURIER_NET = money("65")
 IMMEDIATE = money("7000")
 FUTURE = money("24000")
 
@@ -51,8 +51,8 @@ def accept_rowan(borrowers: BorrowerService):
     return borrowers.submit_offer(ROWAN, "31000", "7000", "12000", 2, day(24))
 
 
-def sell_bullion(assets: LiquidationService):
-    return assets.sell("silver-bullion", uuid4())
+def sell_courier(assets: LiquidationService):
+    return assets.sell("magical-courier-network", uuid4())
 
 
 def credits(ledger, team_id):
@@ -73,21 +73,21 @@ def test_repository_credits_immediate_cash_and_keeps_future_instalments_as_a_mem
 
 def test_asset_sale_then_recovery_matches_recovery_then_asset_sale():
     first_db, first_assets, first_borrowers = desk()
-    sell_bullion(first_assets)
+    sell_courier(first_assets)
     agreed = accept_rowan(first_borrowers)
     second_db, second_assets, second_borrowers = desk()
     accept_rowan(second_borrowers)
-    sell_bullion(second_assets)
+    sell_courier(second_assets)
 
-    expected = OPENING + BULLION + IMMEDIATE
+    expected = OPENING + COURIER_NET + IMMEDIATE
     assert first_db.sessions[TEAM].unrestricted_cash == expected
     assert second_db.sessions[TEAM].unrestricted_cash == expected
     assert agreed["score"]["collected_cash"] == "7000.0000"
     assert agreed["score"]["committed_recovery"] == "31000.0000"
-    assert agreed["shared_liquidity"]["unrestricted_cash"] == "8185.0000"
+    assert agreed["shared_liquidity"]["unrestricted_cash"] == "8065.0000"
     assert sum(Decimal(payment["amount"]) for payment in agreed["scheduled_payments"]) == FUTURE
-    assert expected == OPENING + BULLION + IMMEDIATE
-    assert expected != OPENING + BULLION + IMMEDIATE + FUTURE
+    assert expected == OPENING + COURIER_NET + IMMEDIATE
+    assert expected != OPENING + COURIER_NET + IMMEDIATE + FUTURE
 
 
 def test_duplicate_agreement_and_rejected_offer_do_not_credit_twice_or_at_all():
@@ -122,12 +122,12 @@ def test_duplicate_agreement_and_rejected_offer_do_not_credit_twice_or_at_all():
 
 def test_duplicate_asset_sale_and_other_teams_do_not_share_the_balance():
     database, assets, borrowers = desk()
-    sale = sell_bullion(assets)
+    sale = sell_courier(assets)
     with pytest.raises(HTTPException, match="already been sold"):
-        assets.sell("silver-bullion", uuid4())
+        assets.sell("magical-courier-network", uuid4())
     accept_rowan(borrowers)
     assert sale["liquidity_credited"] is True
-    assert database.sessions[TEAM].unrestricted_cash == OPENING + BULLION + IMMEDIATE
+    assert database.sessions[TEAM].unrestricted_cash == OPENING + COURIER_NET + IMMEDIATE
     assert database.sessions[OTHER].unrestricted_cash == OPENING
     assert credits(database.ledger, OTHER) == []
 

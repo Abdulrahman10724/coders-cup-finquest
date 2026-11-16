@@ -12,11 +12,13 @@ import { ASSET_INVESTIGATIONS } from '../data/assetInvestigations';
 import { readBorrowerResults, type BorrowerResultType } from '../state/borrowerResults';
 import { readAuctionState } from '../state/auctionStore';
 import {
+  hydrateFinalSubmissionFromBackend,
   isFinalUnlocked,
   readFinalSubmission,
-  writeFinalSubmission,
+  submitFinalOnBackend,
   type FinalSubmissionRecord,
 } from '../state/finalSubmission';
+import { hydrateAuctionFromBackend } from '../state/auctionStore';
 
 const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 
@@ -40,6 +42,9 @@ function readSharedDeadline(): number {
 
 interface FinalTreasuryStatementScreenProps {
   navigate: (to: string) => void;
+  borrowers?: typeof BORROWERS;
+  requiredBorrowers?: number;
+  openingReserves?: number;
 }
 
 type SealCeremonyPhase =
@@ -120,9 +125,25 @@ function LedgerCoverWaxSealSvg() {
 
 export default function FinalTreasuryStatementScreen({
   navigate,
+  borrowers: borrowersProp,
+  requiredBorrowers,
+  openingReserves,
 }: FinalTreasuryStatementScreenProps) {
+  // Never fall back to the static catalog; empty means no positively funded borrowers.
+  const visibleBorrowers = borrowersProp ?? [];
+  const openingCash =
+    typeof openingReserves === 'number' && Number.isFinite(openingReserves)
+      ? openingReserves
+      : ROUND3_OPENING_RESERVES;
   const initialExistingSubmission = useMemo(() => readFinalSubmission(), []);
-  const unlockedOnMount = useMemo(() => isFinalUnlocked(), []);
+  const unlockedOnMount = useMemo(
+    () =>
+      isFinalUnlocked(
+        requiredBorrowers,
+        visibleBorrowers.map((b) => b.slug),
+      ),
+    [requiredBorrowers, visibleBorrowers],
+  );
 
   // Access guard: if !isFinalUnlocked() and no submission exists, redirect to /round-3/dashboard
   useEffect(() => {
@@ -181,13 +202,36 @@ export default function FinalTreasuryStatementScreen({
   ).padStart(2, '0')}`;
   const isCriticalTime = remainingSeconds <= 120;
 
-  // Read borrower and auction results
+  // Read borrower and auction results (auction hydrated from backend below)
   const borrowerResultsMap = useMemo(() => readBorrowerResults(), []);
-  const auctionState = useMemo(() => readAuctionState(), []);
+  const [auctionState, setAuctionState] = useState(() => readAuctionState());
 
-  // Build the 6 borrower rows in standard BORROWERS order
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const next = await hydrateAuctionFromBackend();
+      const hydrated = await hydrateFinalSubmissionFromBackend({
+        borrowerCash: Object.values(readBorrowerResults()).reduce((sum, entry) => {
+          if (entry?.status === 'finished' && typeof entry.immediateCash === 'number') {
+            return sum + entry.immediateCash;
+          }
+          return sum;
+        }, 0),
+        assetProceeds: next.cashRaised,
+        soldSlugs: next.soldSlugs,
+      });
+      if (cancelled) return;
+      setAuctionState(next);
+      if (hydrated) setSubmission(hydrated);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Build borrower rows for Round-2-funded borrowers only
   const borrowerRows = useMemo(() => {
-    return BORROWERS.map((b) => {
+    return visibleBorrowers.map((b) => {
       const entry = borrowerResultsMap[b.slug];
       const immediate =
         entry && typeof entry.immediateCash === 'number'
@@ -211,7 +255,7 @@ export default function FinalTreasuryStatementScreen({
         endingType,
       };
     });
-  }, [borrowerResultsMap]);
+  }, [borrowerResultsMap, visibleBorrowers]);
 
   const sumImmediate = useMemo(() => {
     if (submission) return submission.borrowerCash;
@@ -232,16 +276,18 @@ export default function FinalTreasuryStatementScreen({
   }, [auctionState.soldSlugs, submission]);
 
   const soldLotRows = useMemo(() => {
-    return activeSoldSlugs.map((slug) => {
+    const serverTotal =
+      submission?.assetProceeds ??
+      (auctionState.serverSynced ? auctionState.cashRaised : null);
+    const catalogRows = activeSoldSlugs.map((slug) => {
       const lot = AUCTION_LOTS.find((l) => l.slug === slug);
       const inv = ASSET_INVESTIGATIONS.find((i) => i.slug === slug);
       const proceeds =
         inv && typeof inv.ownership.effectiveProceeds === 'number'
           ? inv.ownership.effectiveProceeds
           : lot
-          ? lot.offer
-          : 0;
-
+            ? lot.offer
+            : 0;
       return {
         slug,
         code: lot?.code ?? 'Lot',
@@ -249,7 +295,19 @@ export default function FinalTreasuryStatementScreen({
         proceeds,
       };
     });
-  }, [activeSoldSlugs]);
+    // When server evaluation cash is available, scale row displays to match credited total.
+    if (serverTotal == null || catalogRows.length === 0) return catalogRows;
+    const catalogSum = catalogRows.reduce((sum, row) => sum + row.proceeds, 0);
+    if (catalogSum <= 0) {
+      const share = serverTotal / catalogRows.length;
+      return catalogRows.map((row) => ({ ...row, proceeds: share }));
+    }
+    const scale = serverTotal / catalogSum;
+    return catalogRows.map((row) => ({
+      ...row,
+      proceeds: Math.round(row.proceeds * scale * 100) / 100,
+    }));
+  }, [activeSoldSlugs, auctionState.cashRaised, auctionState.serverSynced, submission?.assetProceeds]);
 
   const retainedLotNames = useMemo(() => {
     const soldSet = new Set(activeSoldSlugs);
@@ -271,8 +329,8 @@ export default function FinalTreasuryStatementScreen({
 
   const totalReserves = useMemo(() => {
     if (submission) return submission.total;
-    return ROUND3_OPENING_RESERVES + sumImmediate + sumAssetProceeds;
-  }, [submission, sumAssetProceeds, sumImmediate]);
+    return openingCash + sumImmediate + sumAssetProceeds;
+  }, [openingCash, submission, sumAssetProceeds, sumImmediate]);
 
   // Escape key cancels confirmation modal
   useEffect(() => {
@@ -300,7 +358,7 @@ export default function FinalTreasuryStatementScreen({
       futureInstalments: sumFuture,
       assetProceeds: sumAssetProceeds,
       soldSlugs: activeSoldSlugs,
-      total: ROUND3_OPENING_RESERVES + sumImmediate + sumAssetProceeds,
+      total: openingCash + sumImmediate + sumAssetProceeds,
     };
 
     // Step 1: Close book cover (600ms)
@@ -322,11 +380,13 @@ export default function FinalTreasuryStatementScreen({
       ceremonyTimersRef.current.push(tFlashOff);
     }, 1100);
 
-    // Step 4: At 1600ms, save localStorage["r3_final_submission"] and settle in read-only state
+    // Step 4: Persist evaluation via backend, then settle read-only.
     const tDone = window.setTimeout(() => {
-      const saved = writeFinalSubmission(recordToSave);
-      setSubmission(saved);
-      setCeremonyPhase('sealed-readonly');
+      void (async () => {
+        const result = await submitFinalOnBackend(recordToSave);
+        setSubmission(result.record);
+        setCeremonyPhase('sealed-readonly');
+      })();
     }, 1600);
 
     ceremonyTimersRef.current.push(tSeal, tStamp, tDone);

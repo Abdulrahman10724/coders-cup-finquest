@@ -177,6 +177,8 @@ export const financeApi = {
   finalize: (payload: { idempotency_key: string; expected_revision: number }) =>
     apiRequest<import("@/types/api").RoundTwoContract>("/round-2/finalize", { method: "POST", body: JSON.stringify(payload) }),
   contract: (signal?: AbortSignal) => apiRequest<import("@/types/api").RoundTwoContract>("/round-2/contract", { signal }),
+  handoff: (signal?: AbortSignal) =>
+    apiRequest<import("@/features/round-three/studio/round2-bridge").Round2Handoff>("/round-2/handoff", { signal }),
 };
 
 const treasuryQuery = (values: Record<string, string | undefined>) => {
@@ -239,6 +241,20 @@ export const assetLiquidationApi = {
 export const borrowerNegotiationApi = {
   inbox: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/borrower-session").BorrowerInbox>("/round-3/borrowers", { signal }),
   scores: (signal?: AbortSignal) => apiRequest<import("@/features/round-three/borrower-session").TeamScoreReport>("/round-3/borrowers/scores", { signal }),
+  profile: (borrowerId: string, signal?: AbortSignal) =>
+    apiRequest<Record<string, unknown>>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}`, { signal }),
+  scene: (borrowerId: string, signal?: AbortSignal) =>
+    apiRequest<Record<string, unknown>>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/scene`, { signal }),
+  questions: (borrowerId: string, signal?: AbortSignal) =>
+    apiRequest<Record<string, unknown>>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/questions`, { signal }),
+  negotiationStatus: (borrowerId: string, signal?: AbortSignal) =>
+    apiRequest<Record<string, unknown>>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/negotiation`, { signal }),
+  counteroffer: (borrowerId: string, signal?: AbortSignal) =>
+    apiRequest<Record<string, unknown>>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/counteroffer`, { signal }),
+  outcome: (borrowerId: string, signal?: AbortSignal) =>
+    apiRequest<Record<string, unknown>>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/outcome`, { signal }),
+  score: (borrowerId: string, signal?: AbortSignal) =>
+    apiRequest<import("@/features/round-three/borrower-session").BorrowerScore>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/score`, { signal }),
   open: (borrowerId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/conversations`, { method: "POST" }),
   greet: (borrowerId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/greeting`, { method: "POST" }),
   choose: (borrowerId: string, choiceId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/choices`, { method: "POST", body: JSON.stringify({ choice_id: choiceId }) }),

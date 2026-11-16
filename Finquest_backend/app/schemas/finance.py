@@ -196,6 +196,8 @@ class HandoffBorrower(BaseModel):
     durationMonths: int | None = None
     monthlyInstalment: Decimal
     totalInterest: Decimal
+    totalRepayment: Decimal | None = None
+    outstandingBalance: Decimal | None = None
     adjustedPD: Decimal
     LGD: Decimal
     ECL: Decimal
@@ -210,10 +212,13 @@ class RoundTwoHandoff(BaseModel):
     rulesetVersion: str
     totalAllocated: Decimal
     remainingTreasury: Decimal
+    round2MaxAllocation: Decimal | None = None
+    unusedRound2Allocation: Decimal | None = None
     approvedBorrowerCount: int
     rejectedBorrowerCount: int
     finalizedAt: datetime
     borrowers: list[HandoffBorrower]
+    round3CarryForwardHint: dict[str, Any] | None = None
 
 
 class RoundTwoResults(BaseModel):

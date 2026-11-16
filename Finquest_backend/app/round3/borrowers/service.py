@@ -467,13 +467,20 @@ class BorrowerService:
                 {"choice_id": choice.choice_id, "text": choice.text}
                 for choice in borrower.negotiation.get(turn, ())
             ]
+        override = self.store.loan_override(borrower.borrower_id)
+        approved_principal = None
+        if override is not None and override.disbursed is not None:
+            approved_principal = text_money(override.disbursed)
         view = {
             "borrower_id": borrower.borrower_id,
             "name": borrower.name,
             "business_name": borrower.business_name,
             "profile": borrower.profile,
             "personality_type": borrower.personality_type,
+            "communication_style": borrower.communication_style,
+            "tone": borrower.tone,
             "outstanding_debt": text_money(borrower.outstanding),
+            "approved_principal": approved_principal,
             "initials": borrower.initials,
             "accent": borrower.accent,
             "status": session.status,
