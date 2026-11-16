@@ -1,8 +1,11 @@
+import base64
+import hashlib
 import secrets
 import string
 from functools import lru_cache
 from uuid import UUID
 
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 from supabase import Client, create_client
 
@@ -23,6 +26,33 @@ def generate_temporary_password(length: int = 20) -> str:
 
 def team_auth_email(login_id: str) -> str:
     return f"{login_id}@{TEAM_EMAIL_DOMAIN}"
+
+
+def _team_password_fernet(settings: Settings) -> Fernet | None:
+    secret = settings.supabase_service_role_key.get_secret_value()
+    if not secret:
+        return None
+    digest = hashlib.sha256(f"finquest-team-cred:{secret}".encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def encrypt_team_password(password: str, settings: Settings) -> str | None:
+    cipher = _team_password_fernet(settings)
+    if cipher is None or not password:
+        return None
+    return cipher.encrypt(password.encode("utf-8")).decode("ascii")
+
+
+def decrypt_team_password(token: str | None, settings: Settings) -> str | None:
+    if not token:
+        return None
+    cipher = _team_password_fernet(settings)
+    if cipher is None:
+        return None
+    try:
+        return cipher.decrypt(token.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        return None
 
 
 @lru_cache(maxsize=4)

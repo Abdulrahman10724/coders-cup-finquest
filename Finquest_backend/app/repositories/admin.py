@@ -178,7 +178,7 @@ class AdminRepository:
     def team_detail(self, team_id: UUID) -> dict:
         self.require("teams.read" if self.role == "support" else "teams.write")
         team = self.connection.execute(
-            """select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,a.issued_at,a.rotated_at
+            """select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,a.issued_at,a.rotated_at,a.issued_password_enc
                from public.teams t left join private.team_login_accounts a on a.team_id=t.id where t.id=%s""",
             (team_id,),
         ).fetchone()
@@ -209,20 +209,29 @@ class AdminRepository:
                        {"previous_status": current["status"], "status": status, "reason": reason})
         return row
 
-    def create_team(self, *, name: str, login_id: str, auth_user_id: UUID, members: list[dict]) -> dict:
+    def create_team(
+        self,
+        *,
+        name: str,
+        login_id: str,
+        auth_user_id: UUID,
+        members: list[dict],
+        issued_password_enc: str | None = None,
+    ) -> dict:
         self.require("teams.write")
         try:
             team = self.connection.execute(
                 "insert into public.teams(name) values(%s) returning *", (name,)
             ).fetchone()
             self.connection.execute(
-                """insert into private.team_login_accounts(team_id,auth_user_id,login_id,issued_by)
-                   values(%s,%s,%s,%s)
+                """insert into private.team_login_accounts(team_id,auth_user_id,login_id,issued_by,issued_password_enc)
+                   values(%s,%s,%s,%s,%s)
                    on conflict (login_id) do update set
                        team_id = excluded.team_id,
                        auth_user_id = excluded.auth_user_id,
-                       issued_by = excluded.issued_by""",
-                (team["id"], auth_user_id, login_id, self.user.id),
+                       issued_by = excluded.issued_by,
+                       issued_password_enc = coalesce(excluded.issued_password_enc, private.team_login_accounts.issued_password_enc)""",
+                (team["id"], auth_user_id, login_id, self.user.id, issued_password_enc),
             )
             self.connection.execute(
                 """insert into public.team_members(team_id,user_id,role)
@@ -446,11 +455,12 @@ class AdminRepository:
             raise HTTPException(404, "This team does not have a managed shared login.")
         return row
 
-    def credential_rotated(self, team_id: UUID) -> dict:
+    def credential_rotated(self, team_id: UUID, issued_password_enc: str | None = None) -> dict:
         self.require("credentials.write")
         account = self.credential_account(team_id, lock=True)
         self.connection.execute(
-            "update private.team_login_accounts set rotated_at=now(),status='active' where team_id=%s", (team_id,),
+            "update private.team_login_accounts set rotated_at=now(),status='active',issued_password_enc=coalesce(%s,issued_password_enc) where team_id=%s",
+            (issued_password_enc, team_id),
         )
         self.audit("admin.credentials.rotated", "team", team_id, {"login_id": account["login_id"]})
         return account

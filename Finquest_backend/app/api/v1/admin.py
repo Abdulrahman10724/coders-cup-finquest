@@ -8,13 +8,18 @@ from fastapi import APIRouter, Depends, Query
 from app.core.config import Settings, get_settings
 from app.core.database import get_database
 from app.core.security import AuthenticatedUser, get_current_user
-from app.repositories.admin import AdminRepository
+from app.repositories.admin import AdminRepository, ROLE_PERMISSIONS
 from app.schemas.admin import (
     AdminIdentity, AnnouncementCreate, CompetitionTimerCommand, CredentialIssue, EvaluationWrite,
     RoundControlCommand, RoundSwitchCommand,
     ScheduleWrite, ScoreReconciliationRequest, TeamAdminSummary, TeamCreate, TeamStatusWrite,
 )
-from app.services.credentials import CredentialService, generate_temporary_password
+from app.services.credentials import (
+    CredentialService,
+    decrypt_team_password,
+    encrypt_team_password,
+    generate_temporary_password,
+)
 from app.content.loader import load_content, publication_plan
 from scripts.content import publish as publish_content
 
@@ -55,8 +60,18 @@ def teams(
 
 
 @router.get("/teams/{team_id}")
-def team_detail(team_id: UUID, repo: AdminRepository = Depends(admin_repository)):
-    return repo.team_detail(team_id)
+def team_detail(
+    team_id: UUID,
+    repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    detail = repo.team_detail(team_id)
+    enc = detail.pop("issued_password_enc", None)
+    if "credentials.write" in ROLE_PERMISSIONS.get(repo.role, set()):
+        detail["team_password"] = decrypt_team_password(enc, settings)
+    else:
+        detail["team_password"] = None
+    return detail
 
 
 @router.post("/teams/{team_id}/status")
@@ -82,6 +97,7 @@ def create_team(
         team = repo.create_team(
             name=payload.name, login_id=payload.login_id, auth_user_id=auth_user_id,
             members=[item.model_dump() for item in payload.members],
+            issued_password_enc=encrypt_team_password(password, settings),
         )
     except Exception:
         credentials.remove_failed_identity(auth_user_id)
@@ -99,7 +115,7 @@ def reset_credentials(
     account = repo.credential_account(team_id, lock=True)
     password = generate_temporary_password()
     CredentialService(settings).rotate_password(account["auth_user_id"], password)
-    repo.credential_rotated(team_id)
+    repo.credential_rotated(team_id, issued_password_enc=encrypt_team_password(password, settings))
     return {"team_id": team_id, "team_name": account["team_name"], "login_id": account["login_id"],
             "temporary_password": password, "login_url": str(settings.participant_login_url)}
 

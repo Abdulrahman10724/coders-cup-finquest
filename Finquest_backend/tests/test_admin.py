@@ -164,8 +164,8 @@ def test_create_team_defaults_password_to_login_id_2026_and_supports_60_plus_tea
         def require(self, _cap):
             return None
 
-        def create_team(self, *, name, login_id, auth_user_id, members):
-            return {"id": uuid4(), "name": name, "login_id": login_id}
+        def create_team(self, *, name, login_id, auth_user_id, members, issued_password_enc=None):
+            return {"id": uuid4(), "name": name, "login_id": login_id, "issued_password_enc": issued_password_enc}
 
         def teams(self, search, status, limit, offset):
             self.listed = (search, status, limit, offset)
@@ -216,3 +216,37 @@ def test_credential_service_finds_existing_user_across_pages():
     assert resolved == target_id
     assert page_calls == [(1, 100), (2, 100)]
     assert updated == [(str(target_id), {"password": "ai@2026", "user_metadata": {"account_kind": "team"}})]
+
+
+def test_team_detail_decrypts_password_for_organizer_only():
+    from app.api.v1.admin import team_detail as team_detail_endpoint
+    from app.services.credentials import decrypt_team_password, encrypt_team_password
+
+    settings = Settings(supabase_service_role_key="test-service-role-key-secret")
+    token = encrypt_team_password("ai@2026", settings)
+    assert token is not None
+    assert "ai@2026" not in token
+    assert decrypt_team_password(token, settings) == "ai@2026"
+    assert decrypt_team_password("corrupted-token", settings) is None
+
+    class StubDetailRepo:
+        def __init__(self, role: str):
+            self.role = role
+
+        def team_detail(self, team_id):
+            return {
+                "id": team_id,
+                "name": "AI",
+                "login_id": "ai",
+                "issued_password_enc": token,
+                "members": [],
+            }
+
+    tid = uuid4()
+    organizer_view = team_detail_endpoint(tid, repo=StubDetailRepo("organizer"), settings=settings)
+    assert "issued_password_enc" not in organizer_view
+    assert organizer_view["team_password"] == "ai@2026"
+
+    support_view = team_detail_endpoint(tid, repo=StubDetailRepo("support"), settings=settings)
+    assert "issued_password_enc" not in support_view
+    assert support_view["team_password"] is None

@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  Clipboard, Clock3, Download, Eraser, KeyRound, Lock, Pause, Play, Plus,
+  Clipboard, Clock3, Download, Eraser, Eye, EyeOff, KeyRound, Lock, Pause, Play, Plus,
   Printer, RefreshCw, Search, ShieldAlert, Square, Trash2, Unlock, UserRoundCheck,
 } from "lucide-react";
 import {
@@ -73,6 +73,9 @@ export function TeamsConsole() {
   const [teams,setTeams]=useState<AdminTeam[]>([]); const [search,setSearch]=useState(""); const [query,setQuery]=useState("");
   const [error,setError]=useState(""); const [notice,setNotice]=useState(""); const [issue,setIssue]=useState<CredentialIssue|null>(null);
   const [detail,setDetail]=useState<Record<string,unknown>|null>(null); const [busy,setBusy]=useState("");
+  const [showDetailPassword, setShowDetailPassword] = useState(false);
+  const [copiedPassword, setCopiedPassword] = useState(false);
+  const detailPanelRef = useRef<HTMLElement | null>(null);
   const [newTeamName, setNewTeamName] = useState("");
   const [newLoginId, setNewLoginId] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -155,8 +158,30 @@ export function TeamsConsole() {
       setError(e instanceof Error?e.message:"Could not create team.");
     }
   }
-  async function reset(team:AdminTeam){if(!confirm(`Rotate ${team.name}'s login password? Existing issued credentials will stop working.`))return;try{setIssue(await adminApi.resetCredentials(team.id));}catch(e){setError(e instanceof Error?e.message:"Reset failed.");}}
-  async function inspect(team:AdminTeam){setBusy(team.id);try{setDetail(await adminApi.team(team.id));}catch(e){setError(e instanceof Error?e.message:"Team details could not be loaded.");}finally{setBusy("");}}
+  async function reset(team:AdminTeam){
+    if(!confirm(`Rotate ${team.name}'s login password? Existing issued credentials will stop working.`))return;
+    try{
+      const rotated = await adminApi.resetCredentials(team.id);
+      setIssue(rotated);
+      setDetail(prev => prev && prev.id === team.id ? { ...prev, team_password: rotated.temporary_password, rotated_at: new Date().toISOString() } : prev);
+    }catch(e){
+      setError(e instanceof Error?e.message:"Reset failed.");
+    }
+  }
+  async function inspect(team:AdminTeam){
+    setBusy(team.id);
+    setShowDetailPassword(false);
+    setCopiedPassword(false);
+    try{
+      const loaded = await adminApi.team(team.id);
+      setDetail(loaded);
+      setTimeout(() => detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
+    }catch(e){
+      setError(e instanceof Error?e.message:"Team details could not be loaded.");
+    }finally{
+      setBusy("");
+    }
+  }
   async function toggle(team:AdminTeam){const next=team.status==="active"?"suspended":"active";if(!confirm(`${next==="suspended"?"Suspend":"Reactivate"} ${team.name}? This changes participant access but preserves all evidence.`))return;setBusy(team.id);try{await adminApi.setTeamStatus(team.id,next,`Administrator ${next} team access`);setNotice(`${team.name} is now ${next}.`);await load();}catch(e){setError(e instanceof Error?e.message:"Team status could not be changed.");}finally{setBusy("");}}
 
   async function removeTeam(team: AdminTeam) {
@@ -353,10 +378,10 @@ export function TeamsConsole() {
       </div>
     </section>
     {detail?(
-      <section className="admin-panel">
+      <section className="admin-panel" ref={detailPanelRef}>
         <div className="admin-toolbar">
           <h2>{text(detail.name)} details</h2>
-          <div style={{ marginLeft: "auto", display: "flex", gap: "0.5rem" }}>
+          <div style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
             <button
               type="button"
               onClick={() => {
@@ -377,12 +402,45 @@ export function TeamsConsole() {
             >
               <Trash2 size={13}/>Delete Team
             </button>
-            <button onClick={()=>setDetail(null)}>Close</button>
+            <button onClick={()=>{setDetail(null);setShowDetailPassword(false);}}>Close</button>
           </div>
         </div>
         <dl className="admin-summary-grid">
           <div><dt>Status</dt><dd>{text(detail.status)}</dd></div>
           <div><dt>Login ID</dt><dd>{text(detail.login_id,"Legacy account")}</dd></div>
+          <div>
+            <dt>Password</dt>
+            <dd>
+              {detail.team_password ? (
+                <div className="detail-password-row">
+                  <code className="secret-value">
+                    {showDetailPassword ? text(detail.team_password) : "••••••••••••"}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => setShowDetailPassword(prev => !prev)}
+                    aria-label={showDetailPassword ? "Hide password" : "Show password"}
+                  >
+                    {showDetailPassword ? <EyeOff size={13}/> : <Eye size={13}/>}
+                    {showDetailPassword ? "Hide" : "Show"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(text(detail.team_password, ""));
+                      setCopiedPassword(true);
+                      setTimeout(() => setCopiedPassword(false), 1800);
+                    }}
+                  >
+                    <Clipboard size={13}/>
+                    {copiedPassword ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              ) : (
+                <span style={{ color: "#9c9487" }}>Not recorded (use Reset to generate and view)</span>
+              )}
+            </dd>
+          </div>
           <div><dt>Issued</dt><dd>{date(detail.issued_at)}</dd></div>
           <div><dt>Rotated</dt><dd>{date(detail.rotated_at)}</dd></div>
         </dl>
