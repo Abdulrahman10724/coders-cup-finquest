@@ -224,9 +224,6 @@
   pointer-events: none;
   filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.75));
 }
-  pointer-events: none;
-  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.75));
-}
 
 .login-card-seal-vector-img {
   width: 100%;
