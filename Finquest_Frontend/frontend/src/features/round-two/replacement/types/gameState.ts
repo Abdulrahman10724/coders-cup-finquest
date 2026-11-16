@@ -58,6 +58,8 @@ export interface SavedSlipRecord {
   allocation: number;
   rejected: boolean;
   signature: string;
+  /** Written basis for the decision, as sealed. */
+  justification?: string;
   savedAt: string;
 }
 
@@ -100,8 +102,10 @@ export interface BorrowerWorkspaceState {
   allocationInput: string;
   /** Whether "Reject this loan" is confirmed */
   isRejected: boolean;
-  /** Compliance choice to restore on Undo Reject (rejected loans are recorded as Restricted). */
+  /** Legacy: compliance choice restored on Undo Reject. Compliance is now chosen freely when rejecting. */
   complianceBeforeReject?: ComplianceStampOption | null;
+  /** Required written justification: the evidence behind the amount (or the rejection). */
+  justification: string;
   /** Team investigator signature on the Decision Slip */
   signature: string;
   /** HH:MM timestamp of the most recent draft autosave for this borrower */
@@ -187,6 +191,7 @@ export function createInitialBorrowerState(
     durationMonths: null,
     allocationInput: '',
     isRejected: false,
+    justification: '',
     signature: '',
     lastDraftSavedAt: null,
     hasUnsavedChanges: false,

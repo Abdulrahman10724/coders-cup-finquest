@@ -72,6 +72,8 @@ class BorrowerDecision(BaseModel):
     evidence_citations: list[EvidenceCitation] = Field(default_factory=list, max_length=42)
     evidence_pins: list[str] = Field(default_factory=list, max_length=42)
     attestation: str = Field(default="", max_length=500)
+    # Written basis for the decision (amount, or why the loan is rejected).
+    justification: str = Field(default="", max_length=600)
     saved: bool = False
 
 

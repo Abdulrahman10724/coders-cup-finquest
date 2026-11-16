@@ -16,7 +16,7 @@ CONTENT_ROOT = ROOT / "competition-content"
 def validate() -> dict:
     scenario = next(
         item for item in load_content(CONTENT_ROOT)
-        if item.key == "round-2-treasury-400-test" and item.version == 3
+        if item.key == "round-2-treasury-400-test" and item.version == 4
     )
     documents: list[dict] = []
     application_ids: dict[str, str] = {}

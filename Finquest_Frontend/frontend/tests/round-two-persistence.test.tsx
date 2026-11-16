@@ -81,7 +81,8 @@ describe("Decision Slip seal targets the sealed borrower", () => {
   function slipProps(borrower: BorrowerScenario, onSaveSlip: (id: string) => void) {
     const state = createInitialGameState(scenarios);
     const borrowerState = { ...state.borrowers[borrower.id], isRejected: true,
-      complianceStamp: "Insufficient evidence for a definitive conclusion", signature: "Team seal" } as never;
+      complianceStamp: "Insufficient evidence for a definitive conclusion", signature: "Team seal",
+      justification: "Rejected: FCF cannot carry any instalment." } as never;
     const noop = () => undefined;
     return {
       borrower, borrowers: scenarios, treasuryTotal: 400, borrowerState,
@@ -89,7 +90,7 @@ describe("Decision Slip seal targets the sealed borrower", () => {
       hasPlayedFullSlipSealInSession: false, reducedMotion: true, onUpdateCalculation: noop, onToggleRecheckFlag: noop,
       onSelectComplianceStamp: noop, onToggleCiteDoc: noop, onUpdateCiteWhy: noop, onSelectRate: noop,
       onToggleRateLock: noop, onSelectDuration: noop, onUpdateAllocation: noop, onToggleReject: noop,
-      onUpdateSignature: noop, onSaveSlip, onBackToCouncil: noop, soundEnabled: false,
+      onUpdateSignature: noop, onUpdateJustification: noop, onSaveSlip, onBackToCouncil: noop, soundEnabled: false,
     };
   }
 

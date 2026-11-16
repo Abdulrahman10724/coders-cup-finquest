@@ -16,7 +16,7 @@ CONTENT = Path(__file__).resolve().parents[2] / "competition-content"
 @pytest.fixture(scope="module")
 def authored():
     return next(item for item in load_content(CONTENT)
-                if item.key == "round-2-treasury-400-test" and item.version == 3)
+                if item.key == "round-2-treasury-400-test" and item.version == 4)
 
 
 @pytest.fixture(scope="module")

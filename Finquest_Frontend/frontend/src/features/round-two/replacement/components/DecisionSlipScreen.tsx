@@ -50,6 +50,7 @@ interface DecisionSlipScreenProps {
   onUpdateAllocation: (value: string) => void;
   onToggleReject: (rejected: boolean) => void;
   onUpdateSignature: (sig: string) => void;
+  onUpdateJustification: (text: string) => void;
   onSaveSlip: (borrowerId: string) => void;
   /** Authenticated team name used as the default signature (never required to type). */
   defaultSignature?: string;
@@ -89,6 +90,10 @@ const SCRATCHPAD_FIELDS: {
   { key: 'lgd', label: 'LGD', unit: '%', meaning: 'LGD: loss given default' },
   { key: 'ltv', label: 'LTV', unit: '%', meaning: 'LTV: loan-to-value ratio' },
 ];
+
+/** Minimum written justification for sealing a slip (matches the server rule). */
+export const MIN_JUSTIFICATION_CHARS = 20;
+const MAX_JUSTIFICATION_CHARS = 600;
 
 const COMPLIANCE_STAMP_OPTIONS: ComplianceStampOption[] = [
   'Eligible under the published policy',
@@ -181,6 +186,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
   onUpdateAllocation,
   onToggleReject,
   onUpdateSignature,
+  onUpdateJustification,
   onSaveSlip,
   defaultSignature = '',
   onBackToCouncil,
@@ -232,6 +238,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
   const firstDurationBtnRef = useRef<HTMLButtonElement | null>(null);
   const allocationInputRef = useRef<HTMLInputElement | null>(null);
   const signatureInputRef = useRef<HTMLInputElement | null>(null);
+  const justificationRef = useRef<HTMLTextAreaElement | null>(null);
 
   // The slip being sealed is tracked explicitly: the save must apply to THIS
   // borrower even if the participant switches borrower or screen during the
@@ -268,6 +275,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
 
   const maxRequest = borrower.declaredPetition.requestedLoan;
   const isRejected = borrowerState.isRejected;
+  const justificationText = borrowerState.justification ?? '';
 
   // A borrower's slip is locked in sealed state when slipSaved is true and not currently unsealed for editing
   const isSlipSealedAndLocked = borrowerState.slipSaved && !isUnsealedForEdit;
@@ -323,8 +331,9 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
   // MY DECISION: Compliance Row, Rate Dial, Duration, Allocation, Reject
   // =========================================================================
   const handlePickComplianceStamp = (stamp: ComplianceStampOption) => {
-    // A rejected loan is recorded as Restricted; Undo Reject restores the choice.
-    if (isReadOnly || isRejected) return;
+    // Compliance stays selectable after Reject: a loan can be rejected on
+    // affordability alone (Eligible) or because of a restricted route (Restricted).
+    if (isReadOnly) return;
     if (soundEnabled) playContractSeal();
     onSelectComplianceStamp(stamp);
   };
@@ -421,11 +430,12 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     id: string;
     label: string;
     state: 'filled' | 'missing' | 'not_needed';
-    focusTarget: 'compliance' | 'rate' | 'duration' | 'allocation' | 'ecl' | 'netProfit';
+    focusTarget: 'compliance' | 'justification' | 'rate' | 'duration' | 'allocation' | 'ecl' | 'netProfit';
   }
 
   const toSealChecklist = useMemo<ToSealItem[]>(() => {
     const hasCompliance = Boolean(borrowerState.complianceStamp);
+    const hasJustification = justificationText.trim().length >= MIN_JUSTIFICATION_CHARS;
     const hasRate =
       borrowerState.ratePercent !== null && borrowerState.rateLocked;
     const hasDuration = borrowerState.durationMonths !== null;
@@ -442,8 +452,14 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
       {
         id: 'compliance',
         label: 'Compliance',
-        state: isRejected ? 'not_needed' : hasCompliance ? 'filled' : 'missing',
+        state: hasCompliance ? 'filled' : 'missing',
         focusTarget: 'compliance',
+      },
+      {
+        id: 'justification',
+        label: 'Justification',
+        state: hasJustification ? 'filled' : 'missing',
+        focusTarget: 'justification',
       },
       {
         id: 'rate',
@@ -478,6 +494,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     ];
   }, [
     borrowerState.complianceStamp,
+    justificationText,
     borrowerState.ratePercent,
     borrowerState.rateLocked,
     borrowerState.durationMonths,
@@ -493,6 +510,9 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     switch (target) {
       case 'compliance':
         firstStampRef.current?.focus();
+        break;
+      case 'justification':
+        justificationRef.current?.focus();
         break;
       case 'rate':
         if (borrowerState.ratePercent === null) rateDialRef.current?.focus();
@@ -513,7 +533,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     }
   };
 
-  // In reject mode, only Compliance and Signature can ever be 'missing'
+  // In reject mode, only Compliance and Justification can ever be 'missing'
   const missingItemLabels = useMemo(
     () =>
       toSealChecklist
@@ -1082,22 +1102,50 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
               </div>
             </div>
 
-            {/* "Supports my decision" Box (Preserved) */}
-            <div className="mt-2 pt-1.5 border-t-2 border-[#1B1612]/25 flex-1 min-h-[84px] flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between mb-1 shrink-0">
-                <h3 className="font-serif-cinzel text-[15px] font-bold text-[#1B1612] flex items-center gap-1.5">
-                  <Paperclip className="w-4 h-4 text-[#7A5824]" />
-                  <span>Supports my decision ({attachedDocsList.length})</span>
-                </h3>
+            {/* Justification (required): the written basis for this decision */}
+            <div className="mt-2 pt-1.5 border-t-2 border-[#1B1612]/25 flex-1 min-h-[96px] flex flex-col overflow-hidden">
+              <div className="flex items-center justify-between gap-2 mb-1 shrink-0">
+                <label
+                  htmlFor="decision-justification"
+                  className="font-serif-cinzel text-[15px] font-bold text-[#1B1612] flex items-center gap-1.5"
+                >
+                  <Paperclip className="w-4 h-4 text-[#7A5824]" aria-hidden="true" />
+                  <span>Justification</span>
+                  <span className="text-[12px] font-mono font-semibold uppercase tracking-wider text-[#6B2327]">Required</span>
+                </label>
+                <span
+                  className={`font-mono-tabular text-[13px] shrink-0 ${
+                    justificationText.trim().length >= MIN_JUSTIFICATION_CHARS ? 'text-[#3A2A22]' : 'text-[#6B2327]'
+                  }`}
+                >
+                  {justificationText.length}/{MAX_JUSTIFICATION_CHARS}
+                </span>
               </div>
+              <textarea
+                id="decision-justification"
+                ref={justificationRef}
+                required
+                aria-required="true"
+                aria-describedby="decision-justification-hint"
+                maxLength={MAX_JUSTIFICATION_CHARS}
+                rows={3}
+                disabled={isReadOnly}
+                value={justificationText}
+                onChange={(e) => onUpdateJustification(e.target.value)}
+                placeholder={
+                  isRejected
+                    ? 'Why are you rejecting this loan? Cite the evidence, e.g. FCF, payment burden, a restricted money route.'
+                    : 'Why this amount? Cite the evidence, e.g. FCF, 40% burden limit, collateral, documents checked.'
+                }
+                className="w-full min-h-[64px] flex-1 resize-none px-2 py-1 rounded bg-[#F3EEE2] border border-[#3A2A22]/40 text-[15px] leading-snug text-[#1B1612] placeholder-[#3A2A22]/60 focus:outline-none focus:ring-2 focus:ring-[#B08D4A] disabled:opacity-80"
+              />
+              <p id="decision-justification-hint" className="mt-0.5 text-[13px] italic text-[#3A2A22]/80 shrink-0">
+                At least {MIN_JUSTIFICATION_CHARS} characters. Pinned documents can be attached from the Evidence Shelf below.
+              </p>
 
-              <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1.5">
-                {attachedDocsList.length === 0 ? (
-                  <p className="text-[16px] italic text-[#3A2A22]/80 py-0.5">
-                    Use &ldquo;Attach&rdquo; on any card in the Evidence Shelf below to clip supporting records here.
-                  </p>
-                ) : (
-                  attachedDocsList.map((doc) => {
+              {attachedDocsList.length > 0 ? (
+                <div className="mt-1 max-h-[96px] overflow-y-auto pr-1 space-y-1.5 shrink-0" aria-label={`Attached evidence (${attachedDocsList.length})`}>
+                  {attachedDocsList.map((doc) => {
                     const entry = borrowerState.citedDocs[doc.id] ?? {
                       cited: true,
                       why: '',
@@ -1154,9 +1202,9 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
                         </div>
                       </div>
                     );
-                  })
-                )}
-              </div>
+                  })}
+                </div>
+              ) : null}
             </div>
           </section>
 

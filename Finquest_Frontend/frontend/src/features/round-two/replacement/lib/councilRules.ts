@@ -26,7 +26,7 @@ export const COUNCIL_RULE_GROUPS: CouncilRuleGroup[] = [
     title: "Penalties",
     rules: [
       "−10 points for every policy-restricted borrower you fund (any amount above 0 G), whatever classification you gave them.",
-      "Rejecting a loan records the borrower as Restricted; that classification is still checked against the Council's records.",
+      "Rejecting a loan does not decide compliance: classify every borrower yourself (Eligible or Restricted), including rejected ones.",
     ],
   },
   {
@@ -42,6 +42,7 @@ export const COUNCIL_RULE_GROUPS: CouncilRuleGroup[] = [
   {
     title: "Sealing",
     rules: [
+      "Every Decision Slip needs a written justification (at least 20 characters) explaining, with evidence, why you chose that amount or rejected the loan.",
       "Seal every borrower's Decision Slip, then seal the Treasury portfolio. Sealing is final.",
       "Only borrowers you fund move on to Round 3.",
     ],

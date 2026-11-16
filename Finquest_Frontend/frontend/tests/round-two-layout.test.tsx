@@ -25,7 +25,7 @@ describe("Relationship map geometry (all six borrowers)", () => {
     }
   });
 
-  it("places Rowan's 'Appears in' label clear of Welsh Slate Cartage and reaches Nocturne Factoring", () => {
+  it("places Rowan's 'Appears in' label clear of Welsh Slate Cartage and reaches Aethelgard Arcane Research", () => {
     const rowan = scenarios.find((item) => item.id === "rowan")!;
     const nodes = Object.fromEntries(rowan.mapNodes.map((node) => [node.name, node]));
     const geometry = computeBorrowerEdgesGeometry(rowan);
@@ -35,9 +35,9 @@ describe("Relationship map geometry (all six borrowers)", () => {
     const separated =
       label.xMax + LABEL_CLEARANCE <= welsh.xMin || label.yMax + LABEL_CLEARANCE <= welsh.yMin;
     expect(separated).toBe(true);
-    const toNocturne = rowan.mapEdges.find((edge) => edge.toNodeId === nodes["Nocturne Factoring"].id)!;
-    const end = geometry[toNocturne.id].points.at(-1)!;
-    expect(end.x).toBe(getNodeBoundingBox(nodes["Nocturne Factoring"]).xMin);
+    const toAethelgard = rowan.mapEdges.find((edge) => edge.toNodeId === nodes["Aethelgard Arcane Research"].id)!;
+    const end = geometry[toAethelgard.id].points.at(-1)!;
+    expect(end.x).toBe(getNodeBoundingBox(nodes["Aethelgard Arcane Research"]).xMin);
   });
 });
 

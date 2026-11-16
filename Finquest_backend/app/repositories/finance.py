@@ -29,6 +29,8 @@ from app.services.evaluator import (
 logger = logging.getLogger("finquest.round2.scoring")
 
 REJECTED_COMPLIANCE_ASSESSMENT = "Restricted under the published policy"
+# Every sealed Decision Slip carries a written justification of at least this length.
+MIN_DECISION_JUSTIFICATION_CHARS = 20
 
 # Tables are never dropped at runtime: once seen, skip the per-request lookup.
 _COMPETITION_SCORES_TABLE_SEEN = False
@@ -61,11 +63,11 @@ class FinanceRepository:
     def _normalize_final_decisions(self, decisions: list[dict]) -> list[dict]:
         """Complete rejected decisions and default signatures before sealing.
 
-        A rejected loan needs no other participant input: it is recorded with
-        0 G, no rate/duration and the participant classification Restricted
-        (scored against private truth like any other classification). An empty
-        signature becomes the authenticated team's name. Approved decisions are
-        not loosened in any way.
+        A rejected loan is recorded with 0 G and no rate/duration. Its compliance
+        classification is the team's own choice (scored against private truth
+        like any other); only a legacy draft with no classification falls back
+        to Restricted. An empty signature becomes the authenticated team's name.
+        Approved decisions are not loosened in any way.
         """
         team_name = self.team_name()
         normalized: list[dict] = []
@@ -73,8 +75,9 @@ class FinanceRepository:
             item = dict(decision)
             if item.get("rejected"):
                 item.update(allocation="0", annual_interest_rate=None, duration_months=None,
-                            rate_confirmed=False,
-                            compliance_assessment=REJECTED_COMPLIANCE_ASSESSMENT)
+                            rate_confirmed=False)
+                if not item.get("compliance_assessment"):
+                    item["compliance_assessment"] = REJECTED_COMPLIANCE_ASSESSMENT
             if not str(item.get("attestation") or "").strip():
                 item["attestation"] = team_name
             normalized.append(item)
@@ -271,8 +274,13 @@ class FinanceRepository:
             if final:
                 if not decision.get("saved"):
                     raise HTTPException(422, {"code": "INVALID_BORROWER", "message": f"Decision for {key} has not been sealed and saved."})
-                if not decision.get("rejected") and not decision.get("compliance_assessment"):
+                if not decision.get("compliance_assessment"):
                     raise HTTPException(422, {"code": "INVALID_BORROWER", "message": f"Compliance assessment is required for {key}."})
+                if len(str(decision.get("justification") or "").strip()) < MIN_DECISION_JUSTIFICATION_CHARS:
+                    raise HTTPException(422, {
+                        "code": "JUSTIFICATION_REQUIRED",
+                        "message": f"A written justification (at least {MIN_DECISION_JUSTIFICATION_CHARS} characters) is required for {key}.",
+                    })
                 if not decision.get("rejected") and not decision.get("rate_confirmed"):
                     raise HTTPException(422, {"code": "INVALID_RATE", "message": f"Interest rate must be confirmed for {key}."})
         if final and seen != set(borrowers):

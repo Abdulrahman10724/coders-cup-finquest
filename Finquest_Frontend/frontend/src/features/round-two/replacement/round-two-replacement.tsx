@@ -42,7 +42,6 @@ import type { RoundAccessState } from "@/types/api";
 import { useOptionalCompetition } from "@/features/competition/competition-provider";
 
 /** A rejected loan is always recorded with the participant classification Restricted. */
-const REJECTED_COMPLIANCE: ComplianceStampOption = "Restricted under the published policy";
 
 function getCurrentHHMM(): string {
   return new Date().toLocaleTimeString([], {
@@ -281,9 +280,8 @@ export default function App() {
               : sealed
                 ? sealed.durationMonths
                 : value.durationMonths;
-            const compliance = rejected
-              ? REJECTED_COMPLIANCE
-              : (sealed?.complianceStamp ?? value.complianceStamp);
+            // Rejected loans carry the team's own classification as well.
+            const compliance = sealed?.complianceStamp ?? value.complianceStamp;
             const rateConfirmed = rejected
               ? false
               : Boolean(
@@ -315,6 +313,9 @@ export default function App() {
                 })),
               evidence_pins: value.pinnedDocIds,
               attestation,
+              justification: String(
+                value.savedSlipRecord?.justification ?? value.justification ?? "",
+              ).trim(),
               saved: value.slipSaved,
             };
           });
@@ -862,13 +863,6 @@ export default function App() {
     setGameState((prev) => {
       const bId = prev.activeBorrowerId;
       const bState = prev.borrowers[bId];
-      // Rejecting needs no other input: the classification becomes Restricted
-      // and the earlier choice is kept so Undo Reject restores it.
-      const compliance = rejected
-        ? REJECTED_COMPLIANCE
-        : bState.isRejected
-          ? (bState.complianceBeforeReject ?? null)
-          : bState.complianceStamp;
       return {
         ...prev,
         borrowers: {
@@ -876,9 +870,27 @@ export default function App() {
           [bId]: {
             ...bState,
             isRejected: rejected,
-            complianceStamp: compliance,
-            complianceBeforeReject:
-              rejected && !bState.isRejected ? bState.complianceStamp : null,
+            complianceBeforeReject: null,
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleUpdateJustification = (text: string) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            justification: text,
             lastDraftSavedAt: nowHHMM,
             hasUnsavedChanges: bState.slipSaved ? true : false,
           },
@@ -943,7 +955,7 @@ export default function App() {
               allocation: allocNum,
               ratePercent: bState.isRejected ? null : bState.ratePercent,
               durationMonths: bState.isRejected ? null : bState.durationMonths,
-              complianceStamp: bState.isRejected ? REJECTED_COMPLIANCE : bState.complianceStamp,
+              complianceStamp: bState.complianceStamp,
               savedAt: nowHHMM,
             },
             savedSlipRecord: {
@@ -952,7 +964,7 @@ export default function App() {
               recheckFlags: {
                 ...(bState.recheckFlags ?? createInitialRecheckFlags()),
               },
-              complianceStamp: bState.isRejected ? REJECTED_COMPLIANCE : bState.complianceStamp,
+              complianceStamp: bState.complianceStamp,
               attachedEvidence,
               rate: bState.isRejected ? null : bState.ratePercent,
               rateConfirmed: bState.isRejected ? false : bState.rateLocked,
@@ -960,6 +972,7 @@ export default function App() {
               allocation: allocNum,
               rejected: bState.isRejected,
               signature: bState.signature.trim() || teamName,
+              justification: (bState.justification ?? "").trim(),
               savedAt: nowHHMM,
             },
           },
@@ -1337,6 +1350,7 @@ export default function App() {
               onUpdateAllocation={handleUpdateAllocation}
               onToggleReject={handleToggleReject}
               onUpdateSignature={handleUpdateSignature}
+              onUpdateJustification={handleUpdateJustification}
               onSaveSlip={handleSaveSlip}
               onBackToCouncil={handleBackToCouncil}
               soundEnabled={gameState.soundEnabled}

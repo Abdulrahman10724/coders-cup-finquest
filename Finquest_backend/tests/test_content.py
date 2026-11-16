@@ -53,7 +53,7 @@ def test_private_answers_are_not_part_of_public_payload():
     assert "answer_key" not in question.public
     assert "answer_key" in question.private
     scenario = next(item for item in load_content(CONTENT)
-                    if item.key == "round-2-treasury-400-test" and item.version == 3)
+                    if item.key == "round-2-treasury-400-test" and item.version == 4)
     assert "organizer_truth" not in scenario.public
     assert "organizer_truth" in scenario.private
     assert "organizer_benchmarks" not in scenario.public

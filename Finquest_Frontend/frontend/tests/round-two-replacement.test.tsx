@@ -188,16 +188,29 @@ describe("Round 2 replacement frontend", () => {
     expect(screen.queryByRole("button", { name: "Quick Sign" })).not.toBeInTheDocument();
   });
 
-  it("rejects a loan with one click: Restricted, 0 G, nothing else required, single final stamp", async () => {
+  it("rejects a loan: compliance stays selectable and a written justification is required", async () => {
     await openElaraSlip();
-    fireEvent.click(screen.getByRole("button", { name: "Needs Investigation" }));
     fireEvent.click(screen.getByRole("button", { name: /Reject this loan/i }));
     // No intermediate rejection stamp/animation before Save & Seal.
     expect(screen.queryByText("REJECTED")).not.toBeInTheDocument();
     const seal = screen.getByRole("button", { name: /SEAL & SAVE SLIP/i });
-    expect(seal).toBeEnabled();
     const checklist = screen.getByLabelText("To seal checklist");
-    expect(checklist.querySelectorAll("button")).toHaveLength(0); // no "missing" items left
+    // Rejecting no longer picks a classification: Compliance and Justification remain.
+    expect([...checklist.querySelectorAll("button")].map((item) => item.textContent)).toEqual(
+      [expect.stringMatching(/Compliance/), expect.stringMatching(/Justification/)],
+    );
+    expect(seal).toBeDisabled();
+    // A loan can be rejected on affordability alone and still be classified Eligible.
+    const eligible = screen.getByRole("button", { name: "Eligible" });
+    fireEvent.click(eligible);
+    expect(eligible).toHaveAttribute("aria-pressed", "true");
+    const justification = screen.getByRole("textbox", { name: /Justification/i });
+    fireEvent.change(justification, { target: { value: "Too short" } });
+    expect(seal).toBeDisabled();
+    fireEvent.change(justification, {
+      target: { value: "Real FCF is too small for any 110 G instalment under the 40% limit." },
+    });
+    expect(seal).toBeEnabled();
     fireEvent.click(seal);
     expect(await screen.findByText(/ELARA VANCE · LOAN REJECTED/i, {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getAllByText(/ELARA VANCE · LOAN REJECTED/i)).toHaveLength(1);
@@ -208,7 +221,8 @@ describe("Round 2 replacement frontend", () => {
       const elara = saved.decisions.find((item) => item.borrower_id === "elara");
       expect(elara).toMatchObject({
         rejected: true, allocation: "0", annual_interest_rate: null, duration_months: null,
-        compliance_assessment: "Restricted under the published policy", attestation: "Team Phoenix", saved: true,
+        compliance_assessment: "Eligible under the published policy", attestation: "Team Phoenix", saved: true,
+        justification: "Real FCF is too small for any 110 G instalment under the 40% limit.",
       });
     });
   }, 15_000);

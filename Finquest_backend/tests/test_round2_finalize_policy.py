@@ -2,7 +2,7 @@
 idempotent replay, persisted 40/40/20 score and Round 3 handoff.
 
 Drives the real ``FinanceRepository.finalize`` (and the HTTP endpoint) against an
-in-memory fake connection built from the authored v3 Credit Council content.
+in-memory fake connection built from the authored v4 Credit Council content.
 The real financial engine, evaluator and Round 2 → Round 3 bridge all run.
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ ROUND3_IDS = {
 @pytest.fixture(scope="module")
 def authored():
     return next(item for item in load_content(CONTENT)
-                if item.key == "round-2-treasury-400-test" and item.version == 3)
+                if item.key == "round-2-treasury-400-test" and item.version == 4)
 
 
 class Result:
@@ -97,7 +97,7 @@ class FakeDatabase:
     def scenario_row(self):
         return {
             "id": SCENARIO_ID, "content_version_id": CONTENT_VERSION_ID,
-            "content_key": "round-2-treasury-400-test", "content_version": 3,
+            "content_key": "round-2-treasury-400-test", "content_version": 4,
             "public_payload": self.public, "round_id": ROUND_ID,
             "ruleset_version": self.public["ruleset_version"],
             "currency_unit": "G", "treasury_amount": Decimal("400"),
@@ -266,6 +266,7 @@ def decisions_for(authored, allocations: dict[str, int], *, rate=10, months=6, l
             "evidence_citations": [],
             "evidence_pins": [],
             "attestation": "Team seal",
+            "justification": "Sized from FCF, payment burden and the dossier evidence.",
             "saved": True,
         })
     return result
@@ -346,11 +347,7 @@ def test_soft_burden_does_not_change_risk_math_or_scoring(authored):
     db, _repo, _ = finalize(authored, allocations)
     rules = authored.public["financial_rules"]
     borrowers = [item["context"] for item in authored.public["borrowers"]]
-    # Sealing records every rejected loan with the participant label Restricted.
-    decisions = [
-        {**item, "compliance_assessment": "Restricted under the published policy"} if item["rejected"] else item
-        for item in decisions_for(authored, allocations)
-    ]
+    decisions = decisions_for(authored, allocations)
     expected_portfolio = evaluate_portfolio(borrowers, decisions, rules)
 
     elara_line = next(l for l in db.lines if db.by_uuid[l["borrower_id"]]["key"] == "elara")
@@ -426,7 +423,7 @@ def test_incompatible_scenario_content_returns_409_with_zero_inserts(authored, v
         repo.finalize(Payload())
     assert exc.value.status_code == 409
     assert exc.value.detail["code"] == "SCENARIO_VERSION_UNSUPPORTED"
-    assert "v3" in exc.value.detail["message"]
+    assert "v4" in exc.value.detail["message"]
     assert db.writes == [] and not db.contracts and not db.scores and not db.assignments
 
 
@@ -586,11 +583,12 @@ def test_v3_is_selected_by_the_publisher_with_its_own_borrowers(monkeypatch, aut
     plan = publication_plan(items)
     entries = plan["items"] if isinstance(plan, dict) else plan
     publishing = {(item["key"], item["version"]) for item in entries if item["action"] == "publish"}
-    assert ("round-2-treasury-400-test", 3) in publishing
+    assert ("round-2-treasury-400-test", 4) in publishing
 
-    # v3 must not reuse the borrower ids already published with v2, or the
-    # publisher's "on conflict(id) do nothing" would leave v3 with no borrowers.
+    # v4 must not reuse the borrower ids already published with v2/v3, or the
+    # publisher's "on conflict(id) do nothing" would leave v4 with no borrowers.
     legacy_v2_ids = {f"66000000-0000-4000-8000-00000000000{i}" for i in range(1, 7)}
+    legacy_v2_ids |= {f"66000000-0000-4000-8000-00000000003{i}" for i in range(1, 7)}
     v3_ids = {item["id"] for item in authored.public["borrowers"]}
     assert len(v3_ids) == 6 and not (v3_ids & legacy_v2_ids)
 
@@ -632,7 +630,7 @@ def test_v3_is_selected_by_the_publisher_with_its_own_borrowers(monkeypatch, aut
     settings = Settings(supabase_url="https://projref.supabase.co", supabase_secret_key="x",
                         database_url="postgresql://local/test")
     published = publisher.publish(settings, items, "projref")
-    assert {"key": "round-2-treasury-400-test", "version": 3, "id": str(authored.id)} in published
+    assert {"key": "round-2-treasury-400-test", "version": 4, "id": str(authored.id)} in published
 
     archived = [p for q, p in executed if q.startswith("update public.competition_content_versions set state='archived'")]
     assert ("round-2-treasury-400-test", authored.id) in archived  # the live v2 gets archived
@@ -649,7 +647,7 @@ def _draft_payload(decisions, *, revision=3, answers=None):
     from app.schemas.finance import FinancialDraftUpdate
     game_state = {"borrowers": {"elara": {"investigationAnswers": answers or {}}}}
     return FinancialDraftUpdate(allocations={}, expected_revision=revision, decisions=decisions,
-                                interface_state={"game_state": game_state}, scenario_version=3)
+                                interface_state={"game_state": game_state}, scenario_version=4)
 
 
 def test_draft_saves_in_progress_values_that_finalization_would_reject(authored):
@@ -686,26 +684,56 @@ def test_sealing_never_requires_investigation_answers(authored):
 
 # ---------------------------------------------------------------- Round 2 UX rules
 
-def test_rejected_decision_needs_no_other_input_and_is_recorded_restricted(authored):
-    """Reject = 0 G, Restricted, no rate/duration/compliance/signature from the participant."""
+def test_rejected_decision_keeps_the_teams_compliance_choice(authored):
+    """Reject = 0 G, no rate/duration; the team's own classification is kept and scored."""
     decisions = decisions_for(authored, {**BENCHMARK, "rowan": 0})
     for item in decisions:
         if item["rejected"]:
-            item.update(compliance_assessment=None, attestation="", rate_confirmed=False,
+            item.update(attestation="", rate_confirmed=False,
                         annual_interest_rate=None, duration_months=None)
+    # Rowan: Restricted (correct). Dorian: rejected on affordability, still Eligible (correct).
     db = FakeDatabase(authored, draft_decisions=decisions)
     FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).finalize(Payload())
     persisted = {db.by_uuid[line["borrower_id"]]["key"]: line for line in db.lines}
+    assert persisted["rowan"]["compliance_assessment"] == "Restricted under the published policy"
+    assert persisted["dorian"]["compliance_assessment"] == "Eligible under the published policy"
     for key in ("rowan", "dorian"):
         assert persisted[key]["decision"] == "REJECTED"
         assert persisted[key]["approved_amount"] == Decimal("0")
-        assert persisted[key]["compliance_assessment"] == "Restricted under the published policy"
         assert persisted[key]["annual_interest_rate"] is None and persisted[key]["duration_months"] is None
         assert persisted[key]["attestation"] == "E2E Team"
     compliance = {item["borrower_id"]: item for item in db.private_evaluations[0][1]["borrowers"]}
-    # Rejecting is not an automatic correct answer: it is compared with private truth.
     assert compliance["rowan"]["assessment_correct"] is True      # officially prohibited
-    assert compliance["dorian"]["assessment_correct"] is False    # officially eligible
+    assert compliance["dorian"]["assessment_correct"] is True     # officially eligible
+
+
+def test_rejected_legacy_decision_without_classification_falls_back_to_restricted(authored):
+    decisions = decisions_for(authored, BENCHMARK)
+    dorian = next(item for item in decisions if item["borrower_id"] == "dorian")
+    dorian["compliance_assessment"] = None
+    db = FakeDatabase(authored, draft_decisions=decisions)
+    FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).finalize(Payload())
+    persisted = {db.by_uuid[line["borrower_id"]]["key"]: line for line in db.lines}
+    assert persisted["dorian"]["compliance_assessment"] == "Restricted under the published policy"
+
+
+@pytest.mark.parametrize("text", ["", "   ", "Too short."])
+def test_missing_written_justification_rejects_with_zero_inserts(authored, text):
+    decisions = decisions_for(authored, BENCHMARK)
+    decisions[2]["justification"] = text
+    db = FakeDatabase(authored, draft_decisions=decisions)
+    with pytest.raises(HTTPException) as exc:
+        FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).finalize(Payload())
+    assert exc.value.detail["code"] == "JUSTIFICATION_REQUIRED" and db.writes == []
+
+
+def test_approved_decision_without_compliance_rejects(authored):
+    decisions = decisions_for(authored, BENCHMARK)
+    decisions[0]["compliance_assessment"] = None
+    db = FakeDatabase(authored, draft_decisions=decisions)
+    with pytest.raises(HTTPException) as exc:
+        FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).finalize(Payload())
+    assert exc.value.detail["code"] == "INVALID_BORROWER" and db.writes == []
     assert "rowan-thorne" not in {borrower for _team, borrower in db.assignments}
     assert "dorian-blackwood" not in {borrower for _team, borrower in db.assignments}
 
