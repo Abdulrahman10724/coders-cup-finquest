@@ -339,3 +339,15 @@ def test_new_episode_pins_all_versions():
     assert run.recovery_capacity == run.initial_outstanding == money(Decimal("68") + Decimal("68") * Decimal("0.09") * 15 / 365)
     started = run.events[0]["payload"]
     assert started["score_version"] == SCORE_VERSION and started["capacity_version"] == CAPACITY_VERSION
+
+
+def test_settled_transcript_ids_never_expose_internal_option_names():
+    for episode in EPISODES:
+        run = _run(episode.borrower_id, "50", "8")
+        for question in episode.questions:
+            E.ask(run, question.question_id)
+        E.choose(run, "b1_clarity")
+        E.choose(run, "b2b_insight")
+        view = E.public_view(run)
+        assert all("hidden" not in item["id"] for item in view["history"]), episode.borrower_id
+        assert "_hidden" not in str(view)

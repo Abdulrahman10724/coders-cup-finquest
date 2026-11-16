@@ -429,14 +429,14 @@ def choose(run: EpisodeRun, option_id: str) -> EpisodeRun:
         "payout_policy": "immediate_100",
     }
     run.history.append({
-        "id": f"b2-{option.option_id}",
+        "id": f"b2-{public_option_id(option.option_id)}",
         "speaker": "Treasury Envoy",
         "kind": "envoy",
         "text": option.text,
         "mood": option.mood,
     })
     run.history.append({
-        "id": f"ending-{option.option_id}",
+        "id": f"ending-{public_option_id(option.option_id)}",
         "speaker": script.name,
         "kind": "borrower",
         "text": " ".join([option.reaction, *closing_lines]),
