@@ -126,6 +126,39 @@ def test_results_require_a_publication_newer_than_the_team_contract():
     assert exc.value.detail["code"] == "ROUND_NOT_AVAILABLE"
 
 
+def test_released_results_do_not_expose_private_targets_or_truth():
+    finalized_at = object()
+    class ResultsRepo(FinanceRepository):
+        def contract(self, requested=None):
+            return {"id": uuid4(), "receipt_code": "R2-TEST", "finalized_at": finalized_at,
+                    "portfolio_evaluation": {"total_expected_net_profit": "10"}}
+    class ReleasedConnection:
+        def execute(self, query, params=None):
+            if "results_publications" in query:
+                return Result({"published_at": "2026-11-16T00:00:00Z"})
+            return Result({
+                "compliance_evaluation": {
+                    "prohibited_financing_violations": 1,
+                    "borrowers": [{"assessment_correct": True, "prohibitedRouteExists": True}],
+                },
+                "scoring_evaluation": {
+                    "scoring_version": "round2-40-40-20-benchmark-v1",
+                    "final_score": 50,
+                    "benchmark_evaluation": {"borrowers": [{"effective_benchmark": "0"}]},
+                    "score_breakdown": {
+                        "benchmark_accuracy_points": 20,
+                        "benchmark_evaluation": {"borrowers": [{"organizer_benchmark": "64"}]},
+                    },
+                },
+            })
+    result = ResultsRepo(ReleasedConnection(), AuthenticatedUser(id=uuid4(), email=None)).results_after_release()
+    serialized = str(result)
+    assert "effective_benchmark" not in serialized
+    assert "organizer_benchmark" not in serialized
+    assert "prohibitedRouteExists" not in serialized
+    assert result["scoring_evaluation"]["score_breakdown"]["benchmark_accuracy_points"] == 20
+
+
 def test_round2_score_persistence_is_versioned_idempotent_and_explicit():
     connection = ScoreConnection()
     result = FinanceRepository(
@@ -141,13 +174,14 @@ def test_round2_score_persistence_is_versioned_idempotent_and_explicit():
         treasury_amount="400",
         total_allocated="200",
         remaining_treasury="200",
+        benchmark_evaluation={"points_unrounded": "20"},
     )
     assert result["status"] == "saved"
     assert result["points"] == 60
-    assert result["breakdown"]["scoring_version"] == "round2-80-20-v1"
+    assert result["breakdown"]["scoring_version"] == "round2-40-40-20-benchmark-v1"
     sql = " ".join(statement for statement, _ in connection.statements)
     assert sql.count("on conflict") == 2
-    assert "round2-80-20-v1" in str(connection.statements)
+    assert "round2-40-40-20-benchmark-v1" in str(connection.statements)
 
 
 def test_round2_score_persistence_failure_is_not_silent_and_can_be_retried(caplog):
@@ -163,6 +197,7 @@ def test_round2_score_persistence_failure_is_not_silent_and_can_be_retried(caplo
         treasury_amount="400",
         total_allocated="100",
         remaining_treasury="300",
+        benchmark_evaluation={"points_unrounded": "5"},
     )
     failed = FinanceRepository(ScoreConnection(fail=True), user)._persist_round2_score(**arguments)
     assert failed["status"] == "pending_retry"
@@ -190,7 +225,7 @@ def test_idempotent_score_recovery_only_writes_the_missing_score_row():
                         "prohibited_financing_violations": 0,
                         "borrowers": [{"assessment_correct": True} for _ in range(6)],
                     },
-                    "scoring_evaluation": {"scoring_version": "round2-80-20-v1"},
+                    "scoring_evaluation": {"scoring_version": "round2-40-40-20-benchmark-v1", "benchmark_evaluation": {"points_unrounded": "20"}},
                 })
             if "select 1 from public.scores" in normalized:
                 return Result({"exists": 1})

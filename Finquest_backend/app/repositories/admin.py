@@ -1179,6 +1179,10 @@ class AdminRepository:
                     treasury_amount=row["r2_treasury"],
                     total_allocated=row["r2_allocated"],
                     remaining_treasury=row["r2_remaining"],
+                    benchmark_evaluation=(
+                        row["r2_scoring"].get("benchmark_evaluation")
+                        if isinstance(row["r2_scoring"], dict) else None
+                    ),
                 )
                 r2_score = round(float(computed_r2), 2)
                 r2_score_exact = str(computed_r2)
@@ -1295,7 +1299,7 @@ class AdminRepository:
         results_published = bool(publication.get("published"))
 
         required_breakdown = {
-            "scoring_version", "financial_return_points",
+            "scoring_version", "benchmark_accuracy_points", "financial_return_points",
             "compliance_classification_points", "restricted_funding_penalty",
         }
         items: list[dict] = []
@@ -1364,6 +1368,7 @@ class AdminRepository:
                     treasury_amount=row.get("treasury_amount"),
                     total_allocated=row.get("total_allocated"),
                     remaining_treasury=row.get("remaining_treasury"),
+                    benchmark_evaluation=scoring.get("benchmark_evaluation"),
                 )
                 if number(computed) != expected:
                     status = "manual_review"
@@ -1378,6 +1383,7 @@ class AdminRepository:
                         treasury_amount=row.get("treasury_amount"),
                         total_allocated=row.get("total_allocated"),
                         remaining_treasury=row.get("remaining_treasury"),
+                        benchmark_evaluation=scoring.get("benchmark_evaluation"),
                         persist_public_score=public_missing,
                         persist_competition_score=competition_missing,
                     )

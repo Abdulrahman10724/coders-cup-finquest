@@ -16,7 +16,7 @@ from app.core.security import AuthenticatedUser
 from app.repositories.finance import FinanceRepository
 from app.round_two.compliance import evaluate_compliance
 from app.round_two.financial_engine import evaluate_loan, evaluate_portfolio
-from app.services.evaluator import compute_round2_evaluation
+from app.services.evaluator import compute_round2_benchmark_evaluation, compute_round2_evaluation
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,7 +46,7 @@ def json_safe(value: Any) -> Any:
 
 authored = next(
     item for item in load_content(CONTENT_ROOT)
-    if item.key == "round-2-treasury-400-test" and item.version == 2
+    if item.key == "round-2-treasury-400-test" and item.version == 3
 )
 rules = authored.public["financial_rules"]
 borrower_items = authored.public["borrowers"]
@@ -121,8 +121,12 @@ def evaluate(name: str, strategy: str, options: Iterable[Option],
     submitted = decisions(options, labels)
     portfolio = evaluate_portfolio(borrowers, submitted, rules)
     compliance = evaluate_compliance(submitted, truth)
+    benchmark = compute_round2_benchmark_evaluation(
+        submitted, borrower_items, authored.private["organizer_benchmarks"], truth
+    )
     score, breakdown = compute_round2_evaluation(
-        portfolio, compliance, treasury_amount=rules["treasury_galleons"]
+        portfolio, compliance, treasury_amount=rules["treasury_galleons"],
+        benchmark_evaluation=benchmark,
     )
     return {
         "id": name,
@@ -147,6 +151,7 @@ def evaluate(name: str, strategy: str, options: Iterable[Option],
         ),
         "violations": compliance["prohibited_financing_violations"],
         "compliance_points": breakdown["compliance_points"],
+        "benchmark_points": breakdown["benchmark_accuracy_points"],
         "return_points": breakdown["return_points"],
         "discipline_points": breakdown["discipline_points"],
         "restricted_funding_penalty": breakdown["restricted_funding_penalty"],
@@ -503,6 +508,7 @@ def persistence_probes() -> dict[str, Any]:
         compliance_evaluation={"prohibited_financing_violations": 0,
                                "borrowers": [{"assessment_correct": True} for _ in keys]},
         treasury_amount="400", total_allocated="300", remaining_treasury="100",
+        benchmark_evaluation={"points_unrounded": "40"},
     )
     failed = PersistenceConnection(fail=True)
     failed_result = FinanceRepository(failed, user)._persist_round2_score(
@@ -538,6 +544,15 @@ def main() -> None:
     best = max(cases + teams, key=lambda item: item["score"])
     worst = min(cases + teams, key=lambda item: item["score"])
     max_profit = max(cases + teams, key=lambda item: dec(item["expected_net_profit"]))
+    all_results = cases + teams
+    compliant_results = [
+        item for item in all_results
+        if item["violations"] == 0 and item["financially_ineligible_loans"] == 0
+    ]
+    best_compliant = max(compliant_results, key=lambda item: item["score"])
+    max_compliant_profit = max(
+        compliant_results, key=lambda item: dec(item["expected_net_profit"])
+    )
     output = {
         "metadata": {
             "seed": SEED,
@@ -557,6 +572,18 @@ def main() -> None:
             "best_score_found": {"id": best["id"], "score": best["score"]},
             "worst_score_found": {"id": worst["id"], "score": worst["score"]},
             "maximum_profit_found": {"id": max_profit["id"], "profit": max_profit["expected_net_profit"]},
+            "best_compliant_score_found": {
+                "id": best_compliant["id"], "score": best_compliant["score"]
+            },
+            "maximum_compliant_profit_found": {
+                "id": max_compliant_profit["id"],
+                "profit": max_compliant_profit["expected_net_profit"],
+            },
+            "profit_target_40_observed_in_compliant_cases": any(
+                dec(item["expected_net_profit"]) >= Decimal("40")
+                for item in compliant_results
+            ),
+            "perfect_100_observed": any(item["score"] == 100 for item in all_results),
             "strongest_single_borrower": strongest_key,
             "weakest_single_borrower": weakest_key,
         },

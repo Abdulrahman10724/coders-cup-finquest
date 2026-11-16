@@ -16,7 +16,7 @@ CONTENT = Path(__file__).resolve().parents[2] / "competition-content"
 @pytest.fixture(scope="module")
 def authored():
     return next(item for item in load_content(CONTENT)
-                if item.key == "round-2-treasury-400-test" and item.version == 2)
+                if item.key == "round-2-treasury-400-test" and item.version == 3)
 
 
 @pytest.fixture(scope="module")
@@ -65,11 +65,12 @@ def test_zero_negative_and_positive_fcf(income, expenses, debt, eligible, rules)
     assert result["financially_eligible"] is eligible
 
 
-def test_exactly_70_percent_is_eligible_and_above_is_not(rules):
-    exact = evaluate_loan(borrower(collateral=400), 200, 20, 3, rules)
-    above = evaluate_loan(borrower(collateral=400), 201, 20, 3, rules)
-    assert exact["payment_burden_percent"] == Decimal("70.00") and exact["financially_eligible"]
-    assert above["payment_burden_percent"] > 70 and not above["financially_eligible"]
+def test_exactly_40_percent_is_eligible_and_above_is_not(rules):
+    principal = Decimal("800") / Decimal("7")
+    exact = evaluate_loan(borrower(collateral=400), principal, 20, 3, rules)
+    above = evaluate_loan(borrower(collateral=400), principal + Decimal("0.1"), 20, 3, rules)
+    assert exact["payment_burden_percent"] == Decimal("40.00") and exact["financially_eligible"]
+    assert above["payment_burden_percent"] > 40 and not above["financially_eligible"]
 
 
 @pytest.mark.parametrize("rate,months", [(5, 3), (20, 3), (5, 6), (20, 6), (5, 9), (20, 9)])
@@ -138,3 +139,39 @@ def test_evidence_citation_must_belong_to_the_selected_borrower(authored):
         repository._validate_workspace_decisions(scenario, [decision])
     assert exc.value.status_code == 422
     assert exc.value.detail["code"] == "INVALID_DOCUMENT"
+
+
+def test_organizer_benchmark_contracts_meet_the_new_40_percent_ceiling(authored, rules):
+    submitted = []
+    for item in authored.public["borrowers"]:
+        benchmark = authored.private["organizer_benchmarks"][item["key"]]
+        allocation = Decimal(benchmark["principal_galleons"])
+        submitted.append({
+            "borrower_id": item["key"],
+            "rejected": allocation == 0,
+            "allocation": allocation,
+            "annual_interest_rate": benchmark["annual_interest_percent"],
+            "duration_months": benchmark["duration_months"],
+        })
+    result = evaluate_portfolio([item["context"] for item in authored.public["borrowers"]], submitted, rules)
+    assert all(
+        line["financially_eligible"]
+        for line in result["lines"] if line["decision"] == "APPROVED"
+    )
+
+
+def test_investigation_answer_validation_rejects_unknown_or_invalid_values(authored):
+    scenario = {"public_content": authored.public}
+    FinanceRepository._validate_investigation_answers(scenario, {
+        "game_state": {"borrowers": {"elara": {"investigationAnswers": {"R2-ELARA-Q01": "24"}}}}
+    })
+    with pytest.raises(HTTPException) as unknown:
+        FinanceRepository._validate_investigation_answers(scenario, {
+            "game_state": {"borrowers": {"elara": {"investigationAnswers": {"missing": "24"}}}}
+        })
+    assert unknown.value.detail["code"] == "INVALID_INVESTIGATION_ANSWER"
+    with pytest.raises(HTTPException) as invalid:
+        FinanceRepository._validate_investigation_answers(scenario, {
+            "game_state": {"borrowers": {"elara": {"investigationAnswers": {"R2-ELARA-Q01": "not-a-number"}}}}
+        })
+    assert invalid.value.detail["code"] == "INVALID_INVESTIGATION_ANSWER"

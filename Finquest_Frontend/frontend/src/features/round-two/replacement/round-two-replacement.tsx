@@ -16,6 +16,7 @@ import { TopBar } from './components/TopBar';
 import { BriefingScreen } from './components/BriefingScreen';
 import { CouncilTableScreen } from './components/CouncilTableScreen';
 import { DossierScreen } from './components/DossierScreen';
+import { InvestigationQuestionsScreen } from './components/InvestigationQuestionsScreen';
 import { MaraudersMapScreen } from './components/MaraudersMapScreen';
 import { DecisionSlipScreen } from './components/DecisionSlipScreen';
 import { TreasuryScreen } from './components/TreasuryScreen';
@@ -40,6 +41,7 @@ function restoreServerState(scenarios: BorrowerScenario[], bootstrap: RoundTwoBo
       ...initial.borrowers[borrower.id], ...value,
       calculations: { ...initial.borrowers[borrower.id].calculations, ...(value.calculations ?? {}) },
       recheckFlags: { ...createInitialRecheckFlags(), ...(value.recheckFlags ?? {}) },
+      investigationAnswers: { ...(value.investigationAnswers ?? {}) },
     };
   }
   return {
@@ -143,6 +145,8 @@ export default function App() {
   const activeBorrower =
     borrowers.find((b) => b.id === gameState.activeBorrowerId) ?? borrowers[0];
   const activeBorrowerState = gameState.borrowers[activeBorrower.id];
+  const activeQuestions = (bootstrap.scenario.public_content.investigation_question_bank ?? [])
+    .filter((question) => question.borrower_id === activeBorrower.id);
 
   // Navigation Handlers
   const handleEnterCouncil = () => {
@@ -249,6 +253,26 @@ export default function App() {
           [bId]: {
             ...bState,
             leftCardCollapsed: collapsed,
+          },
+        },
+      };
+    });
+  };
+
+  const handleInvestigationAnswer = (questionId: string, value: string) => {
+    setGameState((prev) => {
+      const borrowerId = prev.activeBorrowerId;
+      const borrowerState = prev.borrowers[borrowerId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [borrowerId]: {
+            ...borrowerState,
+            investigationAnswers: {
+              ...borrowerState.investigationAnswers,
+              [questionId]: value,
+            },
           },
         },
       };
@@ -766,6 +790,19 @@ export default function App() {
               onOpenMap={() => handleSelectBorrowerTab('map')}
               onOpenDecisionSlip={() => handleSelectBorrowerTab('decision_slip')}
               soundEnabled={gameState.soundEnabled}
+            />
+          )}
+
+        {gameState.screen === 'borrower_workspace' &&
+          gameState.activeBorrowerTab === 'investigation' && (
+            <InvestigationQuestionsScreen
+              key={activeBorrower.id}
+              borrower={activeBorrower}
+              questions={activeQuestions}
+              answers={activeBorrowerState.investigationAnswers}
+              onChangeAnswer={handleInvestigationAnswer}
+              onOpenDossier={() => handleSelectBorrowerTab('dossier')}
+              onOpenDecisionSlip={() => handleSelectBorrowerTab('decision_slip')}
             />
           )}
 

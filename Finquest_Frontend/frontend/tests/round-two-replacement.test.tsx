@@ -17,7 +17,7 @@ vi.mock("@/features/round-two/replacement/round-two-api", () => ({
 
 const bootstrap = {
   schema_version: "round2-bootstrap-v1" as const,
-  scenario: { content_version: 2, ruleset_version: "r2-financial-v1", public_content: scenarioContent.public },
+  scenario: { content_version: 3, ruleset_version: "r2-financial-v1", public_content: scenarioContent.public },
   session: { id: crypto.randomUUID(), started_at: new Date().toISOString(),
     ends_at: new Date(Date.now() + 2_700_000).toISOString(), status: "active" as const,
     server_now: new Date().toISOString() },
@@ -48,7 +48,8 @@ describe("Round 2 replacement frontend", () => {
 
     expect(await screen.findByRole("navigation", { name: "Borrower investigation views" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Map" }));
-    expect(screen.getByRole("button", { name: "Accessible List View" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(screen.getByRole("button", { name: /Elara Vance Owns Silverleaf Looms/i })).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Decision Slip" }));
     expect(screen.getByRole("heading", { name: /Elara Vance/i })).toBeVisible();
@@ -61,9 +62,28 @@ describe("Round 2 replacement frontend", () => {
     render(<RoundTwoReplacement />);
     await screen.findByRole("heading", { name: "THE CREDIT COUNCIL" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Treasury" }));
+    fireEvent.click(screen.getByRole("button", { name: "More options: Treasury and Settings" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Treasury/i }));
     expect(await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i })).toBeVisible();
     expect(screen.getByLabelText("Six Borrower Petitions Ledger")).toBeVisible();
+  });
+
+  it("persists borrower investigation answers in the revisioned backend draft", async () => {
+    render(<RoundTwoReplacement />);
+    await screen.findByRole("heading", { name: "THE CREDIT COUNCIL" });
+    fireEvent.click(screen.getByRole("button", { name: /ENTER THE COUNCIL/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Elara Vance, requested 110 Galleons/i }));
+    await screen.findByRole("navigation", { name: "Borrower investigation views" });
+    fireEvent.click(await screen.findByRole("button", { name: "Questions" }));
+
+    const response = screen.getByLabelText("What is Elara's sustainable monthly free cash flow in Galleons?");
+    fireEvent.change(response, { target: { value: "24" } });
+
+    await waitFor(() => expect(roundTwoApi.saveDraft).toHaveBeenCalled());
+    const latest = vi.mocked(roundTwoApi.saveDraft).mock.calls.at(-1)?.[0] as {
+      interface_state?: { game_state?: { borrowers?: Record<string, { investigationAnswers?: Record<string, string> }> } };
+    };
+    expect(latest.interface_state?.game_state?.borrowers?.elara?.investigationAnswers?.["R2-ELARA-Q01"]).toBe("24");
   });
 
   it.each([

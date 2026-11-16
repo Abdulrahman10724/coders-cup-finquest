@@ -9,7 +9,7 @@ from app.repositories.admin import AdminRepository
 from app.services.round2_ranking import assign_round2_competitive_ranks
 
 
-VERSION = "round2-80-20-v1"
+VERSION = "round2-40-40-20-benchmark-v1"
 ROUND = UUID("20000000-0000-4000-8000-000000000002")
 
 
@@ -76,8 +76,10 @@ def contract_row(*, public=True, competition=True, version=VERSION, metadata=Tru
                                   "borrowers": [{"assessment_correct": True} for _ in range(6)]},
         "scoring_evaluation": {
             "scoring_version": version, "final_score": score,
+            "benchmark_evaluation": {"points_unrounded": "20"},
             "score_breakdown": ({
-                "scoring_version": VERSION, "financial_return_points": 40,
+                "scoring_version": VERSION, "benchmark_accuracy_points": 20,
+                "financial_return_points": 20,
                 "compliance_classification_points": 20, "restricted_funding_penalty": 0,
             } if metadata else {}),
         },

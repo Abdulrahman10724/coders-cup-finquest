@@ -53,9 +53,13 @@ def test_private_answers_are_not_part_of_public_payload():
     assert "answer_key" not in question.public
     assert "answer_key" in question.private
     scenario = next(item for item in load_content(CONTENT)
-                    if item.key == "round-2-treasury-400-test" and item.version == 2)
+                    if item.key == "round-2-treasury-400-test" and item.version == 3)
     assert "organizer_truth" not in scenario.public
     assert "organizer_truth" in scenario.private
+    assert "organizer_benchmarks" not in scenario.public
+    assert len(scenario.private["organizer_benchmarks"]) == 6
+    assert len(scenario.public["investigation_question_bank"]) == 36
+    assert sum(len(item["context"]["documents"]) for item in scenario.public["borrowers"]) == 42
 
 
 def test_round2_broken_document_and_graph_references_are_rejected(tmp_path):

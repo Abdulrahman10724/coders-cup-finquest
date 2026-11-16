@@ -132,11 +132,13 @@ def test_round2_evaluation_produces_clean_numeric_points_without_currency_suffix
             "prohibited_financing_violations": 0,
             "borrowers": [{"assessment_correct": True} for _ in range(6)],
         },
+        benchmark_evaluation={"points_unrounded": "40"},
         treasury_amount="400",
     )
     assert isinstance(pts, float)
     assert pts == 100.0
-    assert details["scoring_version"] == "round2-80-20-v1"
-    assert details["financial_return_points"] == 80.0
+    assert details["scoring_version"] == "round2-40-40-20-benchmark-v1"
+    assert details["benchmark_accuracy_points"] == 40.0
+    assert details["financial_return_points"] == 40.0
     assert details["compliance_points"] == 20.0
     assert details["discipline_points"] == 0.0

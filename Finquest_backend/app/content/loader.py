@@ -159,11 +159,31 @@ def _validate_round2_credit_council(item: AuthoredContent, borrowers: list[dict[
     if _decimal(rules.get("treasury_galleons"), "treasury") != _decimal(public["treasury_amount"], "treasury"):
         raise ContentValidationError(f"{item.key} ruleset treasury does not match the scenario")
     all_document_ids: set[str] = set()
+    official_profiles = {
+        "elara": ("ELARA-01", "GRC-EL-110", "110", "62", "28", "10", "24", "725", "150"),
+        "rowan": ("ROWAN-02", "GRC-RT-140", "140", "85", "42", "15", "28", "680", "200"),
+        "mira": ("MIRA-03", "GRC-MS-095", "95", "58", "25", "7", "26", "740", "130"),
+        "cassian": ("CASSIAN-04", "GRC-CV-120", "120", "68", "30", "8", "30", "760", "160"),
+        "lyra": ("LYRA-05", "GRC-LP-085", "85", "54", "20", "4", "30", "790", "120"),
+        "dorian": ("DORIAN-06", "GRC-DB-100", "100", "56", "31", "12", "13", "585", "40"),
+    }
     for borrower in borrowers:
         context = borrower.get("context")
         if not isinstance(context, dict) or context.get("id") != borrower.get("key"):
             raise ContentValidationError(f"{item.key}.{borrower.get('key')} has invalid UI context")
         petition = context.get("declaredPetition", {})
+        profile = official_profiles.get(str(borrower.get("key")))
+        if profile is None:
+            raise ContentValidationError(f"{item.key} contains an unknown official borrower")
+        actual_profile = (
+            str(context.get("borrowerId")), str(context.get("applicationRef")),
+            str(petition.get("requestedLoan")), str(petition.get("monthlyIncome")),
+            str(petition.get("monthlyExpenses")), str(petition.get("existingDebt")),
+            str(petition.get("remainingIncome")), str(petition.get("creditScore")),
+            str(petition.get("collateralValue")),
+        )
+        if actual_profile != profile:
+            raise ContentValidationError(f"{item.key}.{borrower['key']} does not match the organizer master profile")
         if _decimal(petition.get("requestedLoan"), "request") != _decimal(borrower["requested_amount"], "request"):
             raise ContentValidationError(f"{item.key}.{borrower['key']} request mismatch")
         for field in ("monthlyIncome", "monthlyExpenses", "existingDebt", "creditScore", "collateralValue"):
@@ -200,12 +220,40 @@ def _validate_round2_credit_council(item: AuthoredContent, borrowers: list[dict[
                 raise ContentValidationError(f"{edge.get('id')} has a broken evidence reference")
     if len(all_document_ids) != 42:
         raise ContentValidationError(f"{item.key} must publish exactly 42 unique documents")
+    questions = public.get("investigation_question_bank")
+    if not isinstance(questions, list) or len(questions) != 36:
+        raise ContentValidationError(f"{item.key} requires exactly six investigation questions per borrower")
+    question_ids: set[str] = set()
+    questions_per_borrower = {borrower["key"]: 0 for borrower in borrowers}
+    allowed_answer_types = {"numeric", "single_select", "multi_select", "evidence_reference", "short_text"}
+    for question in questions:
+        question_id = str(question.get("id", ""))
+        borrower_key = question.get("borrower_id")
+        if not question_id or question_id in question_ids or borrower_key not in questions_per_borrower:
+            raise ContentValidationError(f"{item.key} has a duplicate/invalid investigation question")
+        if question.get("answer_type") not in allowed_answer_types or not str(question.get("prompt", "")).strip():
+            raise ContentValidationError(f"{question_id} has an invalid prompt or answer type")
+        references = set(map(str, question.get("evidence_document_ids", [])))
+        if not references or not references.issubset(all_document_ids):
+            raise ContentValidationError(f"{question_id} references an unknown dossier document")
+        question_ids.add(question_id)
+        questions_per_borrower[borrower_key] += 1
+    if set(questions_per_borrower.values()) != {6}:
+        raise ContentValidationError(f"{item.key} must provide six questions for every borrower")
     serialized_public = json.dumps(public).lower()
     if "organizer_truth" in serialized_public or "prohibitedrouteexists" in serialized_public:
         raise ContentValidationError(f"{item.key} leaks private organizer truth in its public payload")
     truth = item.private.get("organizer_truth")
     if not isinstance(truth, dict) or set(truth) != {borrower["key"] for borrower in borrowers}:
         raise ContentValidationError(f"{item.key} private organizer truth is incomplete")
+    benchmarks = item.private.get("organizer_benchmarks")
+    if not isinstance(benchmarks, dict) or set(benchmarks) != set(questions_per_borrower):
+        raise ContentValidationError(f"{item.key} private organizer benchmarks are incomplete")
+    for key, benchmark in benchmarks.items():
+        principal = _decimal(benchmark.get("principal_galleons"), f"{key}.benchmark")
+        request = _decimal(next(b["requested_amount"] for b in borrowers if b["key"] == key), f"{key}.request")
+        if principal < 0 or principal > request:
+            raise ContentValidationError(f"{key} organizer benchmark is outside the borrower request")
 
 
 def _validate_toolset(

@@ -13,7 +13,11 @@ from app.core.security import AuthenticatedUser
 from app.finance.calculations import BorrowerRule, FinancialValidationError, ScenarioRule, calculate
 from app.round_two.compliance import evaluate_compliance, financial_ranking_key
 from app.round_two.financial_engine import RoundTwoFinancialError, evaluate_portfolio
-from app.services.evaluator import ROUND2_SCORING_VERSION, compute_round2_evaluation
+from app.services.evaluator import (
+    ROUND2_SCORING_VERSION,
+    compute_round2_benchmark_evaluation,
+    compute_round2_evaluation,
+)
 
 
 logger = logging.getLogger("finquest.round2.scoring")
@@ -247,6 +251,10 @@ class FinanceRepository:
         decisions = [item.model_dump(mode="json") for item in payload_decisions] if payload_decisions is not None else None
         if decisions is not None:
             self._validate_workspace_decisions(scenario, decisions)
+        self._validate_investigation_answers(
+            scenario,
+            getattr(payload, "interface_state", {}),
+        )
         allocations = payload.allocations
         if decisions is not None:
             allocations = {item["borrower_id"]: Decimal(str(item["allocation"])) for item in decisions}
@@ -290,6 +298,45 @@ class FinanceRepository:
                  Jsonb(getattr(payload, "interface_state", {})), Jsonb(getattr(payload, "graph_progress", {})), self.user.id),
             )
         return self.draft()
+
+    @staticmethod
+    def _validate_investigation_answers(scenario: dict, interface_state: dict) -> None:
+        """Validate persisted participant answers without evaluating hidden truth."""
+        if not isinstance(interface_state, dict):
+            raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Interface state must be an object."})
+        game_state = interface_state.get("game_state")
+        if game_state is None:
+            return
+        if not isinstance(game_state, dict) or not isinstance(game_state.get("borrowers", {}), dict):
+            raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Investigation state is malformed."})
+        questions = scenario.get("public_content", {}).get("investigation_question_bank", [])
+        question_map = {str(item["id"]): item for item in questions}
+        borrower_map = game_state.get("borrowers", {})
+        for borrower_key, borrower_state in borrower_map.items():
+            if not isinstance(borrower_state, dict):
+                raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Borrower investigation state is malformed."})
+            answers = borrower_state.get("investigationAnswers", {})
+            if not isinstance(answers, dict):
+                raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Investigation answers must be an object."})
+            for question_id, answer in answers.items():
+                question = question_map.get(str(question_id))
+                if not question or question.get("borrower_id") != borrower_key:
+                    raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Unknown investigation question."})
+                value = str(answer)
+                validation = question.get("validation", {})
+                if len(value) > int(validation.get("maximum_length", 1000)):
+                    raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} is too long."})
+                answer_type = question.get("answer_type")
+                allowed = validation.get("allowed_values")
+                if allowed and value and value not in set(map(str, allowed)):
+                    raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} is not allowed."})
+                if answer_type == "numeric" and value:
+                    try:
+                        numeric = Decimal(value)
+                    except Exception as exc:
+                        raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} must be numeric."}) from exc
+                    if numeric < Decimal(str(validation.get("minimum", numeric))) or numeric > Decimal(str(validation.get("maximum", numeric))):
+                        raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} is outside the allowed range."})
 
     def contract(self, contract_id: UUID | None = None) -> dict | None:
         team_id = self.team_id()
@@ -399,6 +446,7 @@ class FinanceRepository:
         treasury_amount,
         total_allocated,
         remaining_treasury,
+        benchmark_evaluation: dict | None = None,
         persist_public_score: bool = True,
         persist_competition_score: bool = True,
     ) -> dict:
@@ -412,6 +460,7 @@ class FinanceRepository:
                     treasury_amount=treasury_amount,
                     total_allocated=total_allocated,
                     remaining_treasury=remaining_treasury,
+                    benchmark_evaluation=benchmark_evaluation,
                 )
                 if persist_public_score:
                     self.connection.execute(
@@ -494,6 +543,7 @@ class FinanceRepository:
                 treasury_amount=row.get("treasury_amount"),
                 total_allocated=row.get("total_allocated"),
                 remaining_treasury=row.get("remaining_treasury"),
+                benchmark_evaluation=(scoring.get("benchmark_evaluation") if isinstance(scoring, dict) else None),
                 team_id=team_id,
                 round_id=row["round_id"],
                 persist_public_score=not public_score_exists,
@@ -529,6 +579,16 @@ class FinanceRepository:
             else:
                 code = "INVALID_ALLOCATION"
             raise HTTPException(422, {"code": code, "message": message}) from exc
+        unaffordable = [
+            line["borrower_id"] for line in portfolio["lines"]
+            if "PAYMENT_BURDEN_EXCEEDED" in line.get("ineligibility_reasons", [])
+        ]
+        if unaffordable:
+            raise HTTPException(422, {
+                "code": "PAYMENT_BURDEN_EXCEEDED",
+                "message": "Approved loan payment burden exceeds the published 40% FCF ceiling.",
+                "borrowers": unaffordable,
+            })
         private = self.connection.execute(
             "select private_payload from private.competition_content_private where content_version_id=%s",
             (scenario["content_version_id"],),
@@ -536,18 +596,26 @@ class FinanceRepository:
         if not private:
             raise HTTPException(503, {"code": "SERVICE_UNAVAILABLE", "message": "Private Round 2 evaluation content is unavailable."})
         compliance = evaluate_compliance(decisions, private["private_payload"]["organizer_truth"])
+        benchmark = compute_round2_benchmark_evaluation(
+            decisions=decisions,
+            borrowers=public["borrowers"],
+            organizer_benchmarks=private["private_payload"]["organizer_benchmarks"],
+            organizer_truth=private["private_payload"]["organizer_truth"],
+        )
         final_score, score_breakdown = compute_round2_evaluation(
             portfolio_evaluation=self._json_safe(portfolio),
             compliance_evaluation=compliance,
             treasury_amount=scenario["treasury_amount"],
             total_allocated=portfolio["total_allocated"],
             remaining_treasury=portfolio["remaining_treasury"],
+            benchmark_evaluation=benchmark,
         )
         scoring = {
             "scoring_version": ROUND2_SCORING_VERSION,
             "policy_version": public["scoring_policy"]["version"],
             "content_policy_version": public["scoring_policy"]["version"],
             "final_score": final_score,
+            "benchmark_evaluation": benchmark,
             "score_breakdown": score_breakdown,
             "ranking_key": [str(value) for value in financial_ranking_key(portfolio, compliance)],
             "organizer_approval_required_for_compliance_precedence": True,
@@ -624,6 +692,7 @@ class FinanceRepository:
             treasury_amount=treasury,
             total_allocated=total,
             remaining_treasury=portfolio["remaining_treasury"],
+            benchmark_evaluation=benchmark,
         )
         return {**contract, "baseline_id": baseline["id"], "lines": response_lines,
                 "score_persistence_status": score_result["status"]}
@@ -693,8 +762,32 @@ class FinanceRepository:
         ).fetchone()
         if not evaluation:
             raise HTTPException(503, {"code": "SERVICE_UNAVAILABLE", "message": "The released Round 2 evaluation is unavailable."})
+        compliance_private = evaluation["compliance_evaluation"] or {}
+        compliance_public = {
+            "correct_classifications": sum(
+                1 for item in (compliance_private.get("borrowers") or [])
+                if item.get("assessment_correct")
+            ),
+            "total_classifications": len(compliance_private.get("borrowers") or []),
+            "prohibited_financing_violations": compliance_private.get(
+                "prohibited_financing_violations", 0
+            ),
+        }
+        scoring_private = evaluation["scoring_evaluation"] or {}
+        breakdown_private = scoring_private.get("score_breakdown") or {}
+        breakdown_public = {
+            key: value for key, value in breakdown_private.items()
+            if key != "benchmark_evaluation"
+        }
+        scoring_public = {
+            "scoring_version": scoring_private.get("scoring_version"),
+            "final_score": scoring_private.get("final_score"),
+            "score_breakdown": breakdown_public,
+        }
         return {
             "schema_version": "round2-results-v1", "released_at": publication["published_at"],
             "receipt_code": contract["receipt_code"],
-            "portfolio_evaluation": contract.get("portfolio_evaluation") or {}, **evaluation,
+            "portfolio_evaluation": contract.get("portfolio_evaluation") or {},
+            "compliance_evaluation": compliance_public,
+            "scoring_evaluation": scoring_public,
         }

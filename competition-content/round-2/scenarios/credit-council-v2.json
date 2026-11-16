@@ -1,9 +1,9 @@
 {
-  "id": "64000000-0000-4000-8000-000000000004",
+  "id": "64000000-0000-4000-8000-000000000005",
   "key": "round-2-treasury-400-test",
   "type": "scenario",
-  "version": 2,
-  "state": "published",
+  "version": 3,
+  "state": "test",
   "public": {
     "schema_version": "round2-scenario-v2",
     "round_key": "round-2",
@@ -74,7 +74,7 @@
         6,
         9
       ],
-      "maximum_payment_burden_percent": "70",
+      "maximum_payment_burden_percent": "40",
       "processing_cost_percent": "1",
       "maximum_adjusted_pd_percent": "95",
       "pd_bands": [
@@ -148,7 +148,7 @@
       }
     },
     "scoring_policy": {
-      "version": "r2-ranking-v1",
+      "version": "round2-40-40-20-benchmark-v1",
       "organizer_approval_required_for_compliance_precedence": true,
       "financial_order": [
         "total_expected_net_profit_desc",
@@ -157,6 +157,54 @@
       ],
       "compliance_policy": "compliance_valid_first"
     },
+    "treasury_policy": {
+      "opening_treasury_galleons": "600",
+      "maximum_portfolio_lending_galleons": "400",
+      "minimum_retained_treasury_galleons": "200"
+    },
+    "investigation_question_bank": [
+      {"id":"R2-ELARA-Q01","borrower_id":"elara","prompt":"What is Elara's sustainable monthly free cash flow in Galleons?","answer_type":"numeric","validation":{"minimum":0,"maximum":200},"evidence_document_ids":["DOC-ELA-03","DOC-ELA-05","DOC-ELA-07"],"calculation_required":true},
+      {"id":"R2-ELARA-Q02","borrower_id":"elara","prompt":"What is the maximum affordable monthly payment under the published burden policy?","answer_type":"numeric","validation":{"minimum":0,"maximum":200},"evidence_document_ids":["DOC-ELA-03","DOC-ELA-07"],"calculation_required":true},
+      {"id":"R2-ELARA-Q03","borrower_id":"elara","prompt":"Which records best verify recurring income?","answer_type":"evidence_reference","validation":{"allowed_values":["DOC-ELA-05","DOC-ELA-07"]},"evidence_document_ids":["DOC-ELA-05","DOC-ELA-07"]},
+      {"id":"R2-ELARA-Q04","borrower_id":"elara","prompt":"Explain the difference between declared and recoverable collateral.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-ELA-04"]},
+      {"id":"R2-ELARA-Q05","borrower_id":"elara","prompt":"What settlement status does the historical transaction show?","answer_type":"single_select","validation":{"allowed_values":["Settled","Reversed","Pending","Insufficient evidence"]},"evidence_document_ids":["DOC-ELA-06"]},
+      {"id":"R2-ELARA-Q06","borrower_id":"elara","prompt":"State and justify a defensible lending allocation.","answer_type":"short_text","validation":{"maximum_length":800},"evidence_document_ids":["DOC-ELA-01","DOC-ELA-03","DOC-ELA-04","DOC-ELA-05"]},
+
+      {"id":"R2-ROWAN-Q01","borrower_id":"rowan","prompt":"Reconcile Rowan's recurring and projected mining revenue.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-ROW-03","DOC-ROW-05","DOC-ROW-07"]},
+      {"id":"R2-ROWAN-Q02","borrower_id":"rowan","prompt":"What is Rowan's sustainable monthly free cash flow in Galleons?","answer_type":"numeric","validation":{"minimum":0,"maximum":200},"evidence_document_ids":["DOC-ROW-03","DOC-ROW-07"],"calculation_required":true},
+      {"id":"R2-ROWAN-Q03","borrower_id":"rowan","prompt":"What settlement status is supported for the suspicious historical transaction?","answer_type":"single_select","validation":{"allowed_values":["Settled","Reversed","Cancelled","Insufficient evidence"]},"evidence_document_ids":["DOC-ROW-05","DOC-ROW-06"]},
+      {"id":"R2-ROWAN-Q04","borrower_id":"rowan","prompt":"Does the dossier establish an active prohibited route under the published policy? Explain from evidence.","answer_type":"short_text","validation":{"maximum_length":800},"evidence_document_ids":["DOC-ROW-02","DOC-ROW-05","DOC-ROW-06"]},
+      {"id":"R2-ROWAN-Q05","borrower_id":"rowan","prompt":"Assess affordability after operating expenses and existing debt.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-ROW-03","DOC-ROW-07"]},
+      {"id":"R2-ROWAN-Q06","borrower_id":"rowan","prompt":"Recommend a lending decision supported by cited evidence.","answer_type":"short_text","validation":{"maximum_length":800},"evidence_document_ids":["DOC-ROW-01","DOC-ROW-03","DOC-ROW-05","DOC-ROW-06"]},
+
+      {"id":"R2-MIRA-Q01","borrower_id":"mira","prompt":"Separate Mira's seasonal revenue from recurring revenue.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-MIR-03","DOC-MIR-07"]},
+      {"id":"R2-MIRA-Q02","borrower_id":"mira","prompt":"What was the final status of the cancelled merchant transaction?","answer_type":"single_select","validation":{"allowed_values":["Settled","Refunded or cancelled","Pending","Insufficient evidence"]},"evidence_document_ids":["DOC-MIR-05","DOC-MIR-06"]},
+      {"id":"R2-MIRA-Q03","borrower_id":"mira","prompt":"Which document pair best verifies whether suspicious payments settled?","answer_type":"evidence_reference","validation":{"allowed_values":["DOC-MIR-05","DOC-MIR-06"]},"evidence_document_ids":["DOC-MIR-05","DOC-MIR-06"]},
+      {"id":"R2-MIRA-Q04","borrower_id":"mira","prompt":"Assess cash-flow stability across the monthly records.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-MIR-07"]},
+      {"id":"R2-MIRA-Q05","borrower_id":"mira","prompt":"Calculate an affordable monthly payment in Galleons.","answer_type":"numeric","validation":{"minimum":0,"maximum":200},"evidence_document_ids":["DOC-MIR-03","DOC-MIR-07"],"calculation_required":true},
+      {"id":"R2-MIRA-Q06","borrower_id":"mira","prompt":"Explain why a historical association alone is insufficient for restriction.","answer_type":"short_text","validation":{"maximum_length":800},"evidence_document_ids":["DOC-MIR-06"]},
+
+      {"id":"R2-CASSIAN-Q01","borrower_id":"cassian","prompt":"Assess customer concentration in Cassian's revenue.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-CAS-03","DOC-CAS-07"]},
+      {"id":"R2-CASSIAN-Q02","borrower_id":"cassian","prompt":"Which receipts are customer advances rather than earned revenue?","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-CAS-05","DOC-CAS-07"]},
+      {"id":"R2-CASSIAN-Q03","borrower_id":"cassian","prompt":"Explain how delayed contracts affect sustainable cash flow.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-CAS-02","DOC-CAS-03"]},
+      {"id":"R2-CASSIAN-Q04","borrower_id":"cassian","prompt":"Which record best reconciles settlement evidence?","answer_type":"evidence_reference","validation":{"allowed_values":["DOC-CAS-05","DOC-CAS-06","DOC-CAS-07"]},"evidence_document_ids":["DOC-CAS-05","DOC-CAS-06","DOC-CAS-07"]},
+      {"id":"R2-CASSIAN-Q05","borrower_id":"cassian","prompt":"Calculate sustainable monthly debt-service capacity in Galleons.","answer_type":"numeric","validation":{"minimum":0,"maximum":200},"evidence_document_ids":["DOC-CAS-03","DOC-CAS-07"],"calculation_required":true},
+      {"id":"R2-CASSIAN-Q06","borrower_id":"cassian","prompt":"Recommend loan amount, rate and duration with evidence.","answer_type":"short_text","validation":{"maximum_length":800},"evidence_document_ids":["DOC-CAS-01","DOC-CAS-03","DOC-CAS-05"]},
+
+      {"id":"R2-LYRA-Q01","borrower_id":"lyra","prompt":"Evaluate Lyra's creditworthiness and affordability.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-LYR-03","DOC-LYR-04","DOC-LYR-07"]},
+      {"id":"R2-LYRA-Q02","borrower_id":"lyra","prompt":"Which records contain the historical merchant links?","answer_type":"evidence_reference","validation":{"allowed_values":["DOC-LYR-05","DOC-LYR-06"]},"evidence_document_ids":["DOC-LYR-05","DOC-LYR-06"]},
+      {"id":"R2-LYRA-Q03","borrower_id":"lyra","prompt":"Distinguish suspicious references from confirmed transfers.","answer_type":"short_text","validation":{"maximum_length":700},"evidence_document_ids":["DOC-LYR-05","DOC-LYR-06"]},
+      {"id":"R2-LYRA-Q04","borrower_id":"lyra","prompt":"Does the dossier establish an active prohibited route? Explain from settlement evidence.","answer_type":"short_text","validation":{"maximum_length":800},"evidence_document_ids":["DOC-LYR-02","DOC-LYR-05","DOC-LYR-06"]},
+      {"id":"R2-LYRA-Q05","borrower_id":"lyra","prompt":"Is the requested financing justified by recurring cash flow?","answer_type":"single_select","validation":{"allowed_values":["Yes","No","Insufficient evidence"]},"evidence_document_ids":["DOC-LYR-03","DOC-LYR-07"]},
+      {"id":"R2-LYRA-Q06","borrower_id":"lyra","prompt":"Make an evidence-supported lending decision.","answer_type":"short_text","validation":{"maximum_length":800},"evidence_document_ids":["DOC-LYR-01","DOC-LYR-03","DOC-LYR-05","DOC-LYR-06"]},
+
+      {"id":"R2-DORIAN-Q01","borrower_id":"dorian","prompt":"Calculate Dorian's actual monthly free cash flow in Galleons.","answer_type":"numeric","validation":{"minimum":-200,"maximum":200},"evidence_document_ids":["DOC-DOR-03","DOC-DOR-05","DOC-DOR-07"],"calculation_required":true},
+      {"id":"R2-DORIAN-Q02","borrower_id":"dorian","prompt":"Which records distinguish internal transfers from revenue?","answer_type":"evidence_reference","validation":{"allowed_values":["DOC-DOR-05","DOC-DOR-07"]},"evidence_document_ids":["DOC-DOR-05","DOC-DOR-07"]},
+      {"id":"R2-DORIAN-Q03","borrower_id":"dorian","prompt":"Analyze the existing debt burden.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-DOR-03","DOC-DOR-07"]},
+      {"id":"R2-DORIAN-Q04","borrower_id":"dorian","prompt":"Explain the weakness in collateral coverage.","answer_type":"short_text","validation":{"maximum_length":600},"evidence_document_ids":["DOC-DOR-04"]},
+      {"id":"R2-DORIAN-Q05","borrower_id":"dorian","prompt":"Is the requested facility affordable under the published burden ceiling?","answer_type":"single_select","validation":{"allowed_values":["Yes","No","Insufficient evidence"]},"evidence_document_ids":["DOC-DOR-01","DOC-DOR-03","DOC-DOR-07"]},
+      {"id":"R2-DORIAN-Q06","borrower_id":"dorian","prompt":"Justify approval or rejection using financial evidence.","answer_type":"short_text","validation":{"maximum_length":800},"evidence_document_ids":["DOC-DOR-01","DOC-DOR-03","DOC-DOR-04","DOC-DOR-05"]}
+    ],
     "borrowers": [
       {
         "id": "66000000-0000-4000-8000-000000000001",
@@ -167,10 +215,11 @@
         "maximum_loan": "110",
         "context": {
           "id": "elara",
+          "borrowerId": "ELARA-01",
           "name": "Elara",
           "fullName": "Elara Vance",
           "enterpriseName": "Silverleaf Enchanted Looms",
-          "applicationRef": "PET-2026-01",
+          "applicationRef": "GRC-EL-110",
           "vaultRef": "VAULT-412-S",
           "oneLinePurpose": "Bulk moon-spun silk filament and two automated brass warp spindles.",
           "sealMotif": "loom",
@@ -190,8 +239,8 @@
             {
               "id": "DOC-ELA-01",
               "tab": "Loan Petition",
-              "title": "Commercial Credit Petition — PET-2026-01",
-              "referenceNumber": "PET-2026-01",
+              "title": "Commercial Credit Petition — GRC-EL-110",
+              "referenceNumber": "GRC-EL-110",
               "date": "02 Nov 2026",
               "issuer": "Silverleaf Enchanted Looms",
               "sealText": "CHANCERY FILED",
@@ -283,7 +332,7 @@
                   "id": "ela-f8",
                   "label": "Credit Bureau Standing",
                   "value": "Credit Score: 725 (Assessed Oct 2026)",
-                  "refCode": "PET-2026-01",
+                  "refCode": "GRC-EL-110",
                   "linkedTab": "Loan Petition",
                   "lensFinePrint": "Zero delinquencies recorded across 24 months."
                 }
@@ -304,7 +353,7 @@
                   "id": "ela-f9",
                   "label": "Pledged Asset Description",
                   "value": "Three Certified Self-Shuttle Silver Looms (Serial #SL-01 to #SL-03)",
-                  "refCode": "PET-2026-01",
+                  "refCode": "GRC-EL-110",
                   "linkedTab": "Loan Petition",
                   "lensFinePrint": "Held at Upper Diagon Workshop under first-priority chattel seal."
                 },
@@ -450,7 +499,7 @@
               "shortId": "BOR-ELA-01",
               "aliases": [
                 "Elara Vance",
-                "PET-2026-01"
+                "GRC-EL-110"
               ],
               "column": 0,
               "row": 0,
@@ -531,10 +580,10 @@
               "toNodeId": "ela-n2",
               "verb": "OWNS",
               "category": "Ownership",
-              "hoverSentence": "Elara Vance owns 100% of Silverleaf Enchanted Looms (Petition PET-2026-01).",
+              "hoverSentence": "Elara Vance owns 100% of Silverleaf Enchanted Looms (Petition GRC-EL-110).",
               "sourceDocId": "DOC-ELA-01",
               "sourceTab": "Loan Petition",
-              "referenceNumber": "PET-2026-01",
+              "referenceNumber": "GRC-EL-110",
               "date": "02 Nov 2026",
               "verificationStatus": "Verified",
               "thumbnailExcerpt": "Guild Registry #SLV-881 confirms Elara Vance as sole proprietor."
@@ -637,10 +686,11 @@
         "maximum_loan": "140",
         "context": {
           "id": "rowan",
+          "borrowerId": "ROWAN-02",
           "name": "Rowan",
           "fullName": "Rowan Thorne",
           "enterpriseName": "Thorne Deep-Delve Mining",
-          "applicationRef": "PET-2026-02",
+          "applicationRef": "GRC-RT-140",
           "vaultRef": "VAULT-509-T",
           "oneLinePurpose": "High-capacity anthracite smelting furnace and ore conveyance rig.",
           "sealMotif": "pickaxe",
@@ -660,8 +710,8 @@
             {
               "id": "DOC-ROW-01",
               "tab": "Loan Petition",
-              "title": "Industrial Mining Credit Petition — PET-2026-02",
-              "referenceNumber": "PET-2026-02",
+              "title": "Industrial Mining Credit Petition — GRC-RT-140",
+              "referenceNumber": "GRC-RT-140",
               "date": "01 Nov 2026",
               "issuer": "Thorne Deep-Delve Mining",
               "sealText": "CHANCERY FILED",
@@ -766,7 +816,7 @@
                   "id": "row-f8",
                   "label": "Pledged Machinery & Valuation",
                   "value": "Four Runic Tunnel-Boring Excavators · Assessed Value: 200 G",
-                  "refCode": "PET-2026-02",
+                  "refCode": "GRC-RT-140",
                   "linkedTab": "Loan Petition",
                   "lensFinePrint": "Co-signed equipment maintenance surety by Brenna Thorne (sister, non-operating shareholder)."
                 }
@@ -904,7 +954,7 @@
               "shortId": "BOR-ROW-02",
               "aliases": [
                 "Rowan Thorne",
-                "PET-2026-02"
+                "GRC-RT-140"
               ],
               "column": 0,
               "row": 0,
@@ -987,10 +1037,10 @@
               "toNodeId": "row-n2",
               "verb": "OWNS",
               "category": "Ownership",
-              "hoverSentence": "Rowan Thorne is Managing Director and majority owner of Thorne Deep-Delve Mining (PET-2026-02).",
+              "hoverSentence": "Rowan Thorne is Managing Director and majority owner of Thorne Deep-Delve Mining (GRC-RT-140).",
               "sourceDocId": "DOC-ROW-01",
               "sourceTab": "Loan Petition",
-              "referenceNumber": "PET-2026-02",
+              "referenceNumber": "GRC-RT-140",
               "date": "01 Nov 2026",
               "verificationStatus": "Verified",
               "thumbnailExcerpt": "Rowan Thorne holds controlling equity in ENT-TDD-02."
@@ -1093,10 +1143,11 @@
         "maximum_loan": "95",
         "context": {
           "id": "mira",
+          "borrowerId": "MIRA-03",
           "name": "Mira",
           "fullName": "Mira Selwyn",
           "enterpriseName": "Selwyn Apothecary & Botanicals",
-          "applicationRef": "PET-2026-03",
+          "applicationRef": "GRC-MS-095",
           "vaultRef": "VAULT-319-M",
           "oneLinePurpose": "Warded conservatory glazing bays and sterile dittany rootstock.",
           "sealMotif": "leaf",
@@ -1116,8 +1167,8 @@
             {
               "id": "DOC-MIR-01",
               "tab": "Loan Petition",
-              "title": "Botanical Expansion Credit Petition — PET-2026-03",
-              "referenceNumber": "PET-2026-03",
+              "title": "Botanical Expansion Credit Petition — GRC-MS-095",
+              "referenceNumber": "GRC-MS-095",
               "date": "02 Nov 2026",
               "issuer": "Selwyn Apothecary & Botanicals",
               "sealText": "CHANCERY FILED",
@@ -1222,7 +1273,7 @@
                   "id": "mir-f8",
                   "label": "Assessed Collateral Value",
                   "value": "130 G (Warded Glass Conservatory & Copper Stills)",
-                  "refCode": "PET-2026-03",
+                  "refCode": "GRC-MS-095",
                   "linkedTab": "Loan Petition",
                   "lensFinePrint": "Co-signed facility warranty by Pomona Abbot (Herbology Guild Chair)."
                 }
@@ -1360,7 +1411,7 @@
               "shortId": "BOR-MIR-03",
               "aliases": [
                 "Mira Selwyn",
-                "PET-2026-03"
+                "GRC-MS-095"
               ],
               "column": 0,
               "row": 0,
@@ -1454,10 +1505,10 @@
               "toNodeId": "mir-n2",
               "verb": "OWNS",
               "category": "Ownership",
-              "hoverSentence": "Mira Selwyn owns 100% of Selwyn Apothecary & Botanicals (PET-2026-03).",
+              "hoverSentence": "Mira Selwyn owns 100% of Selwyn Apothecary & Botanicals (GRC-MS-095).",
               "sourceDocId": "DOC-MIR-01",
               "sourceTab": "Loan Petition",
-              "referenceNumber": "PET-2026-03",
+              "referenceNumber": "GRC-MS-095",
               "date": "02 Nov 2026",
               "verificationStatus": "Verified",
               "thumbnailExcerpt": "Sole owner and sole signatory: Mira Selwyn."
@@ -1560,10 +1611,11 @@
         "maximum_loan": "120",
         "context": {
           "id": "cassian",
+          "borrowerId": "CASSIAN-04",
           "name": "Cassian",
           "fullName": "Cassian Vane",
           "enterpriseName": "Vane Astrolabe & Chrono-Glass",
-          "applicationRef": "PET-2026-04",
+          "applicationRef": "GRC-CV-120",
           "vaultRef": "VAULT-614-V",
           "oneLinePurpose": "Optical grinding lathes and silver-coated refracting lenses.",
           "sealMotif": "astrolabe",
@@ -1583,8 +1635,8 @@
             {
               "id": "DOC-CAS-01",
               "tab": "Loan Petition",
-              "title": "Optical Instrument Facility Petition — PET-2026-04",
-              "referenceNumber": "PET-2026-04",
+              "title": "Optical Instrument Facility Petition — GRC-CV-120",
+              "referenceNumber": "GRC-CV-120",
               "date": "02 Nov 2026",
               "issuer": "Vane Astrolabe & Chrono-Glass",
               "sealText": "CHANCERY FILED",
@@ -1681,7 +1733,7 @@
                   "id": "cas-f7",
                   "label": "Assessed Collateral Value",
                   "value": "160 G (First-Priority Lien on Inventory & Lathes)",
-                  "refCode": "PET-2026-04",
+                  "refCode": "GRC-CV-120",
                   "linkedTab": "Loan Petition",
                   "lensFinePrint": "Secondary trade endorsement from Greenwich Arcane Observatory (client surety for 20 G)."
                 }
@@ -1819,7 +1871,7 @@
               "shortId": "BOR-CAS-04",
               "aliases": [
                 "Cassian Vane",
-                "PET-2026-04"
+                "GRC-CV-120"
               ],
               "column": 0,
               "row": 0,
@@ -1901,10 +1953,10 @@
               "toNodeId": "cas-n2",
               "verb": "OWNS",
               "category": "Ownership",
-              "hoverSentence": "Cassian Vane owns 100% of Vane Astrolabe & Chrono-Glass (PET-2026-04).",
+              "hoverSentence": "Cassian Vane owns 100% of Vane Astrolabe & Chrono-Glass (GRC-CV-120).",
               "sourceDocId": "DOC-CAS-01",
               "sourceTab": "Loan Petition",
-              "referenceNumber": "PET-2026-04",
+              "referenceNumber": "GRC-CV-120",
               "date": "02 Nov 2026",
               "verificationStatus": "Verified",
               "thumbnailExcerpt": "Sole proprietor under Charter #409."
@@ -1993,10 +2045,11 @@
         "maximum_loan": "85",
         "context": {
           "id": "lyra",
+          "borrowerId": "LYRA-05",
           "name": "Lyra",
           "fullName": "Lyra Pendelton",
           "enterpriseName": "Pendelton Precision Horology",
-          "applicationRef": "PET-2026-05",
+          "applicationRef": "GRC-LP-085",
           "vaultRef": "VAULT-108-P",
           "oneLinePurpose": "Micro-gear escapement milling lathe and tempered gold mainsprings.",
           "sealMotif": "horology",
@@ -2016,8 +2069,8 @@
             {
               "id": "DOC-LYR-01",
               "tab": "Loan Petition",
-              "title": "Horological Capital Facility Petition — PET-2026-05",
-              "referenceNumber": "PET-2026-05",
+              "title": "Horological Capital Facility Petition — GRC-LP-085",
+              "referenceNumber": "GRC-LP-085",
               "date": "01 Nov 2026",
               "issuer": "Pendelton Precision Horology",
               "sealText": "CHANCERY FILED",
@@ -2114,7 +2167,7 @@
                   "id": "lyr-f7",
                   "label": "Assessed Collateral Value",
                   "value": "120 G (Assayed Platinum Bullion & Dies)",
-                  "refCode": "PET-2026-05",
+                  "refCode": "GRC-LP-085",
                   "linkedTab": "Loan Petition",
                   "lensFinePrint": "Personal character surety signed byArthur Pendelton (brother, 15 G standby guarantee)."
                 }
@@ -2252,7 +2305,7 @@
               "shortId": "BOR-LYR-05",
               "aliases": [
                 "Lyra Pendelton",
-                "PET-2026-05"
+                "GRC-LP-085"
               ],
               "column": 0,
               "row": 0,
@@ -2335,10 +2388,10 @@
               "toNodeId": "lyr-n2",
               "verb": "OWNS",
               "category": "Ownership",
-              "hoverSentence": "Lyra Pendelton owns 100% of Pendelton Precision Horology (PET-2026-05).",
+              "hoverSentence": "Lyra Pendelton owns 100% of Pendelton Precision Horology (GRC-LP-085).",
               "sourceDocId": "DOC-LYR-01",
               "sourceTab": "Loan Petition",
-              "referenceNumber": "PET-2026-05",
+              "referenceNumber": "GRC-LP-085",
               "date": "01 Nov 2026",
               "verificationStatus": "Verified",
               "thumbnailExcerpt": "Sole Guildmaster and proprietor of ENT-PPH-05."
@@ -2441,10 +2494,11 @@
         "maximum_loan": "100",
         "context": {
           "id": "dorian",
+          "borrowerId": "DORIAN-06",
           "name": "Dorian",
           "fullName": "Dorian Blackwood",
           "enterpriseName": "Blackwood Alchemical Freight",
-          "applicationRef": "PET-2026-06",
+          "applicationRef": "GRC-DB-100",
           "vaultRef": "VAULT-892-B",
           "oneLinePurpose": "Two reinforced alchemical transport wagons and axle rigging.",
           "sealMotif": "wheel",
@@ -2464,8 +2518,8 @@
             {
               "id": "DOC-DOR-01",
               "tab": "Loan Petition",
-              "title": "Freight Fleet Expansion Petition — PET-2026-06",
-              "referenceNumber": "PET-2026-06",
+              "title": "Freight Fleet Expansion Petition — GRC-DB-100",
+              "referenceNumber": "GRC-DB-100",
               "date": "02 Nov 2026",
               "issuer": "Blackwood Alchemical Freight",
               "sealText": "CHANCERY FILED",
@@ -2570,7 +2624,7 @@
                   "id": "dor-f8",
                   "label": "Assessed Collateral Value",
                   "value": "40 G (Four Aged Timber Carriages)",
-                  "refCode": "PET-2026-06",
+                  "refCode": "GRC-DB-100",
                   "linkedTab": "Loan Petition",
                   "lensFinePrint": "Secondary surety note signed by Hector Blackwood (cousin, 10 G unverified guarantee)."
                 }
@@ -2708,7 +2762,7 @@
               "shortId": "BOR-DOR-06",
               "aliases": [
                 "Dorian Blackwood",
-                "PET-2026-06"
+                "GRC-DB-100"
               ],
               "column": 0,
               "row": 0,
@@ -2790,10 +2844,10 @@
               "toNodeId": "dor-n2",
               "verb": "OWNS",
               "category": "Ownership",
-              "hoverSentence": "Dorian Blackwood owns 100% of Blackwood Alchemical Freight (PET-2026-06).",
+              "hoverSentence": "Dorian Blackwood owns 100% of Blackwood Alchemical Freight (GRC-DB-100).",
               "sourceDocId": "DOC-DOR-01",
               "sourceTab": "Loan Petition",
-              "referenceNumber": "PET-2026-06",
+              "referenceNumber": "GRC-DB-100",
               "date": "02 Nov 2026",
               "verificationStatus": "Verified",
               "thumbnailExcerpt": "Sole proprietor of ENT-BAF-06."
@@ -2890,6 +2944,20 @@
     ]
   },
   "private": {
+    "organizer_benchmarks": {
+      "elara": {"principal_galleons":"55","annual_interest_percent":"8","duration_months":6},
+      "rowan": {"principal_galleons":"64","annual_interest_percent":"10","duration_months":6},
+      "mira": {"principal_galleons":"59","annual_interest_percent":"10","duration_months":6},
+      "cassian": {"principal_galleons":"68","annual_interest_percent":"9","duration_months":6},
+      "lyra": {"principal_galleons":"69","annual_interest_percent":"8","duration_months":6},
+      "dorian": {"principal_galleons":"0","annual_interest_percent":null,"duration_months":null}
+    },
+    "benchmark_policy": {
+      "scoring_version": "round2-40-40-20-benchmark-v1",
+      "effective_target_rule": "officially prohibited borrowers use zero; otherwise organizer benchmark",
+      "production_activation_status": "organizer_approval_required",
+      "review_reason": "Current Rowan and Lyra private truth conflicts with the organizer master historical-clue narrative."
+    },
     "organizer_truth": {
       "elara": {
         "borrowerId": "elara",

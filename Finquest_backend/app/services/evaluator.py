@@ -2,12 +2,66 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 
-ROUND2_SCORING_VERSION = "round2-80-20-v1"
+ROUND2_SCORING_VERSION = "round2-40-40-20-benchmark-v1"
 ROUND2_PROFIT_TARGET_GALLEONS = Decimal("40")
-ROUND2_FINANCIAL_RETURN_MAX_POINTS = Decimal("80")
+ROUND2_BENCHMARK_MAX_POINTS = Decimal("40")
+ROUND2_FINANCIAL_RETURN_MAX_POINTS = Decimal("40")
 ROUND2_COMPLIANCE_MAX_POINTS = Decimal("20")
 ROUND2_RESTRICTED_FUNDING_PENALTY = Decimal("10")
 _SCORE_QUANTUM = Decimal("0.01")
+
+
+def compute_round2_benchmark_evaluation(
+    decisions: list[dict[str, Any]],
+    borrowers: list[dict[str, Any]],
+    organizer_benchmarks: dict[str, dict[str, Any]],
+    organizer_truth: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Compute private allocation-proximity marks using server-only targets.
+
+    Prohibited borrowers always receive an effective safe target of zero.  The
+    original organizer target is retained only in this private evaluation and
+    is never required by a participant-facing response.
+    """
+    decision_by_key = {str(item.get("borrower_id")): item for item in decisions}
+    borrower_by_key = {str(item.get("key", item.get("id"))): item for item in borrowers}
+    expected = set(borrower_by_key)
+    if set(decision_by_key) != expected or set(organizer_benchmarks) != expected:
+        raise ValueError("Benchmark evaluation requires one decision and target per borrower")
+
+    per_borrower_max = ROUND2_BENCHMARK_MAX_POINTS / Decimal(len(expected))
+    lines: list[dict[str, Any]] = []
+    total = Decimal("0")
+    for key in borrower_by_key:
+        decision = decision_by_key[key]
+        borrower = borrower_by_key[key]
+        allocation = Decimal(str(decision.get("allocation", 0)))
+        requested = Decimal(str(borrower.get("requested_amount", borrower.get("declaredPetition", {}).get("requestedLoan"))))
+        original_target = Decimal(str(organizer_benchmarks[key]["principal_galleons"]))
+        prohibited = bool(organizer_truth.get(key, {}).get("prohibitedRouteExists"))
+        effective_target = Decimal("0") if prohibited else original_target
+        if effective_target > 0:
+            ratio = max(Decimal("0"), Decimal("1") - abs(allocation - effective_target) / effective_target)
+            rule = "positive-target-linear-proximity"
+        else:
+            ratio = max(Decimal("0"), Decimal("1") - allocation / requested) if requested > 0 else Decimal("0")
+            rule = "zero-target-request-normalized"
+        points = per_borrower_max * ratio
+        total += points
+        lines.append({
+            "borrower_id": key,
+            "allocation": str(allocation),
+            "organizer_benchmark": str(original_target),
+            "effective_benchmark": str(effective_target),
+            "effective_target_reason": "official_prohibited_truth" if prohibited else "organizer_benchmark",
+            "accuracy_rule": rule,
+            "accuracy_points_unrounded": str(points),
+        })
+    return {
+        "max_points": str(ROUND2_BENCHMARK_MAX_POINTS),
+        "points_unrounded": str(min(ROUND2_BENCHMARK_MAX_POINTS, total)),
+        "borrowers": lines,
+    }
 
 
 def compute_round1_evaluation(
@@ -237,8 +291,9 @@ def compute_round2_evaluation(
     remaining_treasury: float | str | None = None,
     remaining_seconds: int | float | None = None,
     allocated_seconds: int | float = 7200,
+    benchmark_evaluation: dict[str, Any] | None = None,
 ) -> tuple[float, dict[str, Any]]:
-    """Compute the authoritative Round 2 80/20 score (0.00 - 100.00 points).
+    """Compute the authoritative Round 2 40/40/20 score (0.00 - 100.00 points).
 
     ``remaining_seconds`` and ``allocated_seconds`` remain in the signature for
     caller compatibility.  The approved Round 2 ruleset has no speed or
@@ -246,6 +301,7 @@ def compute_round2_evaluation(
     """
     portfolio = portfolio_evaluation or {}
     compliance = compliance_evaluation or {}
+    benchmark = benchmark_evaluation or {}
 
     def _decimal(value: Any, default: Decimal = Decimal("0")) -> Decimal:
         if value is None or value == "":
@@ -267,6 +323,10 @@ def compute_round2_evaluation(
     financial_points = max(
         Decimal("0"), min(ROUND2_FINANCIAL_RETURN_MAX_POINTS, raw_financial_points)
     )
+    benchmark_points = max(
+        Decimal("0"),
+        min(ROUND2_BENCHMARK_MAX_POINTS, _decimal(benchmark.get("points_unrounded"))),
+    )
 
     borrower_checks = compliance.get("borrowers") or []
     valid_checks = [item for item in borrower_checks if isinstance(item, dict)]
@@ -280,7 +340,7 @@ def compute_round2_evaluation(
     violations = max(0, int(_decimal(compliance.get("prohibited_financing_violations"))))
     restricted_penalty = Decimal(violations) * ROUND2_RESTRICTED_FUNDING_PENALTY
 
-    unrounded_total = financial_points + compliance_points - restricted_penalty
+    unrounded_total = benchmark_points + financial_points + compliance_points - restricted_penalty
     final_total_decimal = max(Decimal("0"), min(Decimal("100"), unrounded_total))
 
     def _score(value: Decimal) -> float:
@@ -289,11 +349,15 @@ def compute_round2_evaluation(
     final_total = _score(final_total_decimal)
     utilization = (allocated / treasury * Decimal("100")) if treasury > 0 else Decimal("0")
     financial_points_saved = _score(financial_points)
+    benchmark_points_saved = _score(benchmark_points)
     compliance_points_saved = _score(compliance_points)
     penalty_saved = _score(restricted_penalty)
 
     return final_total, {
         "scoring_version": ROUND2_SCORING_VERSION,
+        "benchmark_accuracy_points": benchmark_points_saved,
+        "benchmark_accuracy_max_points": float(ROUND2_BENCHMARK_MAX_POINTS),
+        "benchmark_evaluation": benchmark,
         "profit_target_galleons": float(ROUND2_PROFIT_TARGET_GALLEONS),
         "financial_return_points": financial_points_saved,
         "financial_return_max_points": float(ROUND2_FINANCIAL_RETURN_MAX_POINTS),
