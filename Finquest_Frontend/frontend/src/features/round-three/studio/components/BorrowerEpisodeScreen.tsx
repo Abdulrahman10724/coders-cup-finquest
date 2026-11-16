@@ -1,24 +1,66 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ROUND3_DEADLINE_DURATION_MS,
   ROUND3_DEADLINE_TIMESTAMP,
   ROUND3_MENU_BACKGROUNDS,
 } from '../constants';
 import {
-  BORROWER_EPISODES,
   type Choice,
   type Ending,
+  type Episode,
   type Mood,
   type Question,
 } from '../data/borrowerEpisodes';
-import {
-  readBorrowerResults,
-  writeBorrowerResult,
-} from '../state/borrowerResults';
-import { scaleEpisodeForContract } from '../round2-bridge';
+import { writeBorrowerResult } from '../state/borrowerResults';
+import { episodeApi, type EpisodeView } from '@/lib/api/client';
 
 const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
-const MAX_QUESTIONS_ALLOWED = 3;
+
+function galleonsLabel(amount: string | number | null | undefined): string {
+  const value = typeof amount === 'number' ? amount : Number(amount ?? 0);
+  if (!Number.isFinite(value)) return '0 G';
+  return `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })} G`;
+}
+
+function viewToEpisode(view: EpisodeView): Episode {
+  const settled = view.current_state === 'SETTLED' && view.settlement;
+  const recovered = settled ? Number(view.settlement?.recovered_amount ?? 0) : 0;
+  return {
+    slug: view.borrower_id,
+    startBeat: 'live',
+    beats: {
+      live: {
+        id: 'live',
+        speaker: 'borrower' as const,
+        mood: view.dialogue.mood,
+        text: view.dialogue.text,
+        choices: settled
+          ? undefined
+          : view.options.map((option) => ({
+              id: option.id,
+              text: option.text,
+              next: 'live',
+            })),
+        ending: settled ? 'settled' : undefined,
+      },
+    },
+    endings: {
+      settled: {
+        id: 'settled',
+        type: 'middle' as const,
+        immediateCash: recovered,
+        futureCommitted: 0,
+        closing: view.settlement?.narrative ?? '',
+        contract: view.settlement?.contract_clause ?? '',
+      },
+    },
+    questions: view.questions.map((question) => ({
+      id: question.id,
+      text: question.text,
+      answer: '',
+    })),
+  };
+}
 
 export interface BorrowerEpisodeScreenProps {
   slug: string;
@@ -47,86 +89,6 @@ type DialogueSubMode =
   | { kind: 'beat' }
   | { kind: 'envoy_quote'; quotedText: string; nextBeatId: string }
   | { kind: 'question_answer'; questionText: string; answerText: string };
-
-function getEpisodeStorageKey(slug: string): string {
-  return `r3_episode_${slug}`;
-}
-
-function loadPersistedEpisodeState(
-  slug: string,
-  startBeat: string
-): PersistedEpisodeState {
-  const existingResults = readBorrowerResults();
-  const savedResult = existingResults[slug];
-
-  if (typeof window !== 'undefined') {
-    try {
-      const raw = window.localStorage.getItem(getEpisodeStorageKey(slug));
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<PersistedEpisodeState>;
-        if (
-          parsed &&
-          (parsed.stage === 'letter' ||
-            parsed.stage === 'dialogue' ||
-            parsed.stage === 'ending') &&
-          typeof parsed.currentBeatId === 'string'
-        ) {
-          // If result store already marks finished, lock stage to 'ending'
-          if (savedResult?.status === 'finished') {
-            return {
-              stage: 'ending',
-              currentBeatId: parsed.currentBeatId,
-              mood: parsed.mood ?? 'neutral',
-              questionsUsedIds: Array.isArray(parsed.questionsUsedIds)
-                ? parsed.questionsUsedIds
-                : [],
-              history: Array.isArray(parsed.history) ? parsed.history : [],
-              endingId: parsed.endingId ?? savedResult.type ?? 'middle',
-            };
-          }
-          return {
-            stage: parsed.stage,
-            currentBeatId: parsed.currentBeatId,
-            mood: parsed.mood ?? 'neutral',
-            questionsUsedIds: Array.isArray(parsed.questionsUsedIds)
-              ? parsed.questionsUsedIds
-              : [],
-            history: Array.isArray(parsed.history) ? parsed.history : [],
-            endingId: parsed.endingId ?? null,
-          };
-        }
-      }
-    } catch {
-      // Ignore malformed storage
-    }
-  }
-
-  // If borrower is already marked finished in r3_borrower_results (e.g., via ?demo=1), open directly in read-only ending summary
-  if (savedResult?.status === 'finished') {
-    return {
-      stage: 'ending',
-      currentBeatId: startBeat,
-      mood:
-        savedResult.type === 'good'
-          ? 'pleased'
-          : savedResult.type === 'bad'
-          ? 'tense'
-          : 'neutral',
-      questionsUsedIds: [],
-      history: [],
-      endingId: savedResult.type ?? 'middle',
-    };
-  }
-
-  return {
-    stage: 'letter',
-    currentBeatId: startBeat,
-    mood: 'neutral',
-    questionsUsedIds: [],
-    history: [],
-    endingId: null,
-  };
-}
 
 /**
  * Polished fallback portrait: dark hooded silhouette with borrower's gold monogram
@@ -273,18 +235,41 @@ export default function BorrowerEpisodeScreen({
   slug,
   navigate,
   borrowers: borrowersProp,
-  contract = null,
 }: BorrowerEpisodeScreenProps) {
   // Deep links must not invent unlock from the full catalog.
   const borrowerList = borrowersProp ?? [];
   const borrower = borrowerList.find((b) => b.slug === slug) ?? null;
-  const episode = useMemo(() => {
-    if (!borrower) return null;
-    if (contract && contract.outstandingBalance > 0) {
-      return scaleEpisodeForContract(borrower.slug, contract.outstandingBalance);
-    }
-    return BORROWER_EPISODES[borrower.slug] ?? null;
-  }, [borrower, contract]);
+  const [serverView, setServerView] = useState<EpisodeView | null>(null);
+  const [serverError, setServerError] = useState('');
+  const [serverReady, setServerReady] = useState(false);
+  const episode = useMemo(
+    () => (serverView ? viewToEpisode(serverView) : null),
+    [serverView],
+  );
+  const questionLimit = serverView?.question_limit ?? 5;
+
+  useEffect(() => {
+    let cancelled = false;
+    setServerReady(false);
+    setServerError('');
+    setServerView(null);
+    episodeApi
+      .open(slug)
+      .then((view) => {
+        if (!cancelled) setServerView(view);
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) {
+          setServerError(reason instanceof Error ? reason.message : 'The negotiation could not be opened.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setServerReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
 
   // Shared timestamp-based countdown (same deadline constant & storage key as dashboard & desk)
   const [deadlineTimestamp] = useState<number>(() => {
@@ -371,57 +356,61 @@ export default function BorrowerEpisodeScreen({
   }, [borrower]);
 
   // Persistent episode state (keyed by r3_episode_{slug})
-  const [epState, setEpState] = useState<PersistedEpisodeState>(() =>
-    loadPersistedEpisodeState(slug, episode?.startBeat ?? 'b1')
-  );
+  const [epState, setEpState] = useState<PersistedEpisodeState>({
+    stage: 'letter',
+    currentBeatId: 'live',
+    mood: 'neutral',
+    questionsUsedIds: [],
+    history: [],
+    endingId: null,
+  });
 
   // Sub-mode inside dialogue stage (normal beat, brief player quote reaction, or question answer)
   const [subMode, setSubMode] = useState<DialogueSubMode>({ kind: 'beat' });
   const [questionDrawerOpen, setQuestionDrawerOpen] = useState<boolean>(false);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState<boolean>(false);
 
-  // Sync when slug changes
   useEffect(() => {
-    if (!episode) return;
-    setEpState(loadPersistedEpisodeState(slug, episode.startBeat));
+    setEpState({
+      stage: 'letter',
+      currentBeatId: 'live',
+      mood: 'neutral',
+      questionsUsedIds: [],
+      history: [],
+      endingId: null,
+    });
     setSubMode({ kind: 'beat' });
     setQuestionDrawerOpen(false);
     setHistoryDrawerOpen(false);
-  }, [slug, episode]);
+  }, [slug]);
 
-  // Save episode state to localStorage on change & sync r3_borrower_results
   useEffect(() => {
-    if (!borrower || !episode) return;
-    try {
-      window.localStorage.setItem(
-        getEpisodeStorageKey(borrower.slug),
-        JSON.stringify(epState)
-      );
-    } catch {
-      // Ignore storage errors
-    }
-
-    const currentResults = readBorrowerResults();
-    const existing = currentResults[borrower.slug];
-
-    if (epState.stage === 'ending' && epState.endingId) {
-      const endingObj: Ending | undefined =
-        episode.endings[epState.endingId] ?? Object.values(episode.endings)[0];
-      if (endingObj && existing?.status !== 'finished') {
-        writeBorrowerResult(borrower.slug, {
-          status: 'finished',
-          type: endingObj.type,
-          immediateCash: endingObj.immediateCash,
-          futureCommitted: endingObj.futureCommitted,
-        });
-      }
-    } else if (existing?.status !== 'finished') {
-      // Mark in_progress when episode starts
+    if (!serverView) return;
+    setEpState((prev) => ({
+      ...prev,
+      currentBeatId: 'live',
+      mood: serverView.dialogue.mood,
+      questionsUsedIds: serverView.questions.filter((question) => question.asked).map((question) => question.id),
+      stage:
+        serverView.current_state === 'SETTLED' && prev.stage === 'letter'
+          ? 'ending'
+          : serverView.current_state !== 'ACTIVE_QUESTIONING' &&
+              serverView.current_state !== 'SETTLED' &&
+              prev.stage === 'letter'
+            ? 'dialogue'
+            : prev.stage,
+      endingId: serverView.current_state === 'SETTLED' ? 'settled' : prev.endingId,
+    }));
+    if (serverView.settlement && borrower) {
       writeBorrowerResult(borrower.slug, {
-        status: 'in_progress',
+        status: 'finished',
+        immediateCash: Number(serverView.settlement.recovered_amount),
+        futureCommitted: 0,
       });
+    } else if (borrower && serverView.current_state !== 'NOT_STARTED') {
+      writeBorrowerResult(borrower.slug, { status: 'in_progress' });
     }
-  }, [borrower, episode, epState]);
+  }, [serverView, borrower]);
 
   const currentBeat =
     episode?.beats[epState.currentBeatId] ??
@@ -468,71 +457,33 @@ export default function BorrowerEpisodeScreen({
   const visibleDialogueText = fullTargetText.slice(0, typedLength);
 
   // Record initial beat in history once dialogue starts
-  const recordedBeatsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (!borrower || !currentBeat || epState.stage !== 'dialogue') return;
-    if (subMode.kind !== 'beat') return;
-    if (recordedBeatsRef.current.has(currentBeat.id)) return;
-
-    recordedBeatsRef.current.add(currentBeat.id);
-    setEpState((prev) => {
-      const alreadyExists = prev.history.some(
-        (h) => h.id === `beat_${currentBeat.id}`
-      );
-      if (alreadyExists) return prev;
-      return {
-        ...prev,
-        mood: currentBeat.mood,
-        history: [
-          ...prev.history,
-          {
-            id: `beat_${currentBeat.id}`,
-            speaker: `${borrower.name} · ${borrower.company}`,
-            text: currentBeat.text,
-            kind: 'borrower',
-          },
-        ],
-      };
-    });
-  }, [borrower, currentBeat, epState.stage, subMode.kind]);
-
   const handleStartDialogueFromLetter = () => {
-    if (!episode) return;
-    const firstBeat = episode.beats[episode.startBeat];
+    if (!serverView) return;
     setSkipQuestionsTyping(false);
     setSubMode({ kind: 'beat' });
     setEpState((prev) => ({
       ...prev,
       stage: 'dialogue',
-      currentBeatId: episode.startBeat,
-      mood: firstBeat?.mood ?? 'neutral',
+      currentBeatId: 'live',
+      mood: serverView.dialogue.mood,
     }));
+    if (serverView.can_proceed) {
+      void episodeApi.proceed(slug).then(setServerView).catch((reason: unknown) => {
+        setServerError(reason instanceof Error ? reason.message : 'The interview could not continue.');
+      });
+    }
   };
 
   const handleSelectChoice = (choice: Choice) => {
-    if (!episode || !borrower || isTyping) return;
-    const nextBeat = episode.beats[choice.next];
-    const nextMood: Mood = choice.mood ?? nextBeat?.mood ?? epState.mood;
-
+    if (!serverView || isTyping) return;
     setSkipQuestionsTyping(false);
-    setEpState((prev) => ({
-      ...prev,
-      mood: nextMood,
-      history: [
-        ...prev.history,
-        {
-          id: `choice_${choice.id}_${Date.now()}`,
-          speaker: 'Treasury Envoy · Gringotts',
-          text: `“${choice.text}”`,
-          kind: 'envoy',
-        },
-      ],
-    }));
-
     setSubMode({
       kind: 'envoy_quote',
       quotedText: choice.text,
-      nextBeatId: choice.next,
+      nextBeatId: 'live',
+    });
+    void episodeApi.choose(slug, choice.id).then(setServerView).catch((reason: unknown) => {
+      setServerError(reason instanceof Error ? reason.message : 'That response was rejected.');
     });
   };
 
@@ -579,37 +530,22 @@ export default function BorrowerEpisodeScreen({
   };
 
   const handleAskQuestion = (q: Question) => {
-    if (!borrower) return;
-    if (epState.questionsUsedIds.includes(q.id)) return;
-    if (epState.questionsUsedIds.length >= MAX_QUESTIONS_ALLOWED) return;
+    if (!serverView) return;
+    if (serverView.questions.some((item) => item.id === q.id && item.asked)) return;
+    if (serverView.questions_remaining <= 0) return;
 
     setQuestionDrawerOpen(false);
     setSkipQuestionsTyping(false);
-
-    setEpState((prev) => ({
-      ...prev,
-      questionsUsedIds: [...prev.questionsUsedIds, q.id],
-      history: [
-        ...prev.history,
-        {
-          id: `q_ask_${q.id}`,
-          speaker: 'Treasury Envoy (Question)',
-          text: q.text,
-          kind: 'question',
-        },
-        {
-          id: `q_ans_${q.id}`,
-          speaker: `${borrower.name} · ${borrower.company}`,
-          text: q.answer,
-          kind: 'borrower',
-        },
-      ],
-    }));
-
-    setSubMode({
-      kind: 'question_answer',
-      questionText: q.text,
-      answerText: q.answer,
+    void episodeApi.ask(slug, q.id).then((next) => {
+      const answer = [...next.history].reverse().find((item) => item.kind === 'borrower');
+      setServerView(next);
+      setSubMode({
+        kind: 'question_answer',
+        questionText: q.text,
+        answerText: answer?.text ?? '',
+      });
+    }).catch((reason: unknown) => {
+      setServerError(reason instanceof Error ? reason.message : 'That question was rejected.');
     });
   };
 
@@ -676,15 +612,25 @@ export default function BorrowerEpisodeScreen({
   });
 
   // Rule 6: If the slug is unknown, show a short message and a link back to the desk
-  if (!borrower || !episode || !currentBeat) {
+  if (!serverReady) {
+    return (
+      <div className="r3-episode-scope h-screen w-full overflow-hidden flex items-center justify-center">
+        <p className="r3-cinzel text-[18px] tracking-[0.12em] text-[#c9a45c] uppercase">
+          Opening the interview…
+        </p>
+      </div>
+    );
+  }
+
+  if (!borrower || serverError || !episode || !currentBeat) {
     return (
       <div className="r3-episode-scope h-screen w-full overflow-hidden flex flex-col items-center justify-center px-6 text-center gap-5">
         <p className="r3-cinzel text-[22px] tracking-[0.1em] text-[#f1e4c3] uppercase">
           Borrower Dossier Not Found
         </p>
         <p className="r3-garamond text-[18px] text-[#f1e4c3]/80">
-          This borrower is not unlocked for your team. Only positively funded Round 2
-          loans can be opened in Round 3.
+          {serverError ||
+            'This borrower is not unlocked for your team. Only positively funded Round 2 loans can be opened in Round 3.'}
         </p>
         <button
           type="button"
@@ -697,10 +643,7 @@ export default function BorrowerEpisodeScreen({
     );
   }
 
-  const questionsRemaining = Math.max(
-    0,
-    MAX_QUESTIONS_ALLOWED - epState.questionsUsedIds.length
-  );
+  const questionsRemaining = serverView?.questions_remaining ?? 0;
 
   const showChoicesArea =
     epState.stage === 'dialogue' &&
@@ -710,17 +653,12 @@ export default function BorrowerEpisodeScreen({
 
   const resolvedEnding: Ending =
     (epState.endingId ? episode.endings[epState.endingId] : undefined) ??
-    episode.endings.middle;
+    episode.endings.settled;
 
-  const totalSettledGalleons =
-    resolvedEnding.immediateCash + resolvedEnding.futureCommitted;
+  const totalSettledGalleons = resolvedEnding.immediateCash;
+  const remainingOutstanding = Number(serverView?.settlement?.remaining_outstanding ?? 0);
 
-  const endingAccentHex =
-    resolvedEnding.type === 'good'
-      ? '#10b981'
-      : resolvedEnding.type === 'bad'
-      ? '#dc2626'
-      : '#c9a45c';
+  const endingAccentHex = '#c9a45c';
 
   const activeNameplate =
     subMode.kind === 'envoy_quote'
@@ -797,7 +735,7 @@ export default function BorrowerEpisodeScreen({
         {/* Right: OUTSTANDING {amount} + Countdown */}
         <div className="flex items-center gap-6 shrink-0">
           <div className="r3-cinzel r3-tabular text-[16px] font-semibold tracking-[0.12em] text-[#c9a45c] uppercase whitespace-nowrap">
-            OUTSTANDING {borrower.amount}
+            OUTSTANDING {serverView ? galleonsLabel(serverView.outstanding) : borrower.amount}
           </div>
 
           <span className="h-4 w-px bg-[#c9a45c]/30 shrink-0" aria-hidden="true" />
@@ -833,11 +771,11 @@ export default function BorrowerEpisodeScreen({
 
               {/* Borrower's existing letter paragraphs (unchanged) */}
               <div className="treasury-scroll overflow-y-auto pr-2 space-y-2.5">
-                {borrower.letter.map((paragraph, idx) => (
+                {(serverView?.opening_letter?.length ? serverView.opening_letter : borrower.letter).map((paragraph, idx) => (
                   <p
                     key={idx}
                     className={`r3-garamond text-[17px] leading-snug ${
-                      idx === 0 || idx === borrower.letter.length - 1
+                      idx === 0 || idx === (serverView?.opening_letter?.length ? serverView.opening_letter : borrower.letter).length - 1
                         ? 'font-semibold text-[#f1e4c3]'
                         : 'text-[#f1e4c3]/90'
                     }`}
@@ -962,7 +900,7 @@ export default function BorrowerEpisodeScreen({
                     onClick={() => setHistoryDrawerOpen(true)}
                     className="r3-garamond text-[16px] text-[#f1e4c3]/80 hover:text-[#c9a45c] underline decoration-[#c9a45c]/40 underline-offset-4 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#c9a45c]"
                   >
-                    History ({epState.history.length})
+                    History ({serverView?.history.length ?? epState.history.length})
                   </button>
                 </div>
               </div>
@@ -1038,7 +976,7 @@ export default function BorrowerEpisodeScreen({
                   GRINGOTTS EMERGENCY TREASURY · COVENANT OF SETTLEMENT
                 </span>
                 <span className="r3-cinzel r3-tabular text-[16px] text-[#f1e4c3]/80">
-                  FACILITY: {borrower.amount}
+                  FACILITY: {serverView ? galleonsLabel(serverView.outstanding) : borrower.amount}
                 </span>
               </div>
 
@@ -1067,10 +1005,10 @@ export default function BorrowerEpisodeScreen({
 
                 <div className="space-y-1">
                   <div className="r3-cinzel text-[16px] tracking-[0.1em] text-[#f1e4c3]/75 uppercase">
-                    FUTURE INSTALMENTS
+                    REMAINING OUTSTANDING
                   </div>
                   <div className="r3-cinzel r3-tabular text-[24px] font-bold text-[#f1e4c3]">
-                    {resolvedEnding.futureCommitted.toLocaleString()} G
+                    {remainingOutstanding.toLocaleString(undefined, { maximumFractionDigits: 4 })} G
                   </div>
                 </div>
 
@@ -1137,7 +1075,7 @@ export default function BorrowerEpisodeScreen({
                   onClick={() => setHistoryDrawerOpen(true)}
                   className="r3-garamond text-[16px] text-[#f1e4c3]/80 hover:text-[#c9a45c] underline decoration-[#c9a45c]/40 underline-offset-4 cursor-pointer"
                 >
-                  View Episode Transcript ({epState.history.length})
+                  View Episode Transcript ({serverView?.history.length ?? epState.history.length})
                 </button>
 
                 <button
@@ -1170,7 +1108,7 @@ export default function BorrowerEpisodeScreen({
                   id="r3-questions-modal-title"
                   className="r3-cinzel text-[20px] font-bold tracking-[0.12em] text-[#f1e4c3] uppercase"
                 >
-                  Optional Investigation · {questionsRemaining} of {MAX_QUESTIONS_ALLOWED} Left
+                  Optional Investigation · {questionsRemaining} of {questionLimit} Left
                 </h2>
                 <p className="r3-garamond text-[16px] italic text-[#c9a45c] mt-0.5">
                   You can proceed without asking any.
@@ -1252,12 +1190,12 @@ export default function BorrowerEpisodeScreen({
             </div>
 
             <div className="treasury-scroll overflow-y-auto pr-2 space-y-4 flex-1">
-              {epState.history.length === 0 ? (
+              {(serverView?.history.length ?? 0) === 0 ? (
                 <p className="r3-garamond text-[17px] italic text-[#f1e4c3]/70">
                   No dialogue recorded yet.
                 </p>
               ) : (
-                epState.history.map((item) => (
+                serverView!.history.map((item) => (
                   <div
                     key={item.id}
                     className="border-b border-[#c9a45c]/20 pb-3 space-y-1"

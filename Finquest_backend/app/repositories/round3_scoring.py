@@ -221,7 +221,7 @@ class Round3ScoringRepository:
                order by b.sort_order""",
             (team_id,),
         ).fetchall()
-        return [
+        built = [
             BorrowerScoreRow(
                 borrower_id=str(row["borrower_id"]),
                 name=str(row["name"]),
@@ -238,6 +238,41 @@ class Round3ScoringRepository:
             )
             for row in rows
         ]
+        return self._overlay_episode_scores(team_id, built)
+
+    def _overlay_episode_scores(self, team_id: UUID, rows: list[BorrowerScoreRow]) -> list[BorrowerScoreRow]:
+        """Prefer a settled episode's immediate recovery over the older offer-engine score."""
+        try:
+            episode_rows = self.connection.execute(
+                """select borrower_id, compatibility_score, recovered_amount, current_state
+                   from public.round3_episode_runs
+                   where team_id = %s and current_state = 'SETTLED'""",
+                (team_id,),
+            ).fetchall()
+        except Exception as exc:
+            if _missing_relation(exc) or "round3_episode_runs" in str(exc).lower():
+                return rows
+            raise
+        by_id = {str(item["borrower_id"]): item for item in episode_rows}
+        if not by_id:
+            return rows
+        overlaid: list[BorrowerScoreRow] = []
+        for row in rows:
+            episode = by_id.get(row.borrower_id)
+            if episode is None or episode["compatibility_score"] is None:
+                overlaid.append(row)
+                continue
+            overlaid.append(BorrowerScoreRow(
+                borrower_id=row.borrower_id,
+                name=row.name,
+                final_score=quantize(Decimal(episode["compatibility_score"])),
+                narrative_ending=None,
+                collected_cash=quantize(Decimal(episode["recovered_amount"] or 0)),
+                committed_recovery=quantize(Decimal(0)),
+                status="settled",
+                breakdown={"method": "episode_immediate_recovery_existing_weights"},
+            ))
+        return overlaid
 
     def compute_summary(self, team_id: UUID | None = None) -> ScoreSummary:
         tid = team_id or self.team_id()

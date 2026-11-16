@@ -58,14 +58,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if isinstance(exc.detail, dict):
             code = str(exc.detail.get("code", f"http_{exc.status_code}"))
             message = str(exc.detail.get("message", "Request could not be completed."))
+            borrowers = exc.detail.get("borrowers")
+            if isinstance(borrowers, list) and borrowers:
+                names = ", ".join(str(item) for item in borrowers)
+                if names not in message:
+                    message = f"{message} Affected borrowers: {names}."
         else:
             code = f"http_{exc.status_code}"
             message = exc.detail if isinstance(exc.detail, str) else "Request could not be completed."
         return error(request, exc.status_code, code, message)
 
     @application.exception_handler(RequestValidationError)
-    async def validation_error(request: Request, _exc: RequestValidationError):
-        return error(request, 422, "validation_error", "Request fields are invalid.")
+    async def validation_error(request: Request, exc: RequestValidationError):
+        parts: list[str] = []
+        for item in exc.errors()[:8]:
+            location = ".".join(
+                str(part) for part in item.get("loc", ()) if part not in {"body", "query", "path"}
+            )
+            detail = str(item.get("msg", "invalid"))
+            parts.append(f"{location}: {detail}" if location else detail)
+        message = "Request fields are invalid."
+        if parts:
+            message = f"{message} {' '.join(parts)}"
+        return error(request, 422, "validation_error", message)
 
     application.include_router(router)
     return application

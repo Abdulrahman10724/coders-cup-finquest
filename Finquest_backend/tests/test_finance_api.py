@@ -36,6 +36,24 @@ class FakeRepo:
     def scenario(self): return self.payload
 
 
+def test_finalize_422_names_the_invalid_request_fields():
+    client = TestClient(app)
+    app.dependency_overrides[repository] = lambda: None
+    try:
+        response = client.post(
+            "/api/v1/round-2/finalize",
+            json={"idempotency_key": "not-a-uuid", "expected_revision": 0},
+        )
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 422
+    body = response.json()["error"]
+    assert body["code"] == "validation_error"
+    assert "idempotency_key" in body["message"]
+    assert "expected_revision" in body["message"]
+    assert "request_id" in body
+
+
 def test_unauthenticated_round2_api_is_rejected():
     response = TestClient(app).get("/api/v1/round-2/scenario")
     assert response.status_code == 401

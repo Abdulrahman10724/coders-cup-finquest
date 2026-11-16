@@ -209,6 +209,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {(
                   [
                     { id: 'dossier', label: 'Dossier' },
+                    { id: 'investigation', label: 'Questions' },
                     { id: 'map', label: 'Map' },
                     { id: 'decision_slip', label: 'Decision Slip' },
                   ] as { id: BorrowerTab; label: string }[]

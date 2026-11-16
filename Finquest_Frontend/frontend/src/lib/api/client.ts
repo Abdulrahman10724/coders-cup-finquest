@@ -264,6 +264,68 @@ export const borrowerNegotiationApi = {
   negotiate: (borrowerId: string, choiceId: string) => apiRequest<import("@/features/round-three/borrower-session").BorrowerSession>(`/round-3/borrowers/${encodeURIComponent(borrowerId)}/negotiation`, { method: "POST", body: JSON.stringify({ choice_id: choiceId }) }),
 };
 
+export interface EpisodeOption {
+  id: string;
+  text: string;
+}
+
+export interface EpisodeQuestion {
+  id: string;
+  text: string;
+  asked: boolean;
+}
+
+export interface EpisodeView {
+  episode_id: string;
+  borrower_id: string;
+  name: string;
+  business_name: string;
+  tone: string;
+  current_state: string;
+  opening_letter: string[];
+  dialogue: { speaker: string; text: string; mood: "neutral" | "pleased" | "tense" };
+  options: EpisodeOption[];
+  questions: EpisodeQuestion[];
+  questions_asked: number;
+  questions_remaining: number;
+  question_limit: number;
+  can_ask: boolean;
+  can_proceed: boolean;
+  can_choose: boolean;
+  outstanding: string;
+  history: { id: string; speaker: string; kind: string; text: string }[];
+  settlement: null | {
+    status: string;
+    recovered_amount: string;
+    remaining_outstanding: string;
+    narrative: string;
+    contract_clause: string;
+    bank_cash: string | null;
+  };
+}
+
+export const episodeApi = {
+  list: (signal?: AbortSignal) =>
+    apiRequest<{ borrowers: { borrower_id: string; state: string; outstanding: string; recovered_amount: string | null }[] }>(
+      "/round-3/episodes",
+      { signal },
+    ),
+  open: (borrowerId: string) =>
+    apiRequest<EpisodeView>(`/round-3/episodes/${encodeURIComponent(borrowerId)}`, { method: "POST" }),
+  ask: (borrowerId: string, questionId: string) =>
+    apiRequest<EpisodeView>(`/round-3/episodes/${encodeURIComponent(borrowerId)}/questions`, {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId }),
+    }),
+  proceed: (borrowerId: string) =>
+    apiRequest<EpisodeView>(`/round-3/episodes/${encodeURIComponent(borrowerId)}/proceed`, { method: "POST" }),
+  choose: (borrowerId: string, optionId: string) =>
+    apiRequest<EpisodeView>(`/round-3/episodes/${encodeURIComponent(borrowerId)}/choices`, {
+      method: "POST",
+      body: JSON.stringify({ option_id: optionId }),
+    }),
+};
+
 export const round3ScoringApi = {
   summary: (signal?: AbortSignal) =>
     apiRequest<import("@/features/round-three/score-session").ScoreSummary>("/round-3/score-summary", { signal }),

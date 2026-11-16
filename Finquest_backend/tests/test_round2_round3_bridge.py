@@ -29,10 +29,22 @@ def test_round2_key_map_covers_all_six_credit_council_borrowers():
     assert set(ROUND2_KEY_TO_ROUND3_ID.values()) == set(BORROWERS_BY_ID.keys())
 
 
-def test_outstanding_prefers_total_repayment_then_principal():
-    assert _outstanding_from_line(Decimal("45"), {"total_repayment": "49.5"}) == Decimal("49.5000")
-    assert _outstanding_from_line(Decimal("45"), {}) == Decimal("45.0000")
-    assert _outstanding_from_line(Decimal("45"), {"total_repayment": "0"}) == Decimal("45.0000")
+def test_outstanding_is_day15_interest_not_total_repayment():
+    from app.round3.borrowers.money import money
+    from app.round3.episodes.formula import day15_outstanding
+
+    accrued, expected = day15_outstanding(Decimal("45"), Decimal("8"), Decimal("0"))
+    assert _outstanding_from_line(Decimal("45"), {"total_repayment": "49.5"}, Decimal("8")) == expected
+    assert expected == money(Decimal("45") + accrued)
+    assert expected != Decimal("49.5000")
+    assert expected != Decimal("19.0600")
+    assert _outstanding_from_line(Decimal("45"), {}, 0) == Decimal("45.0000")
+    paid = _outstanding_from_line(
+        Decimal("100"),
+        {"payments_received": "10", "actual_payments_received": "25"},
+        0,
+    )
+    assert paid == Decimal("90.0000")
 
 
 def test_liquidity_formula_matches_partial_allocation_example():

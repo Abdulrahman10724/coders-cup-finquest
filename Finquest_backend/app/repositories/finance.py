@@ -11,6 +11,11 @@ from psycopg.types.json import Jsonb
 
 from app.core.security import AuthenticatedUser
 from app.finance.calculations import BorrowerRule, FinancialValidationError, ScenarioRule, calculate
+from app.round_two.allocation_policy import (
+    affordability_evaluation,
+    payment_burden_is_soft,
+    stretched_borrower_ids,
+)
 from app.round_two.compliance import evaluate_compliance, financial_ranking_key
 from app.round_two.financial_engine import RoundTwoFinancialError, evaluate_portfolio
 from app.round3.borrowers.round2_bridge import sync_team_round2_loans
@@ -605,16 +610,24 @@ class FinanceRepository:
             else:
                 code = "INVALID_ALLOCATION"
             raise HTTPException(422, {"code": code, "message": message}) from exc
-        unaffordable = [
-            line["borrower_id"] for line in portfolio["lines"]
-            if "PAYMENT_BURDEN_EXCEEDED" in line.get("ineligibility_reasons", [])
-        ]
-        if unaffordable:
+        policy_version = str((public.get("scoring_policy") or {}).get("version") or "")
+        burden_is_soft = payment_burden_is_soft(policy_version)
+        unaffordable = stretched_borrower_ids(portfolio)
+        if unaffordable and not burden_is_soft:
+            named = ", ".join(unaffordable)
             raise HTTPException(422, {
                 "code": "PAYMENT_BURDEN_EXCEEDED",
-                "message": "Approved loan payment burden exceeds the published 40% FCF ceiling.",
+                "message": (
+                    "Your selected repayment exceeds the allowed affordability limit "
+                    f"for {named}."
+                ),
                 "borrowers": unaffordable,
             })
+        affordability = affordability_evaluation(
+            portfolio,
+            public["financial_rules"],
+            blocks_finalization=not burden_is_soft,
+        )
         private = self.connection.execute(
             "select private_payload from private.competition_content_private where content_version_id=%s",
             (scenario["content_version_id"],),
@@ -640,6 +653,7 @@ class FinanceRepository:
             "scoring_version": ROUND2_SCORING_VERSION,
             "policy_version": public["scoring_policy"]["version"],
             "content_policy_version": public["scoring_policy"]["version"],
+            "affordability_evaluation": affordability,
             "final_score": final_score,
             "benchmark_evaluation": benchmark,
             "score_breakdown": score_breakdown,

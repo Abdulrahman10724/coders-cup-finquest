@@ -20,11 +20,13 @@ import { TopBar } from "./components/TopBar";
 import { BriefingScreen } from "./components/BriefingScreen";
 import { CouncilTableScreen } from "./components/CouncilTableScreen";
 import { DossierScreen } from "./components/DossierScreen";
+import { InvestigationQuestionsScreen } from "./components/InvestigationQuestionsScreen";
 import { MaraudersMapScreen } from "./components/MaraudersMapScreen";
 import { DecisionSlipScreen } from "./components/DecisionSlipScreen";
 import { TreasuryScreen } from "./components/TreasuryScreen";
 import { roundTwoApi } from "./round-two-api";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, apiRequest } from "@/lib/api/client";
+import type { RoundAccessState } from "@/types/api";
 
 function getCurrentHHMM(): string {
   return new Date().toLocaleTimeString([], {
@@ -57,15 +59,22 @@ function restoreServerState(
         ...createInitialRecheckFlags(),
         ...(value.recheckFlags ?? {}),
       },
+      investigationAnswers: {
+        ...(value.investigationAnswers ?? {}),
+      },
+      citedDocs: value.citedDocs ?? initial.borrowers[borrower.id].citedDocs,
+      pinnedDocIds: value.pinnedDocIds ?? initial.borrowers[borrower.id].pinnedDocIds,
     };
   }
+  const savedActive = saved?.activeBorrowerId;
+  const activeBorrowerId = scenarios.some((item) => item.id === savedActive)
+    ? savedActive
+    : initial.activeBorrowerId;
   return {
     ...initial,
     ...saved,
-    activeBorrowerTab:
-      (saved?.activeBorrowerTab as string | undefined) === "investigation"
-        ? "dossier"
-        : (saved?.activeBorrowerTab ?? initial.activeBorrowerTab),
+    activeBorrowerId: activeBorrowerId ?? initial.activeBorrowerId,
+    activeBorrowerTab: saved?.activeBorrowerTab ?? initial.activeBorrowerTab,
     borrowers: mergedBorrowers,
     roundStartTimestamp: Date.parse(bootstrap.session.started_at),
     hasPlayedFullSlipSealInSession: false,
@@ -83,8 +92,12 @@ export default function App() {
   );
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
+  const [round3Access, setRound3Access] = useState<RoundAccessState | null>(null);
   const revisionRef = useRef(0);
   const skipAutosaveRef = useRef(true);
+  const hydratedRef = useRef(false);
+  const sealingRef = useRef(false);
+  const autosaveTimerRef = useRef<number | null>(null);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const finalizeKeyRef = useRef<string | null>(null);
   const borrowers = useMemo(
@@ -109,6 +122,7 @@ export default function App() {
         );
         revisionRef.current = data.draft.revision;
         skipAutosaveRef.current = true;
+        hydratedRef.current = true;
         setBootstrap(data);
         setGameState(restoreServerState(scenarios, data));
       })
@@ -221,21 +235,31 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!gameState || !bootstrap || gameState.portfolioSealed) return;
+    if (!hydratedRef.current || !gameState || !bootstrap || gameState.portfolioSealed) return;
+    if (sealingRef.current) return;
     if (skipAutosaveRef.current) {
       skipAutosaveRef.current = false;
       return;
     }
-    const timer = window.setTimeout(() => {
-      void persistState(gameState).catch((reason: unknown) =>
+    const snapshot = gameState;
+    autosaveTimerRef.current = window.setTimeout(() => {
+      if (sealingRef.current) return;
+      void persistState(snapshot).catch((reason: unknown) =>
         setSaveError(
-          reason instanceof Error
+          reason instanceof ApiError
             ? reason.message
-            : "Draft save failed. Reload the official draft before continuing.",
+            : reason instanceof Error
+              ? reason.message
+              : "Draft save failed. Reload the official draft before continuing.",
         ),
       );
     }, 800);
-    return () => window.clearTimeout(timer);
+    return () => {
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+    };
   }, [bootstrap, gameState, persistState]);
 
   if (!gameState || !bootstrap) {
@@ -798,7 +822,37 @@ export default function App() {
     }));
   };
 
+  const handleInvestigationAnswer = (
+    borrowerId: string,
+    questionId: string,
+    value: string,
+  ) => {
+    setGameState((prev) => {
+      const borrowerState = prev.borrowers[borrowerId];
+      if (!borrowerState) return prev;
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [borrowerId]: {
+            ...borrowerState,
+            investigationAnswers: {
+              ...(borrowerState.investigationAnswers ?? {}),
+              [questionId]: value,
+            },
+          },
+        },
+      };
+    });
+  };
+
   const handleSealPortfolio = async () => {
+    if (sealingRef.current || gameState.portfolioSealed) return false;
+    sealingRef.current = true;
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
     try {
       // Mirror backend final validation so the UI surfaces the same blockers before POST.
       const preflight: string[] = [];
@@ -848,6 +902,12 @@ export default function App() {
       // matches the UI (avoids DRAFT_CONFLICT / unsaved-decision 422s).
       const saved = await persistState(gameState);
       const expectedRevision = saved.revision;
+      if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+        setSaveError(
+          "The saved draft revision is missing. Wait for the draft to save, then seal again.",
+        );
+        return false;
+      }
       if (finalizeKeyRef.current === null) {
         finalizeKeyRef.current = crypto.randomUUID();
       }
@@ -871,6 +931,16 @@ export default function App() {
           : prev,
       );
       setSaveError("");
+      try {
+        setRound3Access(
+          await apiRequest<RoundAccessState>("/round-access?requested_round=3"),
+        );
+      } catch {
+        setRound3Access(null);
+        setSaveError(
+          "Round 2 is sealed. Round 3 access could not be confirmed yet.",
+        );
+      }
       return true;
     } catch (reason) {
       if (reason instanceof ApiError && reason.code === "ALREADY_FINALIZED") {
@@ -909,12 +979,18 @@ export default function App() {
       ) {
         finalizeKeyRef.current = null;
       }
-      setSaveError(
-        reason instanceof Error
-          ? reason.message
-          : "The portfolio could not be finalized.",
-      );
+      const message =
+        reason instanceof ApiError
+          ? reason.code === "DRAFT_CONFLICT"
+            ? "The saved draft is outdated. Refresh your data and retry."
+            : reason.message
+          : reason instanceof Error
+            ? reason.message
+            : "The portfolio could not be finalized.";
+      setSaveError(message);
       return false;
+    } finally {
+      sealingRef.current = false;
     }
   };
 
@@ -1004,6 +1080,23 @@ export default function App() {
             />
           )}
         {gameState.screen === "borrower_workspace" &&
+          gameState.activeBorrowerTab === "investigation" && (
+            <InvestigationQuestionsScreen
+              key={activeBorrower.id}
+              borrower={activeBorrower}
+              questions={(
+                bootstrap.scenario.public_content.investigation_question_bank ??
+                []
+              ).filter((question) => question.borrower_id === activeBorrower.id)}
+              answers={activeBorrowerState.investigationAnswers ?? {}}
+              onChangeAnswer={handleInvestigationAnswer}
+              onOpenDossier={() => handleSelectBorrowerTab("dossier")}
+              onOpenDecisionSlip={() =>
+                handleSelectBorrowerTab("decision_slip")
+              }
+            />
+          )}
+        {gameState.screen === "borrower_workspace" &&
           gameState.activeBorrowerTab === "map" && (
             <MaraudersMapScreen
               key={activeBorrower.id}
@@ -1060,6 +1153,7 @@ export default function App() {
             onBackToCouncil={handleBackToCouncil}
             onSealPortfolio={handleSealPortfolio}
             sealError={saveError}
+            round3Access={round3Access}
           />
         )}
       </main>

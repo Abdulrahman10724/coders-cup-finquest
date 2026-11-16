@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RoundTwoReplacement from "@/features/round-two/replacement/round-two-replacement";
 import { roundTwoApi } from "@/features/round-two/replacement/round-two-api";
+import { ApiError } from "@/lib/api/client";
 import scenarioContent from "../../../competition-content/round-2/scenarios/credit-council-v2.json";
 import {
   getComplianceContradictionWarning,
@@ -79,11 +80,15 @@ describe("Round 2 replacement frontend", () => {
     const response = screen.getByLabelText("What is Elara's sustainable monthly free cash flow in Galleons?");
     fireEvent.change(response, { target: { value: "24" } });
 
-    await waitFor(() => expect(roundTwoApi.saveDraft).toHaveBeenCalled());
-    const latest = vi.mocked(roundTwoApi.saveDraft).mock.calls.at(-1)?.[0] as {
-      interface_state?: { game_state?: { borrowers?: Record<string, { investigationAnswers?: Record<string, string> }> } };
-    };
-    expect(latest.interface_state?.game_state?.borrowers?.elara?.investigationAnswers?.["R2-ELARA-Q01"]).toBe("24");
+    await waitFor(() => {
+      const saved = vi.mocked(roundTwoApi.saveDraft).mock.calls.some((call) => {
+        const payload = call[0] as {
+          interface_state?: { game_state?: { borrowers?: Record<string, { investigationAnswers?: Record<string, string> }> } };
+        };
+        return payload.interface_state?.game_state?.borrowers?.elara?.investigationAnswers?.["R2-ELARA-Q01"] === "24";
+      });
+      expect(saved).toBe(true);
+    });
   });
 
   it.each([
@@ -165,5 +170,92 @@ describe("Round 2 replacement frontend", () => {
     const dialog = screen.getByRole("dialog", { name: /Seal the Treasury Portfolio/i });
     expect(dialog).toHaveTextContent("You marked this borrower as Restricted but allocated 100 G");
     expect(screen.getByRole("button", { name: /Confirm & Seal Portfolio/i })).toBeEnabled();
+  });
+
+  function sealedRejectedPortfolio() {
+    const scenarios = scenarioContent.public.borrowers.map((item) => item.context) as BorrowerScenario[];
+    const gameState = createInitialGameState(scenarios);
+    gameState.screen = "treasury";
+    scenarios.forEach((borrower) => {
+      gameState.borrowers[borrower.id] = {
+        ...gameState.borrowers[borrower.id],
+        complianceStamp: "Eligible under the published policy",
+        signature: "Team seal",
+        slipSaved: true,
+        isRejected: true,
+        savedDecision: {
+          status: "Rejected",
+          allocation: 0,
+          ratePercent: null,
+          durationMonths: null,
+          complianceStamp: "Eligible under the published policy",
+          savedAt: "12:00",
+        },
+        savedSlipRecord: {
+          borrower: borrower.fullName,
+          fields: gameState.borrowers[borrower.id].calculations,
+          recheckFlags: gameState.borrowers[borrower.id].recheckFlags,
+          complianceStamp: "Eligible under the published policy",
+          attachedEvidence: [],
+          rate: null,
+          rateConfirmed: false,
+          duration: null,
+          allocation: 0,
+          rejected: true,
+          signature: "Team seal",
+          savedAt: "12:00",
+        },
+      };
+    });
+    return gameState;
+  }
+
+  async function openSealConfirm(finalize: () => Promise<unknown>) {
+    const gameState = sealedRejectedPortfolio();
+    vi.mocked(roundTwoApi.bootstrap).mockResolvedValueOnce({
+      ...bootstrap,
+      draft: { ...bootstrap.draft, interface_state: { game_state: gameState } },
+    } as never);
+    vi.mocked(roundTwoApi.saveDraft).mockResolvedValue({ ...bootstrap.draft, revision: 2 } as never);
+    vi.mocked(roundTwoApi.finalize).mockImplementation(finalize as never);
+    render(<RoundTwoReplacement />);
+    await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i });
+    fireEvent.click(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm & Seal Portfolio/i }));
+  }
+
+  it.each([
+    [422, "validation_error", "Elara's interest rate must be confirmed."],
+    [409, "DRAFT_CONFLICT", "The saved draft is outdated. Refresh your data and retry."],
+    [500, "internal_error", "The portfolio could not be finalized."],
+  ])("ends the seal spinner after HTTP %s", async (status, code, expected) => {
+    await openSealConfirm(async () => {
+      throw new ApiError(
+        status === 409 ? "The team draft changed before finalization. Reload and review it." : status === 500 ? "The portfolio could not be finalized." : "Elara's interest rate must be confirmed.",
+        status,
+        code,
+      );
+    });
+    expect(await screen.findAllByText(expected)).not.toHaveLength(0);
+    expect(screen.queryByText("Sealing...")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i })).toBeEnabled();
+  });
+
+  it("ends the seal spinner when the network rejects the request", async () => {
+    await openSealConfirm(async () => {
+      throw new Error("Failed to fetch");
+    });
+    expect(await screen.findAllByText("Failed to fetch")).not.toHaveLength(0);
+    expect(screen.queryByText("Sealing...")).not.toBeInTheDocument();
+  });
+
+  it("does not send a second finalize request from a double click", async () => {
+    let calls = 0;
+    await openSealConfirm(async () => {
+      calls += 1;
+      return { id: "contract-1", receipt_code: "R2-TEST", finalized_at: new Date().toISOString() };
+    });
+    await waitFor(() => expect(calls).toBe(1));
+    expect(await screen.findAllByText(/Round 2 completed — awaiting Round 3/i)).not.toHaveLength(0);
   });
 });

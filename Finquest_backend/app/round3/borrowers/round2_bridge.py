@@ -80,13 +80,24 @@ def _decimal(value: Any, default: Decimal | None = None) -> Decimal | None:
     return result
 
 
-def _outstanding_from_line(approved: Decimal, authoritative: dict[str, Any] | None) -> Decimal:
-    """Prefer total repayment obligation; fall back to disbursed principal."""
-    authoritative = authoritative or {}
-    total = _decimal(authoritative.get("total_repayment"))
-    if total is not None and total > 0:
-        return money(total)
-    return money(approved)
+def _outstanding_from_line(
+    approved: Decimal,
+    authoritative: dict[str, Any] | None,
+    annual_interest_rate: Any = 0,
+) -> Decimal:
+    """Day-15 balance: principal + 15/365 simple interest - verified payments.
+
+    The contractual total repayment and any month-4 remaining-instalment figure
+    are not the outstanding balance. Interest is a percentage divided by 100 once.
+    """
+    from app.round3.episodes.formula import day15_outstanding, payments_received
+
+    _accrued, outstanding = day15_outstanding(
+        approved,
+        annual_interest_rate or 0,
+        payments_received(authoritative or {}),
+    )
+    return outstanding
 
 
 def is_positively_funded_line(decision: Any, approved_amount: Any) -> bool:
@@ -134,7 +145,9 @@ def load_funded_loans_from_contract(connection: psycopg.Connection, team_id: UUI
         authoritative = row.get("authoritative_calculations") or {}
         if not isinstance(authoritative, dict):
             authoritative = {}
-        outstanding = _outstanding_from_line(approved, authoritative)
+        outstanding = _outstanding_from_line(approved, authoritative, row.get("annual_interest_rate"))
+        if outstanding <= 0:
+            continue
         funded.append(
             Round2LoanRecord(
                 team_id=team_id,
