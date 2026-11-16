@@ -4,16 +4,24 @@ The organizer's verbatim 'Round 3 Episode Scripts' file was not in the repositor
 These lines follow that specification's story beats, question map, hidden flags,
 branch endings, and the Lyra and Dorian exceptions. Settlement wording credits
 only money received today. The banking crisis is the fifteenth day, not month 4.
+
+2026.11.17 revision (integration only, pending organizer approval):
+- opening letters no longer list the evidence that questions unlock;
+- reactions acknowledge discovered facts (continuity lines below);
+- Elara's silk-deposit evidence is unlocked by q2 (it is also given in q5);
+- Dorian B2C follows the generic rule within his bands (never good);
+- Rowan and Lyra acknowledge the Round 2 archive finding when organizer truth
+  marks their funded route restricted. Recovery ranges are unchanged.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from app.round3.episodes.formula import DORIAN_RANGES, STANDARD_RANGES
 
-SCRIPT_VERSION = "episode-script-2026.11.16"
+SCRIPT_VERSION = "episode-script-2026.11.17"
 
 QUESTION_PROMPTS: tuple[tuple[str, str], ...] = (
     ("q1", "Are you expecting any payments or incoming revenue in the coming weeks?"),
@@ -81,6 +89,13 @@ class BorrowerEpisode:
     branches: dict[str, Branch]
     ranges: dict[str, tuple[Decimal, Decimal]]
     position_bonuses: dict[str, Decimal]
+    # Continuity: a line is appended to a reaction only when its flag was discovered.
+    branch_acknowledgements: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
+    option_acknowledgements: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
+    ending_acknowledgements: tuple[tuple[str, str], ...] = ()
+    # Server-only variant used when Round 2 organizer truth marks the funded route restricted.
+    restricted_letter: tuple[str, ...] = ()
+    restricted_opening: str = ""
 
 
 def _questions(answers: dict[str, tuple[str, int, int, tuple[str, ...]]]) -> tuple[QuestionDef, ...]:
@@ -190,14 +205,11 @@ ELARA = _episode(
     opening_letter=(
         "To the Emergency Treasury, Gringotts,",
         "Silverleaf Enchanted Looms has met every clearing for nineteen years. Fifteen days after you disbursed our loan, the Robe Guild still has not released the payment for the finished silverthread order.",
-        "The looms are not idle by choice. A silk deposit sits with the filament merchant, and racks of finished cloth are waiting on a buyer who will not damage the weave. If you force the workshop to strip its working coin today, the Guild order cannot be completed.",
+        "The looms are not idle by choice. If you force the workshop to strip its working coin today, the Guild order cannot be completed.",
         "I will come to the desk and speak plainly. I ask for an arrangement the looms can keep, and I will sign only what can be paid from money that is truly in hand.",
         "Elara Vance, Silverleaf Enchanted Looms",
     ),
-    opening_line=(
-        "Thank you for seeing me in person. The Robe Guild's payment is late, the silverthread deposit is already committed, "
-        "and the finished cloth is still on the racks. The looms can pay from what is real. They cannot invent a clearing that has not arrived."
-    ),
+    opening_line="Thank you for seeing me in person. The Robe Guild's payment is late and the workshop's coin is already spoken for. The looms can pay from what is real. They cannot invent a clearing that has not arrived.",
     questions=_questions({
         "q1": (
             "Yes. The Robe Guild owes Silverleaf for the finished silverthread order. The invoice is accepted, but their paymaster has moved the release to a named date after this fortnight. I can tell you the date. I cannot pretend the coin is already in our chest.",
@@ -205,7 +217,7 @@ ELARA = _episode(
         ),
         "q2": (
             "The looms have wages and warp tension to keep. The larger obligation is the silverthread silk deposit already paid to the filament merchant. If I pull that deposit back, the next warp cannot be dressed and the Guild order stops.",
-            0, 0, ("loom_pressure",),
+            0, 0, ("loom_pressure", "silk_deposit"),
         ),
         "q3": (
             "The delay is the Guild payment, not a failed weave. The cloth is finished. The paymaster missed the first fortnight after your disbursement. That is the cause, and I would rather you know it than guess at insolvency.",
@@ -222,14 +234,8 @@ ELARA = _episode(
     }),
     b1_options=_b1("looms"),
     branches=_standard_branches(
-        a_reaction=(
-            "That is the first useful thing I have heard since the notice arrived. If we shape this around what Silverleaf can actually keep, "
-            "I will open the Guild ledger and the rack inventory. I will not dress it up."
-        ),
-        b_reaction=(
-            "Then let us be exact. The chest holds operating coin. The Guild payment is dated and unpaid. "
-            "The finished racks are stock. Tell me which of those you want counted, and I will not answer with a mood."
-        ),
+        a_reaction="That is the first useful thing I have heard since the notice arrived. If we shape this around what Silverleaf can actually keep, I will open the workshop's books to you. I will not dress it up.",
+        b_reaction="Then let us be exact. The chest holds operating coin. Tell me what else you want counted, and I will not answer with a mood.",
         c_reaction=(
             "A demand is not a plan. If you freeze the looms, the Guild order fails and you collect a closed workshop. "
             "I am still at the desk. Lower the threat, or tell me the clause you actually want signed."
@@ -242,7 +248,7 @@ ELARA = _episode(
             "Guild payment clause: the Robe Guild release date is recorded as a narrative collection date. "
             "Only Galleons actually received at settlement are credited to Gringotts. The later Guild transfer is not cash today."
         ),
-        exact="Give me the exact figures: what is in the chest, what is finished stock, and what is still only a Guild promise.",
+        exact="Give me the exact figures: what is in the chest, what could be sold, and what is still only a Guild promise.",
         vague="Remit whatever you can spare and we will revisit the rest later.",
         hidden_b="Sell the finished fabric stock that is not reserved for the Guild warp, and pay Gringotts from that sale today.",
         hidden_b_flag="fabric_stock",
@@ -262,7 +268,7 @@ ELARA = _episode(
             "b2a_realistic": "Then I will sign a kept promise, not a performance. Take what the chest can release today. The Guild date stays a date, not a deposit in your vault.",
             "b2a_lumpsum": "A lump sum means I cut the warp short. I can bring a smaller chest than you want, and I will not pretend the Guild coin is here.",
             "b2a_hidden": "The Guild date is real. Write it down. I will pay today only what has already cleared, and I will not let you book the paymaster's later release as gold in hand.",
-            "b2b_exact": "Chest, racks, and the unpaid Guild invoice. You may have the first. The second can be sold if it is not reserved. The third is a date.",
+            "b2b_exact": "Chest, saleable goods, and the unpaid Guild invoice. You may have the first. The second only if it is truly spare. The third is a date.",
             "b2b_vague": "Vague terms make vague cloth. I will leave a partial remittance and keep the rest of the workshop standing. Do not call that a full cure.",
             "b2b_hidden": "The unreserved bolts can go to market today. I will sign that sale and pay you from it. The Guild warp stays on the loom.",
             "b2c_soften": "If the threat is withdrawn, I can authorize a partial remittance without stopping the looms. It is not everything. It is payable.",
@@ -284,15 +290,12 @@ ROWAN = _episode(
     tone="Sincere and operational",
     opening_letter=(
         "To the Gringotts recovery desk,",
-        "Thorne Deep-Delve hit water in the Lower Seam. Fifteen days after your disbursement, the ore is still underground and the assay office has not paid for the last clean shipment.",
-        "The pumps need repair before the seam can be worked. The processing equipment on the upper terrace is standing idle because there is nothing dry to run.",
+        "Thorne Deep-Delve hit water in the Lower Seam. Fifteen days after your disbursement, the ore is still underground.",
+        "Nothing dry is coming up, and nothing will until the water is dealt with.",
         "I will not spin a yield I have not assayed. Come and talk, and I will tell you what the mine can pay.",
         "Rowan Thorne",
     ),
-    opening_line=(
-        "The Lower Seam is flooded. The assay on the last dry shipment is still unpaid, the pumps are down, "
-        "and the processing line is idle. I can pay you from what the mine truly has. I will not promise ore that is still under water."
-    ),
+    opening_line="The Lower Seam is flooded and nothing dry is coming up. I can pay you from what the mine truly has. I will not promise ore that is still under water.",
     questions=_questions({
         "q1": (
             "The assay office owes us for the last clean shipment. The chit is stamped and the payment date is written. It is not in the strongbox. I can show you the pending assay notice.",
@@ -318,9 +321,9 @@ ROWAN = _episode(
     b1_options=_b1("mine"),
     branches=_standard_branches(
         a_reaction="Aye. If the arrangement can survive a wet seam, I will stay and talk numbers. I am not here to be comforted. I am here to keep the drift open.",
-        b_reaction="Good. Figures, then. Assay chit, pump bill, idle terrace. Ask which one you mean and I will not blur them together.",
+        b_reaction="Good. Figures, then. The strongbox is one number. Ask me about anything else and I will not blur it with the strongbox.",
         c_reaction="You can shout at a flooded seam all day. It will not bail itself. If you want a signature, stop treating the pumps as a luxury.",
-        realistic="We should set a realistic arrangement around the assay date and the coin you can release today.",
+        realistic="We should set a realistic arrangement around the coin the mine can release today.",
         lumpsum="Bring a single lump sum to the desk today. The mine's timetable is no longer the bank's.",
         hidden_a="We will tie the written schedule to the assay office's payment date, and credit only coin received now.",
         hidden_a_flag="pending_assay",
@@ -328,7 +331,7 @@ ROWAN = _episode(
             "Assay clause: the assay office payment date is a narrative due date. "
             "Gringotts credits only the Galleons received at this settlement."
         ),
-        exact="I need exact figures for the strongbox, the assay chit, and the pump bill.",
+        exact="I need exact figures: the strongbox, what the mine is owed, and what it owes.",
         vague="Pay what you can today and we will see about the rest.",
         hidden_b="Lease the idle processing equipment and pay Gringotts from that lease today.",
         hidden_b_flag="idle_equipment",
@@ -345,10 +348,10 @@ ROWAN = _episode(
             "It is not income. Today's recovery excludes any unpaid future ore."
         ),
         reactions={
-            "b2a_realistic": "Then I will sign what the strongbox can bear today. The assay date can sit on the parchment as a date. It is not gold until they pay it.",
+            "b2a_realistic": "Then I will sign what the strongbox can bear today. Anything the mine is still owed stays a promise on the parchment. It is not gold until it is paid.",
             "b2a_lumpsum": "A lump sum means I choose between you and the pumps. I can hand over less than the whole balance, and the seam stays wet.",
             "b2a_hidden": "Write the assay date. I know it. I will pay today only what is already coined, and I will not let you count the assay as if it had cleared.",
-            "b2b_exact": "Strongbox, assay chit, pump invoice. Three different things. You can have a true number for each, and only the strongbox moves today.",
+            "b2b_exact": "Strongbox, money owed to us, bills owed by us. Three different things. You can have a true number for each, and only the strongbox moves today.",
             "b2b_vague": "If you do not want the figures, you get a short payment and an open argument. I will still sign the short payment.",
             "b2b_hidden": "The terrace line can go out on lease this week. I will pay you from the money the lease puts in my hand, not from a hope of ore.",
             "b2c_soften": "All right. No more shouting. I can release a partial sum without selling the pumps.",
@@ -371,13 +374,10 @@ MIRA = _episode(
     opening_letter=(
         "To the counting house,",
         "Selwyn Apothecary does not fail in winter. It goes quiet. Fifteen days after your loan, we are in the lean months: the stillroom is full, the market square is not.",
-        "Winter storage for the tinctures has to be paid or the stock spoils. Spring will sell what winter cannot. I will not listen to a speech about misfortune. I will listen to a schedule that understands the season.",
+        "Spring will sell what winter cannot. I will not listen to a speech about misfortune. I will listen to a schedule that understands the season.",
         "Mira Selwyn",
     ),
-    opening_line=(
-        "You picked the lean months to call the note. The tinctures are sound, the square is slow, and the storage loft still wants its rent. "
-        "Pity will not pay you. A seasonal arrangement might."
-    ),
+    opening_line="You picked the lean months to call the note. The tinctures are sound and the square is slow. Pity will not pay you. A seasonal arrangement might.",
     questions=_questions({
         "q1": (
             "Incoming revenue is thin until the thaw. These are the lean months. The spring orders are real, and they are not this week's coin. I can show you the order book and the empty square.",
@@ -403,7 +403,7 @@ MIRA = _episode(
     b1_options=_b1("apothecary"),
     branches=_standard_branches(
         a_reaction="Good. Do not soothe me. If the arrangement fits the season, I will work it out with you. If it pretends winter is market day, I will not sign.",
-        b_reaction="Clarity is welcome. Lean months, storage bill, stable crocks. Pick the one you want counted and leave the speeches outside.",
+        b_reaction="Clarity is welcome. The till is one number. Ask me for the rest and leave the speeches outside.",
         c_reaction="Pressure does not warm a stillroom. If you want the apothecary closed, say so. If you want money, stop standing on the note as if it were a shovel.",
         realistic="Let us structure the repayment around the season the apothecary can actually keep.",
         lumpsum="I need a lump sum on the desk today, not a lecture about spring.",
@@ -413,7 +413,7 @@ MIRA = _episode(
             "Seasonal clause: later spring receipts may be written as a narrative schedule. "
             "They are not credited now. Only today's remittance enters the bank."
         ),
-        exact="Tell me the exact coin on hand, the storage bill, and the value of stock you could sell without spoiling the loft.",
+        exact="Tell me the exact coin on hand, what the season costs you, and what you could sell without spoiling the business.",
         vague="Send what you can and we will talk again after the thaw.",
         hidden_b="Sell the stable tinctures that are not reserved and pay Gringotts from that sale.",
         hidden_b_flag="stable_stock",
@@ -433,7 +433,7 @@ MIRA = _episode(
             "b2a_realistic": "A seasonal shape I can keep. Take today's till. Write spring as a season, not as coins you have already counted.",
             "b2a_lumpsum": "A lump sum in the lean months is a closed shop. I can give you a shorter payment and keep the crocks sealed.",
             "b2a_hidden": "Then write the lean months into the schedule properly. I will pay what the till holds. The thaw is not a deposit.",
-            "b2b_exact": "Till, storage invoice, saleable crocks. You shall have the three numbers. Only the till, or a crock I actually sell, moves today.",
+            "b2b_exact": "Till, the season's costs, saleable goods. You shall have the three numbers. Only the till, or something I actually sell, moves today.",
             "b2b_vague": "If you accept a vague answer you will get a vague purse. I will still pay something. I will not call it a plan.",
             "b2b_hidden": "The stable crocks can be sold without touching the reserved blends. I will do that and pay you from the sale, today.",
             "b2c_soften": "Better. I can part with a measured sum and still pay the loft. Do not ask me to be grateful for the scare.",
@@ -456,14 +456,10 @@ CASSIAN = _episode(
     opening_letter=(
         "To the Emergency Treasury,",
         "Vane Astrolabe & Chrono-Glass is owed on a finished instrument. Fifteen days after your disbursement, that customer's invoice is still open. Most of this season's cash was expected from that one house.",
-        "Precision components for the next case have already been ordered. A research institution has asked after a second instrument, but that buyer has not paid either.",
         "I deal in measurements. I will not offer you a rounded hope.",
         "Cassian Vane",
     ),
-    opening_line=(
-        "The principal invoice is late, and too much of the workshop depended on it. Components for the next case are already bespoke. "
-        "A research buyer has inquired. Inquiry is not a receipt. I will give you measurements, not comfort."
-    ),
+    opening_line="The principal invoice is late, and too much of the workshop depended on it. I will give you measurements, not comfort.",
     questions=_questions({
         "q1": (
             "One customer owes the finished astrolabe invoice. It is due on a written date and it has not been paid. I can show you the invoice. I cannot show you the coin.",
@@ -489,7 +485,7 @@ CASSIAN = _episode(
     b1_options=_b1("workshop"),
     branches=_standard_branches(
         a_reaction="If the arrangement is one the workshop can keep, I will set the calipers down and talk. I would rather a true small sum than a handsome fiction.",
-        b_reaction="Clarity is the only courtesy I trust. Invoice, components, cabinet instrument. Name the one you are pricing.",
+        b_reaction="Clarity is the only courtesy I trust. The drawer is one measurement. Name anything else you are pricing.",
         c_reaction="A threat does not grind a lens. If Gringotts wants a closed bench, the unpaid invoice becomes worthless. I am still willing to measure a real payment.",
         realistic="Let us set a realistic arrangement from receipts the workshop already holds.",
         lumpsum="The bank requires a lump sum today. The open invoice is not an answer.",
@@ -499,7 +495,7 @@ CASSIAN = _episode(
             "Invoice clause: the customer's due date is narrative. "
             "The unpaid invoice is not credited. Only Galleons received now are recovery."
         ),
-        exact="I need the exact unpaid invoice, the component bill, and the coin already in the workshop.",
+        exact="I need the exact unpaid invoice, the workshop's committed costs, and the coin already in the workshop.",
         vague="Pay something today and we will treat the rest as understood.",
         hidden_b="Sell the demonstration instrument to the research institution and pay Gringotts from that sale.",
         hidden_b_flag="research_buyer",
@@ -519,12 +515,12 @@ CASSIAN = _episode(
             "b2a_realistic": "A kept figure. I will pay from the drawer today. The customer's invoice remains a date on paper, not a sum you have collected.",
             "b2a_lumpsum": "A lump sum forces the component order to break. I can bring less, and I will say so before I sign.",
             "b2a_hidden": "Write the invoice date if you must. I will not let you enter it as received. Today's payment is the coined remainder.",
-            "b2b_exact": "Invoice amount, component bill, drawer. Three measurements. Only the drawer is money.",
+            "b2b_exact": "Invoice amount, committed costs, drawer. Three measurements. Only the drawer is money.",
             "b2b_vague": "Understood is not a number. I will leave a partial payment and keep my objection to the vagueness in the margin.",
             "b2b_hidden": "The research buyer can take the cabinet instrument. I will sell it and pay you from that price, not from the late invoice.",
             "b2c_soften": "Then we can still finish the case. I will authorize a partial remittance from the drawer.",
             "b2c_press": "Take the drawer. The lens bench stops, and the invoice you are chasing becomes a souvenir.",
-            "b2c_hidden": "The components stay on order. That cost is the next instrument. I will settle the rest of the drawer and not a invented receipt.",
+            "b2c_hidden": "The components stay on order. That cost is the next instrument. I will settle the rest of the drawer and not an invented receipt.",
         },
     ),
     ranges=dict(STANDARD_RANGES),
@@ -541,14 +537,11 @@ LYRA = _episode(
     tone="Charming and persuasive",
     opening_letter=(
         "To my friends at the recovery desk,",
-        "Pendelton Precision Horology has a delivery on the bench and a patron who pays when the watch is in their hand. Fifteen days after your kind disbursement, that delivery date is close and the machinery that keeps our tolerances is due for replacement.",
-        "Finished watches sit in the cabinet. I am sure we can find a civilised path. I am also sure you would rather a promise made beautifully than a number made carefully. Please insist on the number.",
+        "Pendelton Precision Horology has a commission on the bench and a patron who pays when the watch is in their hand. Fifteen days after your kind disbursement, that payment has not yet arrived.",
+        "I am sure we can find a civilised path. I am also sure you would rather a promise made beautifully than a number made carefully. Please insist on the number.",
         "Yours, with every gear in place, Lyra Pendelton",
     ),
-    opening_line=(
-        "You have caught us between a delivery and a tired lathe. The patron pays on delivery, the cabinet is full of finished watches, "
-        "and the replacement machinery will not wait politely. I can make this sound effortless. You should not let me."
-    ),
+    opening_line="You have caught us between a commission and its payment. I can make this sound effortless. You should not let me.",
     questions=_questions({
         "q1": (
             "The patron pays when the commissioned watch is delivered. I have the delivery date. It is soon, and it is not today. Charm does not move their paymaster any earlier.",
@@ -577,7 +570,7 @@ LYRA = _episode(
             "How thoughtful. I knew you would be reasonable. We might say the house will of course do what is right, in its own time, "
             "in a way that feels generous to everyone in the room."
         ),
-        b_reaction="If you want the picture without the perfume, I can give it. Delivery date, machine bill, cabinet. Which dial are you reading?",
+        b_reaction="If you want the picture without the perfume, I can give it. The drawer is one dial. Which others are you reading?",
         c_reaction="There is no need to be harsh with a house that has always wound your clocks. But if you are going to be harsh, at least be specific.",
         realistic="Let us agree a realistic arrangement the horology house can keep.",
         lumpsum="I need a lump sum today. A charming delay is still a delay.",
@@ -587,7 +580,7 @@ LYRA = _episode(
             "Delivery clause: the patron's delivery date is a narrative due date. "
             "The unpaid delivery is not cash. Only today's receipt is credited."
         ),
-        exact="Put the delivery fee, the machine estimate, and today's drawer into exact figures.",
+        exact="Put the commission payment, the house's costs, and today's drawer into exact figures.",
         vague="I am content with your assurance. Pay what feels comfortable.",
         hidden_b="Sell finished watches from the cabinet and pay Gringotts from those sales today.",
         hidden_b_flag="watch_stock",
@@ -630,15 +623,11 @@ DORIAN = _episode(
     tone="Evasive and practiced",
     opening_letter=(
         "To the recovery clerks,",
-        "Blackwood Alchemical Freight moves valuable cargo and, on the books, a great deal of revenue. Fifteen days after your disbursement, much of that revenue is my own coin walking from one ledger to another.",
-        "A client on Hallow Street owes a real carriage. Suppliers are less patient than the books. The carts also need repair before they can earn anything that is not a transfer.",
+        "Blackwood Alchemical Freight moves valuable cargo and, on the books, a great deal of revenue. Fifteen days after your disbursement, the yard is busy and the box is thin.",
         "I am happy to discuss the gross. I would prefer you did not ask what is real.",
         "Dorian Blackwood",
     ),
-    opening_line=(
-        "The yard is busy. Busy is not the same as collectable. Some of what I call revenue never left my other pocket. "
-        "Hallow Street owes a real fare. The suppliers are already knocking, and the carts are not fit to hide behind."
-    ),
+    opening_line="The yard is busy. Busy is not the same as collectable. I am happy to discuss the gross, and I would rather you did not ask about the rest.",
     questions=_questions({
         "q1": (
             "If you want a name rather than a total, Hallow Street. That client owes a genuine carriage fee. The rest of the 'incoming revenue' is internal transfers between my own books. Gross is not real.",
@@ -649,7 +638,7 @@ DORIAN = _episode(
             0, 0, ("supplier_pressure",),
         ),
         "q3": (
-            "You asked what affected repayment. The honest answer is that the revenue I quoted you was padded with internal transfers. The real receipts are smaller. That is the gross against the real.",
+            "You asked what affected repayment. The honest answer is that the 56 G I declared was not real income. Eight Galleons of it were breakage claims nobody has paid, and the rest of the gross was padded with transfers between my own ledgers. The real receipts are smaller. That is the gross against the real.",
             1, 0, ("cause_known", "gross_vs_real"),
         ),
         "q4": (
@@ -664,7 +653,7 @@ DORIAN = _episode(
     b1_options=_b1("freight yard"),
     branches=_standard_branches(
         a_reaction="An arrangement the yard can keep. That would be unusual. Most desks prefer the gross, because the gross flatters them. I can work with the smaller habit if you mean it.",
-        b_reaction="A clear picture. Dangerous hobby. Gross receipts, real receipts, Hallow Street, suppliers. If you mix them, that is your error, not mine.",
+        b_reaction="A clear picture. Dangerous hobby. Gross receipts look handsome. If you mix them with real ones, that is your error, not mine.",
         c_reaction="Commitment is a large word for a yard whose best page is a transfer. Press if you like. You will still be negotiating with the real receipts, and they are smaller than the speech.",
         realistic="Base the arrangement on actual receipts, not on the gross turnover.",
         lumpsum="The gross figure is what you sold us. I want that lump sum today.",
@@ -674,7 +663,7 @@ DORIAN = _episode(
             "Actual-receipts clause: internal transfers are excluded. "
             "Only real money received at settlement is credited. No later gross is booked as cash."
         ),
-        exact="Separate the gross, the real receipts, and the Hallow Street invoice into exact figures.",
+        exact="Separate the gross, the real receipts, and anything a client genuinely owes into exact figures.",
         vague="If the yard is basically sound, we can accept a general assurance.",
         hidden_b="Have the Hallow Street client pay Gringotts directly for the sum they already owe.",
         hidden_b_flag="named_client",
@@ -697,7 +686,7 @@ DORIAN = _episode(
             "b2b_exact": "Gross, real, Hallow Street. I will separate them if you insist. The payment today comes from the real column only.",
             "b2b_vague": "An assurance is the easiest thing I sell. If you buy it, you leave with less than the real column, and you will deserve the shortage.",
             "b2b_hidden": "Hallow Street can pay your desk directly. I will write the instruction. Until their coin arrives, it is an instruction, and I will not let you count it twice.",
-            "b2c_soften": "Soft words after a hard opening. I can offer a meagre real sum. Do not expect the gross to reappear because you lowered your voice.",
+            "b2c_soften": "Soft words after a hard opening. I can offer a modest real sum from actual receipts. Do not expect the gross to reappear because you lowered your voice.",
             "b2c_press": "Then we are done being clever. The box is thin because the rest was never there. Take it and stop quoting my transfers back to me.",
             "b2c_hidden": "Repairs and suppliers first, or the carts do not roll. I will settle the remainder and I will not call a mended wheel a payment you have already received.",
         },
@@ -708,14 +697,152 @@ DORIAN = _episode(
             "b2b_exact": "middle",
             "b2b_vague": "bad",
             "b2b_hidden": "middle",
-            "b2c_soften": "bad",
+            "b2c_soften": "middle",
             "b2c_press": "bad",
-            "b2c_hidden": "bad",
+            "b2c_hidden": "middle",
         },
     ),
     ranges=dict(DORIAN_RANGES),
     position_bonuses={"carts_sale": Decimal("0.10")},
 )
+
+
+# --------------------------------------------------------------------------------------
+# Continuity (script 2026.11.17). Every line restates a fact the borrower already gave in
+# a question answer, so dialogue never refers to evidence the team has not discovered.
+# Server-only flags: ROUTE_RESTRICTED is set from Round 2 organizer truth at episode start.
+# --------------------------------------------------------------------------------------
+ROUTE_RESTRICTED = "route:restricted"
+ROUTE_CLEAR = "route:clear"
+ROUTE_UNKNOWN = "route:unknown"
+ROUTE_FLAGS = frozenset({ROUTE_RESTRICTED, ROUTE_CLEAR, ROUTE_UNKNOWN})
+MAX_ACKNOWLEDGEMENTS = 2
+
+_CONTINUITY: dict[str, dict] = {
+    "elara-vance": dict(
+        branch_acknowledgements={
+            "b2a": (("guild_payment", "You already know the Guild's paymaster has named a release date, so we can write around it honestly."),
+                    ("cause_known", "You heard the cause yourself: a late payment, not a failed weave.")),
+            "b2b": (("guild_payment", "The Guild invoice you asked about is accepted, dated and unpaid."),
+                    ("fabric_stock", "The unreserved finished cloth you asked about is stock, not coin, until it is sold."),
+                    ("silk_deposit", "The silk deposit stays committed to the merchant; it is not spare coin.")),
+            "b2c": (("silk_deposit", "You know the silk deposit is what keeps the next warp alive."),
+                    ("loom_pressure", "You know the looms still have wages and warp tension to keep."),
+                    ("cause_known", "You heard the cause: a late Guild payment, not insolvency.")),
+        },
+        option_acknowledgements={
+            "b2a_realistic": (("realistic_figure", "It is the same figure I named when you asked what the looms could keep."),),
+            "b2b_exact": (("realistic_figure", "It is the same figure I named when you asked what the looms could keep."),),
+        },
+    ),
+    "rowan-thorne": dict(
+        branch_acknowledgements={
+            "*": ((ROUTE_RESTRICTED, "And yes, the Aethelgard line in the Council's archive is on your file. I will not pretend otherwise."),),
+            "b2a": (("pending_assay", "You know the assay office owes us for a stamped shipment, so we can set dates beside it."),
+                    ("cause_known", "You know it was water, not a vanished vein.")),
+            "b2b": (("pending_assay", "The assay chit is stamped and unpaid."),
+                    ("pump_bill", "The pump invoice is on the nail and comes first."),
+                    ("idle_equipment", "The terrace processing line is idle and could be leased.")),
+            "b2c": (("pump_bill", "You have heard about the pump bill. That bill is the mine."),
+                    ("cause_known", "You know the seam flooded; shouting will not drain it.")),
+        },
+        option_acknowledgements={
+            "b2a_realistic": (("realistic_figure", "It matches the figure I gave you when you asked what I could keep up."),),
+            "b2b_exact": (("realistic_figure", "It matches the figure I gave you when you asked what I could keep up."),),
+        },
+        ending_acknowledgements=(
+            (ROUTE_RESTRICTED, "Your auditors will still ask about the Aethelgard Arcane Research clearing account. This settlement does not erase that line."),
+        ),
+        restricted_letter=(
+            "One more thing, so you hear it from me: the Council's archive extract shows the foundry payments under our contract clearing through an account held by Aethelgard Arcane Research. I cannot change what the file says. I can only pay you from what the mine truly has.",
+        ),
+        restricted_opening="And I know what the Council's archive says about Aethelgard Arcane Research.",
+    ),
+    "mira-selwyn": dict(
+        branch_acknowledgements={
+            "b2a": (("lean_months", "You have seen the spring order book, so you know the thaw is coming, just not this week."),
+                    ("cause_known", "You know it is the season, not a scandal.")),
+            "b2b": (("lean_months", "The spring orders are real, and not this week's coin."),
+                    ("storage_cost", "The winter loft and its rent come before anything else."),
+                    ("stable_stock", "The stable tinctures can be sold without touching the spring blends.")),
+            "b2c": (("storage_cost", "You know what the loft costs; skip it and the stock spoils."),
+                    ("cause_known", "You heard it yourself: season, not scandal.")),
+        },
+        option_acknowledgements={
+            "b2a_realistic": (("realistic_figure", "It is the smaller sum I told you I could keep."),),
+            "b2b_exact": (("realistic_figure", "It is the smaller sum I told you I could keep."),),
+        },
+    ),
+    "cassian-vane": dict(
+        branch_acknowledgements={
+            "b2a": (("invoice_due", "You know the customer's invoice carries a written due date; we can set the schedule beside it."),
+                    ("cause_known", "You understand this is one customer's delay, not the workshop's craft.")),
+            "b2b": (("invoice_due", "The finished-instrument invoice has a written date and is unpaid."),
+                    ("component_cost", "The component order for the next case is committed."),
+                    ("research_buyer", "The research institution is a named buyer for the cabinet instrument, not yet a payer.")),
+            "b2c": (("component_cost", "You know the next case's components are already on order."),
+                    ("cause_known", "You know the cause: one late customer.")),
+        },
+        option_acknowledgements={
+            "b2a_realistic": (("realistic_figure", "It is the figure I measured for you when you asked."),),
+            "b2b_exact": (("realistic_figure", "It is the figure I measured for you when you asked."),),
+        },
+    ),
+    "lyra-pendelton": dict(
+        branch_acknowledgements={
+            "*": ((ROUTE_RESTRICTED, "And yes, the Morsmordre line in the Council's archive is on your file. Charm will not remove it."),),
+            "b2a": (("capacity_admitted", "Though, since I already admitted the limits of the cabinet and the drawer, perhaps I should stop pretending there are none."),
+                    ("delivery_date", "You know the patron pays on delivery, and the delivery is dated.")),
+            "b2b": (("delivery_date", "The delivery date is soon, and not today."),
+                    ("machine_cost", "The machinist's estimate for the lathe and casing press is real."),
+                    ("watch_stock", "The finished cabinet watches can be priced and sold.")),
+            "b2c": (("machine_cost", "You know the machinery bill is what stops the house if it is ignored."),
+                    ("capacity_admitted", "You also heard me admit what the house can truly spare."),
+                    ("cause_known", "You know the gap is between disbursement and delivery, not forgetfulness.")),
+        },
+        option_acknowledgements={
+            "b2b_exact": (("realistic_figure", "It is the smaller immediate sum I admitted when you asked."),),
+        },
+        ending_acknowledgements=(
+            (ROUTE_RESTRICTED, "The Morsmordre Holdings clearing account stays on your file. This settlement does not erase it."),
+            ("capacity_admitted", "Because I admitted the house's real limit, this sum rests on a number, not on charm."),
+        ),
+        restricted_letter=(
+            "You will have seen the Council's archive: the clearing endorsement under our lathe contract was traced to an account controlled by Morsmordre Holdings. I would rather you heard me name it than discover it later.",
+        ),
+        restricted_opening="And I know what the Council's archive says about Morsmordre Holdings.",
+    ),
+    "dorian-blackwood": dict(
+        branch_acknowledgements={
+            "b2a": (("gross_vs_real", "You already heard me admit the gross is padded, so we can stop pretending."),
+                    ("named_client", "You know Hallow Street owes a genuine fare."),
+                    ("cause_known", "You asked what really happened, and you got the honest answer.")),
+            "b2b": (("gross_vs_real", "You know the gross includes unpaid breakage claims and my own transfers."),
+                    ("named_client", "Hallow Street owes a real carriage fee."),
+                    ("supplier_pressure", "The suppliers are knocking and will stop loading if stalled.")),
+            "b2c": (("supplier_pressure", "You know the suppliers stop loading if they are stalled again."),
+                    ("gross_vs_real", "You heard me admit the real column is smaller than the speech.")),
+        },
+        option_acknowledgements={
+            "b2a_realistic": (("realistic_figure", "It is the thin figure I named from actual receipts."),),
+            "b2b_exact": (("realistic_figure", "It is the thin figure I named from actual receipts."),),
+        },
+        ending_acknowledgements=(
+            ("carts_sale", "If the yard runs short, the two spare wagons you asked about can go to auction; that is why I am not quoting you the gross."),
+        ),
+    ),
+}
+
+ELARA, ROWAN, MIRA, CASSIAN, LYRA, DORIAN = (
+    replace(item, **_CONTINUITY[item.borrower_id]) for item in (ELARA, ROWAN, MIRA, CASSIAN, LYRA, DORIAN)
+)
+
+
+def acknowledgements(lines: tuple[tuple[str, str], ...], flags: set[str], limit: int = MAX_ACKNOWLEDGEMENTS) -> list[str]:
+    """Lines whose flag the team has discovered, in authored order, at most `limit`."""
+    found = [text for flag, text in lines if flag in flags]
+    return found[:limit]
+
 
 EPISODES: tuple[BorrowerEpisode, ...] = (ELARA, ROWAN, MIRA, CASSIAN, LYRA, DORIAN)
 EPISODES_BY_ID: dict[str, BorrowerEpisode] = {item.borrower_id: item for item in EPISODES}
@@ -764,6 +891,21 @@ def validate_scripts(episodes: tuple[BorrowerEpisode, ...] = EPISODES) -> None:
                     raise ValueError(f"{option.option_id} is missing story text.")
         if len({item.requires_flag for item in hidden}) != 3:
             raise ValueError(f"{episode.borrower_id} hidden choices must use three different flags.")
+        consumed = {item.requires_flag for item in hidden} | set(episode.position_bonuses)
+        for lines in list(episode.branch_acknowledgements.values()) + list(episode.option_acknowledgements.values()):
+            consumed |= {flag for flag, _text in lines}
+        consumed |= {flag for flag, _text in episode.ending_acknowledgements}
+        unused = flags - consumed
+        if unused:
+            raise ValueError(f"{episode.borrower_id} sets flags nothing uses: {sorted(unused)}")
+        for branch_id in episode.branch_acknowledgements:
+            if branch_id != "*" and branch_id not in episode.branches:
+                raise ValueError(f"{episode.borrower_id} acknowledges an unknown branch {branch_id}.")
+        option_ids = {item.option_id for branch in episode.branches.values() for item in branch.options}
+        if not set(episode.option_acknowledgements) <= option_ids:
+            raise ValueError(f"{episode.borrower_id} acknowledges an unknown option.")
+        if bool(episode.restricted_letter) != bool(episode.restricted_opening):
+            raise ValueError(f"{episode.borrower_id} restricted-route variant is incomplete.")
         if "good" in {item.ending for branch in episode.branches.values() for item in branch.options}:
             if "good" not in episode.ranges:
                 raise ValueError(f"{episode.borrower_id} grants a good ending without a range.")
@@ -775,8 +917,17 @@ def validate_scripts(episodes: tuple[BorrowerEpisode, ...] = EPISODES) -> None:
         option.ending == "good" for branch in dorian.branches.values() for option in branch.options
     ):
         raise ValueError("Dorian must not have a good ending.")
-    if dorian.branches["b2a"].options[0].ending != "middle" or dorian.branches["b2c"].options[0].ending != "bad":
-        raise ValueError("Dorian's documented exceptions drifted.")
+    expected_dorian = {
+        "b2a_realistic": "middle", "b2a_lumpsum": "bad", "b2a_hidden": "middle",
+        "b2b_exact": "middle", "b2b_vague": "bad", "b2b_hidden": "middle",
+        "b2c_soften": "middle", "b2c_press": "bad", "b2c_hidden": "middle",
+    }
+    actual_dorian = {item.option_id: item.ending for branch in dorian.branches.values() for item in branch.options}
+    if actual_dorian != expected_dorian:
+        raise ValueError("Dorian's endings drifted from the approved rule (never good; B2C soften/hidden middle).")
+    elara = EPISODES_BY_ID["elara-vance"]
+    if "silk_deposit" not in elara.questions[1].flags:
+        raise ValueError("Elara's silk-deposit evidence must be unlocked by q2.")
 
 
 validate_scripts()

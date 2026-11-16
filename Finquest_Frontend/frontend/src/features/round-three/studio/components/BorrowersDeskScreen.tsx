@@ -420,7 +420,7 @@ export default function BorrowersDeskScreen({
               ·
             </span>
             <span className="text-[#c9a45c] font-semibold">
-              {totalOutstandingGalleons.toLocaleString()} G at stake
+              {totalOutstandingGalleons.toLocaleString()} G Day-15 balance at stake
             </span>
           </div>
 

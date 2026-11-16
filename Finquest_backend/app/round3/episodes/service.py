@@ -7,9 +7,6 @@ from uuid import UUID
 
 from fastapi import HTTPException
 
-from app.round3.borrowers.catalog import BORROWERS_BY_ID
-from app.round3.borrowers.engine import score_session
-from app.round3.borrowers.models import Agreement, FormalOffer, Session
 from app.round3.borrowers.money import money
 from app.round3.episodes.capacity import CAPACITY_VERSION, recovery_capacity
 from app.round3.episodes.engine import (
@@ -19,40 +16,22 @@ from app.round3.episodes.engine import (
     ask,
     assert_public_safe,
     choose,
+    migrate_unsettled_run,
+    needs_migration,
     new_episode,
+    pinned_score_version,
     proceed,
     public_view,
     script_for,
 )
 from app.round3.episodes.formula import day15_outstanding, payments_received
+from app.round3.episodes.scoring import score_episode
 from app.round3.episodes.stories import EPISODES_BY_ID
 
 
 def compatibility_score(run: EpisodeRun) -> Decimal:
-    """Existing 50/30/20 scorer, fed only the immediate recovery. No new weights."""
-    if run.recovered_amount is None or run.ending_type is None:
-        return money(0)
-    borrower = BORROWERS_BY_ID[run.borrower_id]
-    from app.round3.borrowers.engine import scale_borrower
-
-    scaled = scale_borrower(borrower, run.initial_outstanding)
-    ending = {"good": "positive", "middle": "neutral", "bad": "negative"}[run.ending_type]
-    recovered = money(run.recovered_amount)
-    session = Session(
-        session_id=run.episode_id,
-        team_id=run.team_id,
-        borrower_id=run.borrower_id,
-        status="accepted",
-        scene_id="settled",
-        trust=50,
-        resistance=40,
-        disclosure=40,
-        settlement_willingness=50,
-        narrative_ending=ending,
-        agreement=Agreement("formal_offer", recovered, recovered, ending),
-        offer=FormalOffer(recovered, recovered, money(0), 0, None, "accepted"),
-    )
-    return score_session(scaled, session).final_score
+    """Score under the version pinned to this episode (stored in compatibility_score)."""
+    return score_episode(run, pinned_score_version(run))
 
 
 class EpisodeService:
@@ -115,6 +94,7 @@ class EpisodeService:
             self.store.lock(borrower_id)
             existing = self.store.load(borrower_id)
             if existing is not None:
+                self._migrate(existing)
                 return self._view(existing)
             contract = self.store.funded_contract(borrower_id)
             if contract is None:
@@ -136,9 +116,19 @@ class EpisodeService:
                 outstanding=outstanding,
                 capacity=capacity,
                 capacity_version=CAPACITY_VERSION,
+                route=contract.route_status,
             )
             self.store.save(run)
             return self._view(run)
+
+    def _migrate(self, run: EpisodeRun, save: bool = True) -> None:
+        """Explicit migration of an unsettled episode before any action (MIGRATION_POLICY)."""
+        if not needs_migration(run):
+            return
+        contract = self.store.funded_contract(run.borrower_id)
+        route = contract.route_status if contract is not None else "unknown"
+        if migrate_unsettled_run(run, route) and save:
+            self.store.save(run)
 
     def _mutate(self, borrower_id: str, action, settle: bool = False) -> dict:
         script_for(borrower_id)
@@ -150,6 +140,7 @@ class EpisodeService:
             if run.team_id != self.store.team_id():
                 raise EpisodeError(404, "This negotiation belongs to another team.")
             before_credited = run.cash_credited
+            self._migrate(run, save=False)
             action(run)
             if settle and run.current_state == SETTLED and not before_credited:
                 run.compatibility_score = compatibility_score(run)
@@ -173,6 +164,7 @@ def contract_from_mapping(row: dict) -> "FundedContract":
         annual_interest_rate=rate,
         duration_months=row.get("duration_months"),
         payments_received=paid,
+        route_status=row.get("route_status") or "unknown",
     )
 
 
@@ -185,10 +177,15 @@ class FundedContract:
         annual_interest_rate: Decimal,
         duration_months: int | None,
         payments_received: Decimal,
+        route_status: str = "unknown",
     ) -> None:
+        if route_status not in {"restricted", "clear", "unknown"}:
+            raise ValueError(f"Unknown route status {route_status!r}.")
         self.borrower_id = borrower_id
         self.contract_id = contract_id
         self.principal = money(principal)
         self.annual_interest_rate = Decimal(str(annual_interest_rate))
         self.duration_months = duration_months
         self.payments_received = money(payments_received)
+        # Server-only Round 2 organizer truth. "unknown" is never treated as clear.
+        self.route_status = route_status

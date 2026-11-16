@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { financeApi } from "@/lib/api/client";
+import { episodeApi, financeApi } from "@/lib/api/client";
 import {
   clearUnlockState,
   contractsFromHandoff,
   filterBorrowersByUnlock,
   persistUnlockState,
   requiredBorrowerCount,
+  withDay15Balances,
   type BorrowerContract,
   type Round2Handoff,
 } from "./studio/round2-bridge";
@@ -45,7 +46,14 @@ export function useRound2Bridge(active: boolean): Round2BridgeState {
     setError("");
     try {
       const payload = (await financeApi.handoff()) as Round2Handoff;
-      const contracts = contractsFromHandoff(payload);
+      // Round 2 sends the full contractual repayment; Round 3 negotiates the Day-15 balance.
+      const serverBalances = await episodeApi
+        .list()
+        .then((list) =>
+          Object.fromEntries(list.borrowers.map((item) => [item.borrower_id, Number(item.outstanding)])),
+        )
+        .catch(() => null);
+      const contracts = withDay15Balances(contractsFromHandoff(payload), serverBalances);
       persistUnlockState(contracts);
       setHandoff(payload);
       setCachedContracts(contracts);

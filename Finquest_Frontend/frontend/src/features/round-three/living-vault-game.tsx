@@ -963,6 +963,12 @@ export function LivingVaultGame() {
         pointsIncomplete={summary != null && !summary.overall_complete}
       />
 
+      {game.isSandbox ? (
+        <div role="status" className="r3-parchment-notice r3-alert-notice" data-testid="round3-sandbox-banner">
+          <strong>Sandbox — not a live competition session.</strong> {game.notice}
+        </div>
+      ) : null}
+
       {/* SCREEN 1: Crisis Alert (Night Desk) */}
       {screen.view === "alert" && (
         <ScreenCrisisAlert

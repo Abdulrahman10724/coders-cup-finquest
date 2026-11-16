@@ -12,7 +12,45 @@ import {
   type Question,
 } from '../data/borrowerEpisodes';
 import { writeBorrowerResult } from '../state/borrowerResults';
-import { episodeApi, type EpisodeView } from '@/lib/api/client';
+import { ApiError, episodeApi, type EpisodeView } from '@/lib/api/client';
+
+/** Turn a failed open() into a specific, participant-safe screen message. */
+function describeLoadFailure(reason: unknown): { title: string; message: string; retryable: boolean } {
+  if (reason instanceof ApiError) {
+    if (reason.status === 404) {
+      return {
+        title: 'Borrower Not Funded',
+        message: 'This borrower was not funded by your Round 2 contract, so there is no negotiation to open.',
+        retryable: false,
+      };
+    }
+    if (reason.status === 401 || reason.status === 403) {
+      return {
+        title: 'Round 3 Not Available',
+        message: reason.message || 'Your team cannot open Round 3 negotiations right now.',
+        retryable: false,
+      };
+    }
+    if (reason.status === 0 || reason.status === 408 || reason.status >= 500) {
+      return { title: 'Connection Problem', message: reason.message, retryable: true };
+    }
+    return { title: 'Negotiation Unavailable', message: reason.message, retryable: true };
+  }
+  return { title: 'Negotiation Unavailable', message: 'The negotiation could not be opened.', retryable: true };
+}
+
+/** Message for a failed action; the conversation stays on screen. */
+function describeActionFailure(reason: unknown, fallback: string): string {
+  if (reason instanceof ApiError) {
+    if (reason.code === 'TREASURY_SESSION_MISSING') return reason.message;
+    if (reason.status === 409) return `${reason.message} The negotiation has been refreshed from the bank's records.`;
+    if (reason.status === 0 || reason.status === 408) {
+      return `${reason.message} The negotiation was refreshed so nothing is sent twice; check the latest state before trying again.`;
+    }
+    return reason.message || fallback;
+  }
+  return fallback;
+}
 
 const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 
@@ -240,7 +278,11 @@ export default function BorrowerEpisodeScreen({
   const borrowerList = borrowersProp ?? [];
   const borrower = borrowerList.find((b) => b.slug === slug) ?? null;
   const [serverView, setServerView] = useState<EpisodeView | null>(null);
-  const [serverError, setServerError] = useState('');
+  // A failed open() replaces the screen; a failed action never does.
+  const [loadFailure, setLoadFailure] = useState<ReturnType<typeof describeLoadFailure> | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [pending, setPending] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [serverReady, setServerReady] = useState(false);
   const episode = useMemo(
     () => (serverView ? viewToEpisode(serverView) : null),
@@ -251,7 +293,8 @@ export default function BorrowerEpisodeScreen({
   useEffect(() => {
     let cancelled = false;
     setServerReady(false);
-    setServerError('');
+    setLoadFailure(null);
+    setActionError('');
     setServerView(null);
     episodeApi
       .open(slug)
@@ -259,9 +302,7 @@ export default function BorrowerEpisodeScreen({
         if (!cancelled) setServerView(view);
       })
       .catch((reason: unknown) => {
-        if (!cancelled) {
-          setServerError(reason instanceof Error ? reason.message : 'The negotiation could not be opened.');
-        }
+        if (!cancelled) setLoadFailure(describeLoadFailure(reason));
       })
       .finally(() => {
         if (!cancelled) setServerReady(true);
@@ -269,7 +310,36 @@ export default function BorrowerEpisodeScreen({
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, loadAttempt]);
+
+  /**
+   * Run one server action. Only one runs at a time. On failure the conversation stays,
+   * the message is shown, and the authoritative state is re-read (open() is idempotent),
+   * so a timed-out settlement is never blindly sent a second time.
+   */
+  const runAction = (
+    request: () => Promise<EpisodeView>,
+    fallback: string,
+    onSuccess?: (view: EpisodeView) => void,
+  ) => {
+    if (pending) return;
+    setPending(true);
+    setActionError('');
+    request()
+      .then((view) => {
+        setServerView(view);
+        onSuccess?.(view);
+      })
+      .catch((reason: unknown) => {
+        setSubMode({ kind: 'beat' });
+        setActionError(describeActionFailure(reason, fallback));
+        return episodeApi
+          .open(slug)
+          .then(setServerView)
+          .catch(() => undefined);
+      })
+      .finally(() => setPending(false));
+  };
 
   // Shared timestamp-based countdown (same deadline constant & storage key as dashboard & desk)
   const [deadlineTimestamp] = useState<number>(() => {
@@ -468,23 +538,19 @@ export default function BorrowerEpisodeScreen({
       mood: serverView.dialogue.mood,
     }));
     if (serverView.can_proceed) {
-      void episodeApi.proceed(slug).then(setServerView).catch((reason: unknown) => {
-        setServerError(reason instanceof Error ? reason.message : 'The interview could not continue.');
-      });
+      runAction(() => episodeApi.proceed(slug), 'The interview could not continue.');
     }
   };
 
   const handleSelectChoice = (choice: Choice) => {
-    if (!serverView || isTyping) return;
+    if (!serverView || isTyping || pending) return;
     setSkipQuestionsTyping(false);
     setSubMode({
       kind: 'envoy_quote',
       quotedText: choice.text,
       nextBeatId: 'live',
     });
-    void episodeApi.choose(slug, choice.id).then(setServerView).catch((reason: unknown) => {
-      setServerError(reason instanceof Error ? reason.message : 'That response was rejected.');
-    });
+    runAction(() => episodeApi.choose(slug, choice.id), 'That response could not be recorded.');
   };
 
   const handleAdvanceDialogueBox = () => {
@@ -530,22 +596,19 @@ export default function BorrowerEpisodeScreen({
   };
 
   const handleAskQuestion = (q: Question) => {
-    if (!serverView) return;
+    if (!serverView || pending) return;
     if (serverView.questions.some((item) => item.id === q.id && item.asked)) return;
     if (serverView.questions_remaining <= 0) return;
 
     setQuestionDrawerOpen(false);
     setSkipQuestionsTyping(false);
-    void episodeApi.ask(slug, q.id).then((next) => {
-      const answer = [...next.history].reverse().find((item) => item.kind === 'borrower');
-      setServerView(next);
+    runAction(() => episodeApi.ask(slug, q.id), 'That question could not be asked.', (next) => {
+      const answer = next.history.find((item) => item.id === `answer-${q.id}`);
       setSubMode({
         kind: 'question_answer',
         questionText: q.text,
         answerText: answer?.text ?? '',
       });
-    }).catch((reason: unknown) => {
-      setServerError(reason instanceof Error ? reason.message : 'That question was rejected.');
     });
   };
 
@@ -622,16 +685,25 @@ export default function BorrowerEpisodeScreen({
     );
   }
 
-  if (!borrower || serverError || !episode || !currentBeat) {
+  if (!borrower || loadFailure || !episode || !currentBeat) {
     return (
       <div className="r3-episode-scope h-screen w-full overflow-hidden flex flex-col items-center justify-center px-6 text-center gap-5">
         <p className="r3-cinzel text-[22px] tracking-[0.1em] text-[#f1e4c3] uppercase">
-          Borrower Dossier Not Found
+          {loadFailure?.title ?? 'Borrower Not Funded'}
         </p>
         <p className="r3-garamond text-[18px] text-[#f1e4c3]/80">
-          {serverError ||
+          {loadFailure?.message ??
             'This borrower is not unlocked for your team. Only positively funded Round 2 loans can be opened in Round 3.'}
         </p>
+        {loadFailure?.retryable ? (
+          <button
+            type="button"
+            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+            className="r3-cinzel text-[16px] font-semibold tracking-[0.14em] uppercase px-6 py-2.5 bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 cursor-pointer"
+          >
+            Retry
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => navigate('/round-3/borrowers')}
@@ -735,7 +807,7 @@ export default function BorrowerEpisodeScreen({
         {/* Right: OUTSTANDING {amount} + Countdown */}
         <div className="flex items-center gap-6 shrink-0">
           <div className="r3-cinzel r3-tabular text-[16px] font-semibold tracking-[0.12em] text-[#c9a45c] uppercase whitespace-nowrap">
-            OUTSTANDING {serverView ? galleonsLabel(serverView.outstanding) : borrower.amount}
+            DAY-15 BALANCE {serverView ? galleonsLabel(serverView.outstanding) : borrower.amount}
           </div>
 
           <span className="h-4 w-px bg-[#c9a45c]/30 shrink-0" aria-hidden="true" />
@@ -754,6 +826,21 @@ export default function BorrowerEpisodeScreen({
           3. STAGE CONTENT (Fits 1366x768 and 1920x1080 with zero page scroll)
           ==================================================================== */}
       <main className="relative z-10 flex-1 min-h-0 w-full flex flex-col justify-between overflow-hidden">
+        {actionError ? (
+          <div
+            role="alert"
+            className="absolute left-1/2 top-3 z-30 -translate-x-1/2 w-full max-w-[760px] border border-[#c9a45c] bg-[#140e0a]/95 px-5 py-3 flex items-start justify-between gap-4"
+          >
+            <p className="r3-garamond text-[17px] text-[#f1e4c3]">{actionError}</p>
+            <button
+              type="button"
+              onClick={() => setActionError('')}
+              className="r3-cinzel text-[14px] tracking-[0.12em] text-[#c9a45c] hover:text-[#f1e4c3] uppercase cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
         {/* ------------------------------------------------------------------
             STAGE A: OPENING PARCHMENT LETTER (Unchanged borrower.letter text)
             ------------------------------------------------------------------ */}
@@ -976,7 +1063,7 @@ export default function BorrowerEpisodeScreen({
                   GRINGOTTS EMERGENCY TREASURY · COVENANT OF SETTLEMENT
                 </span>
                 <span className="r3-cinzel r3-tabular text-[16px] text-[#f1e4c3]/80">
-                  FACILITY: {serverView ? galleonsLabel(serverView.outstanding) : borrower.amount}
+                  DAY-15 BALANCE: {serverView ? galleonsLabel(serverView.outstanding) : borrower.amount}
                 </span>
               </div>
 
@@ -1064,7 +1151,7 @@ export default function BorrowerEpisodeScreen({
                     backgroundColor: 'rgba(14, 10, 8, 0.92)',
                   }}
                 >
-                  SETTLED · {totalSettledGalleons.toLocaleString()} G of {borrower.amount}
+                  SETTLED · {totalSettledGalleons.toLocaleString()} G of {serverView ? galleonsLabel(serverView.outstanding) : borrower.amount}
                 </div>
               </div>
 
