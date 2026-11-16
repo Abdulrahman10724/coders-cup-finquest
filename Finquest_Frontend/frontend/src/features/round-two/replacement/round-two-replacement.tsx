@@ -1285,6 +1285,12 @@ export default function App() {
             onBackToCouncil={handleBackToCouncil}
             onSealPortfolio={handleSealPortfolio}
             sealError={saveError}
+            sealBlockedMessage={
+              bootstrap.sealing && !bootstrap.sealing.available
+                ? bootstrap.sealing.message ??
+                  "Round 2 content is not ready for sealing. Ask the organizer to publish the current scenario."
+                : null
+            }
             round3Access={round3Access}
             round3AccessStatus={
               round3AccessStatus === "idle" && gameState.portfolioSealed

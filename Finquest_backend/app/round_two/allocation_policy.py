@@ -28,6 +28,19 @@ def _unsupported() -> HTTPException:
     })
 
 
+def sealing_availability(
+    public: Mapping[str, Any],
+    private_payload: Mapping[str, Any] | None,
+    borrower_keys: Iterable[str],
+) -> dict[str, Any]:
+    """Participant-safe readiness flag: no benchmarks or truth are exposed."""
+    try:
+        require_active_scoring_content(public, private_payload, borrower_keys)
+    except HTTPException as exc:
+        return {"available": False, **exc.detail}
+    return {"available": True, "code": None, "message": None}
+
+
 def require_active_scoring_content(
     public: Mapping[str, Any],
     private_payload: Mapping[str, Any] | None,

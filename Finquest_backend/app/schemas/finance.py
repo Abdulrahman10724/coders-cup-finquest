@@ -179,12 +179,20 @@ class RoundTwoSession(BaseModel):
     server_now: datetime
 
 
+class SealingAvailability(BaseModel):
+    """Whether the published content can be sealed; never includes private data."""
+    available: bool
+    code: str | None = None
+    message: str | None = None
+
+
 class RoundTwoBootstrap(BaseModel):
     schema_version: Literal["round2-bootstrap-v1"] = "round2-bootstrap-v1"
     scenario: FinancialScenario
     session: RoundTwoSession
     draft: FinancialDraft
     contract: LoanContract | None = None
+    sealing: SealingAvailability | None = None
 
 
 class HandoffBorrower(BaseModel):
