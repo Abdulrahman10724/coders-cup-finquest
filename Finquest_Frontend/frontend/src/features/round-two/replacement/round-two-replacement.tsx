@@ -26,7 +26,18 @@ import { MaraudersMapScreen } from "./components/MaraudersMapScreen";
 import { DecisionSlipScreen } from "./components/DecisionSlipScreen";
 import { TreasuryScreen } from "./components/TreasuryScreen";
 import { roundTwoApi } from "./round-two-api";
-import { ApiError, apiRequest, isUncertainApiFailure } from "@/lib/api/client";
+import {
+  clearDraftBackup,
+  readDraftBackup,
+  shouldRestoreBackup,
+  writeDraftBackup,
+} from "./lib/draftBackup";
+import {
+  ApiError,
+  ROUND_ACCESS_CHANGED_EVENT,
+  apiRequest,
+  isUncertainApiFailure,
+} from "@/lib/api/client";
 import type { RoundAccessState } from "@/types/api";
 
 function getCurrentHHMM(): string {
@@ -111,6 +122,13 @@ export default function App() {
   const autosaveTimerRef = useRef<number | null>(null);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const finalizeKeyRef = useRef<string | null>(null);
+  /** Latest on-screen state, and the exact state object last confirmed by the server. */
+  const latestStateRef = useRef<GameState | null>(null);
+  const lastSavedStateRef = useRef<GameState | null>(null);
+  /** Set after sealing a slip so it is persisted without the autosave debounce. */
+  const immediateSaveRef = useRef(false);
+  const draftIdRef = useRef<string | null>(null);
+  const [sealStage, setSealStage] = useState("");
   const borrowers = useMemo(
     () =>
       bootstrap?.scenario.public_content.borrowers.map(
@@ -132,10 +150,29 @@ export default function App() {
           (item) => item.context,
         );
         revisionRef.current = data.draft.revision;
-        skipAutosaveRef.current = true;
+        draftIdRef.current = data.draft.id;
         hydratedRef.current = true;
+        // Reload safety: edits that never reached the server (e.g. the page was
+        // reloaded during a slow save) are restored from this device and re-saved.
+        const backup = data.contract ? null : readDraftBackup(data.draft.id);
+        if (data.contract) clearDraftBackup(data.draft.id);
+        if (shouldRestoreBackup(backup, data.draft.revision)) {
+          skipAutosaveRef.current = false;
+          immediateSaveRef.current = true;
+          setBootstrap(data);
+          setGameState(
+            restoreServerState(scenarios, {
+              ...data,
+              draft: { ...data.draft, interface_state: { game_state: backup.state } },
+            }),
+          );
+          return;
+        }
+        skipAutosaveRef.current = true;
         setBootstrap(data);
-        setGameState(restoreServerState(scenarios, data));
+        const restored = restoreServerState(scenarios, data);
+        lastSavedStateRef.current = restored;
+        setGameState(restored);
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted)
@@ -180,6 +217,8 @@ export default function App() {
   useEffect(() => {
     // Status reads as "checking" until this resolves (see the TreasuryScreen prop).
     if (!contractSealed) return;
+    // Dashboard and navigation pick up the new progression without a reload.
+    window.dispatchEvent(new Event(ROUND_ACCESS_CHANGED_EVENT));
     requestRound3Access().then(applyRound3Access, () => applyRound3Access(null));
   }, [applyRound3Access, contractSealed, requestRound3Access]);
 
@@ -279,44 +318,90 @@ export default function App() {
             scenario_version: bootstrap?.scenario.content_version,
           });
           revisionRef.current = saved.revision;
+          lastSavedStateRef.current = state;
+          const draftId = draftIdRef.current;
+          if (draftId) {
+            const latest = latestStateRef.current;
+            // Keep the local copy only while newer edits are still unsaved.
+            writeDraftBackup(draftId, {
+              baseRevision: saved.revision,
+              dirty: Boolean(latest && latest !== state),
+              state: latest ?? state,
+            });
+          }
           if (mountedRef.current) setSaveError("");
           return saved;
     },
     [borrowers, bootstrap?.scenario.content_version],
   );
 
-  const persistState = useCallback(
-    (state: GameState) => enqueueWrite(() => saveSnapshot(state)),
+  /**
+   * Autosave one snapshot. A stale revision (DRAFT_CONFLICT) or an uncertain
+   * failure (timeout / network / 5xx — the write may have committed) is
+   * reconciled against the server's current revision and retried once, so a
+   * single slow save can never block every later save.
+   */
+  const autosave = useCallback(
+    (snapshot: GameState) =>
+      enqueueWrite(async () => {
+        if (latestStateRef.current !== snapshot) return; // a newer snapshot will save
+        try {
+          await saveSnapshot(snapshot);
+          return;
+        } catch (reason) {
+          const recoverable =
+            (reason instanceof ApiError && reason.code === "DRAFT_CONFLICT") ||
+            isUncertainApiFailure(reason);
+          if (!recoverable) throw reason;
+        }
+        const server = await freshBootstrap();
+        if (server.contract) {
+          if (mountedRef.current) window.location.reload();
+          return;
+        }
+        revisionRef.current = server.draft.revision;
+        await saveSnapshot(latestStateRef.current ?? snapshot);
+      }),
     [enqueueWrite, saveSnapshot],
   );
 
   useEffect(() => {
+    if (gameState) latestStateRef.current = gameState;
     if (!hydratedRef.current || !gameState || !bootstrap || gameState.portfolioSealed) return;
     if (sealingRef.current) return;
     if (skipAutosaveRef.current) {
       skipAutosaveRef.current = false;
       return;
     }
+    // Local safety copy first: survives a reload even if the network save is slow.
+    writeDraftBackup(bootstrap.draft.id, {
+      baseRevision: revisionRef.current,
+      dirty: true,
+      state: gameState,
+    });
     const snapshot = gameState;
+    const delay = immediateSaveRef.current ? 0 : 800;
+    immediateSaveRef.current = false;
     autosaveTimerRef.current = window.setTimeout(() => {
       if (sealingRef.current) return;
-      void persistState(snapshot).catch((reason: unknown) =>
+      void autosave(snapshot).catch((reason: unknown) => {
+        if (!mountedRef.current) return;
         setSaveError(
           reason instanceof ApiError
-            ? reason.message
+            ? `Draft not saved: ${reason.message}`
             : reason instanceof Error
-              ? reason.message
-              : "Draft save failed. Reload the official draft before continuing.",
-        ),
-      );
-    }, 800);
+              ? `Draft not saved: ${reason.message}`
+              : "Draft save failed. Your changes are kept on this device; they will be saved when the connection recovers.",
+        );
+      });
+    }, delay);
     return () => {
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
       }
     };
-  }, [bootstrap, gameState, persistState]);
+  }, [autosave, bootstrap, gameState]);
 
   if (!gameState || !bootstrap) {
     return (
@@ -794,10 +879,12 @@ export default function App() {
     });
   };
 
-  const handleSaveSlip = () => {
+  const handleSaveSlip = (borrowerId?: string) => {
     const nowHHMM = getCurrentHHMM();
+    // A sealed slip is persisted right away rather than after the autosave debounce.
+    immediateSaveRef.current = true;
     setGameState((prev) => {
-      const bId = prev.activeBorrowerId;
+      const bId = borrowerId ?? prev.activeBorrowerId;
       const bState = prev.borrowers[bId];
       const scenario = borrowers.find((b) => b.id === bId);
       const allocNum = bState.isRejected
@@ -974,6 +1061,7 @@ export default function App() {
             : prev,
         );
         setSaveError("");
+        if (draftIdRef.current) clearDraftBackup(draftIdRef.current);
         // Round 3 access refreshes via the contract effect, independently of sealing.
       };
 
@@ -989,7 +1077,22 @@ export default function App() {
           ),
         );
         setSaveError("");
+        if (data.contract) clearDraftBackup(data.draft.id);
         // Round 3 access refreshes via the contract effect, independently of sealing.
+      };
+
+      /** After an uncertain finalize the server may still be committing: ask a few times. */
+      const findSealedContract = async (): Promise<RoundTwoBootstrap | null> => {
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 3_000));
+          try {
+            const data = await freshBootstrap();
+            if (data.contract) return data;
+          } catch {
+            /* keep checking */
+          }
+        }
+        return null;
       };
 
       type SealOutcome =
@@ -1003,7 +1106,13 @@ export default function App() {
         // 1. Persist exactly the decisions on screen and obtain a confirmed revision.
         let confirmedRevision: number | null = null;
         try {
-          confirmedRevision = (await saveSnapshot(sealedState)).revision;
+          if (lastSavedStateRef.current === sealedState && revisionRef.current >= 1) {
+            // Exactly these decisions are already saved: skip a redundant round trip.
+            confirmedRevision = revisionRef.current;
+          } else {
+            setSealStage("Saving your final decisions…");
+            confirmedRevision = (await saveSnapshot(sealedState)).revision;
+          }
         } catch (saveReason) {
           const conflict =
             saveReason instanceof ApiError && saveReason.code === "DRAFT_CONFLICT";
@@ -1050,6 +1159,7 @@ export default function App() {
         if (finalizeKeyRef.current === null) {
           finalizeKeyRef.current = crypto.randomUUID();
         }
+        setSealStage("Sealing the contract and recording your Round 2 submission…");
         try {
           const receipt = await roundTwoApi.finalize({
             idempotency_key: finalizeKeyRef.current,
@@ -1075,16 +1185,9 @@ export default function App() {
           }
           if (isUncertainApiFailure(finalizeReason)) {
             // The request may have committed: ask the server before any retry.
-            try {
-              const data = await freshBootstrap();
-              if (data.contract) return { kind: "restored", data };
-            } catch {
-              return {
-                kind: "failed",
-                message:
-                  "We could not confirm whether the portfolio was sealed. Check your connection and select Seal again — retrying is safe.",
-              };
-            }
+            setSealStage("Confirming the seal with the server…");
+            const data = await findSealedContract();
+            if (data) return { kind: "restored", data };
             return {
               kind: "failed",
               message:
@@ -1111,6 +1214,7 @@ export default function App() {
       setSaveError(outcome.message);
       return false;
     } catch (reason) {
+      setSealStage("");
       const message =
         reason instanceof ApiError
           ? reason.code === "DRAFT_CONFLICT"
@@ -1122,6 +1226,7 @@ export default function App() {
       setSaveError(message);
       return false;
     } finally {
+      setSealStage("");
       sealingRef.current = false;
     }
   };
@@ -1285,6 +1390,7 @@ export default function App() {
             onBackToCouncil={handleBackToCouncil}
             onSealPortfolio={handleSealPortfolio}
             sealError={saveError}
+            sealProgress={sealStage}
             sealBlockedMessage={
               bootstrap.sealing && !bootstrap.sealing.available
                 ? bootstrap.sealing.message ??

@@ -34,6 +34,8 @@ interface TreasuryScreenProps {
   sealError?: string;
   /** Set when the server reports the published content cannot be sealed yet. */
   sealBlockedMessage?: string | null;
+  /** Human-readable step of the seal in progress (slow connections can take a while). */
+  sealProgress?: string;
   round3Access?: { can_access: boolean } | null;
   round3AccessStatus?: 'idle' | 'checking' | 'granted' | 'locked' | 'error';
   onRetryRound3Access?: () => void;
@@ -129,6 +131,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   onSealPortfolio,
   sealError = '',
   sealBlockedMessage = null,
+  sealProgress = '',
   round3Access = null,
   round3AccessStatus = 'idle',
   onRetryRound3Access,
@@ -718,6 +721,11 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
               <span className="font-serif-cinzel text-[13px] font-bold uppercase tracking-wider text-[#D9B45F]">
                 Sealing...
               </span>
+              {sealProgress ? (
+                <span role="status" aria-live="polite" className="max-w-[260px] text-[12px] text-[#F3EEE2]">
+                  {sealProgress}
+                </span>
+              ) : null}
             </div>
           )}
 

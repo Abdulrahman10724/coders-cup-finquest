@@ -34,6 +34,7 @@ const bootstrap = {
 
 describe("Round 2 replacement frontend", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     vi.mocked(roundTwoApi.bootstrap).mockReset();
     vi.mocked(roundTwoApi.saveDraft).mockReset();
     vi.mocked(roundTwoApi.finalize).mockReset();
@@ -283,7 +284,8 @@ describe("Round 2 replacement frontend", () => {
       if (attempt === 1) throw makeError();
       return receipt();
     });
-    expect(await screen.findAllByText(/select Seal again to retry/i)).not.toHaveLength(0);
+    // The server is asked several times (it may still be committing) before a retry is offered.
+    expect(await screen.findAllByText(/select Seal again to retry/i, {}, { timeout: 20000 })).not.toHaveLength(0);
     expect(screen.queryByText("Sealing...")).not.toBeInTheDocument();
     // The authoritative status was queried before offering a retry.
     expect(vi.mocked(roundTwoApi.bootstrap).mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -292,7 +294,7 @@ describe("Round 2 replacement frontend", () => {
     expect(await screen.findAllByText(/PORTFOLIO SEALED/)).not.toHaveLength(0);
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBe(keys[1]);
-  });
+  }, 30000);
 
   it("restores the sealed state when a timed-out finalize actually committed", async () => {
     await openSealConfirm(async () => {
@@ -382,11 +384,13 @@ describe("Round 2 replacement frontend", () => {
     releaseFirst();
     expect(await screen.findAllByText(/PORTFOLIO SEALED/)).not.toHaveLength(0);
     expect(maxActive).toBe(1);
-    // Finalize used the revision confirmed by the final save, not the stale autosave.
-    expect(vi.mocked(roundTwoApi.finalize).mock.calls[0][0].expected_revision).toBe(3);
+    // The autosave already confirmed exactly this state, so the seal reuses its
+    // revision instead of sending a redundant second save.
+    expect(call).toBe(1);
+    expect(vi.mocked(roundTwoApi.finalize).mock.calls[0][0].expected_revision).toBe(2);
   });
 
-  it("reconciles a DRAFT_CONFLICT on the final save against the server revision", async () => {
+  it("reconciles a DRAFT_CONFLICT on autosave against the server revision, then seals with it", async () => {
     let call = 0;
     const revisions: Array<number | undefined> = [];
     const gameState = sealedRejectedPortfolio();
@@ -405,10 +409,14 @@ describe("Round 2 replacement frontend", () => {
     vi.mocked(roundTwoApi.finalize).mockResolvedValue(receipt() as never);
     render(<RoundTwoReplacement />);
     await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i });
+    fireEvent.click(screen.getByRole("button", { name: /More options: Treasury and Settings/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Treasury/i }));
+    await waitFor(() => expect(call).toBe(2), { timeout: 3000 });
+    expect(revisions).toEqual([1, 7]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i }));
     fireEvent.click(screen.getByRole("button", { name: /Confirm & Seal Portfolio/i }));
     expect(await screen.findAllByText(/PORTFOLIO SEALED/)).not.toHaveLength(0);
-    expect(revisions.at(-1)).toBe(7);
     expect(vi.mocked(roundTwoApi.finalize).mock.calls[0][0].expected_revision).toBe(8);
   });
 

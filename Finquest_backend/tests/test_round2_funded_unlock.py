@@ -60,16 +60,18 @@ class FakeBridgeConnection:
             return _Result([])
 
         if "insert into public.round3_team_loan_overrides" in text:
-            team_id, borrower_id, outstanding, disbursed = params[:4]
-            self.overrides[(team_id, borrower_id)] = {
-                "outstanding_balance": outstanding,
-                "original_disbursed_amount": disbursed,
-                "source": "round2_import",
-            }
+            team_id, borrower_ids, outstandings, disbursed = params[:4]
+            for borrower_id, outstanding, amount in zip(borrower_ids, outstandings, disbursed):
+                self.overrides[(team_id, borrower_id)] = {
+                    "outstanding_balance": outstanding,
+                    "original_disbursed_amount": amount,
+                    "source": "round2_import",
+                }
             return _Result([])
 
         if "insert into public.round3_borrower_assignments" in text:
-            self.assignments.add((params[0], params[1]))
+            for borrower_id in params[1]:
+                self.assignments.add((params[0], borrower_id))
             return _Result([])
 
         if "from public.round3_borrower_sessions" in text:
@@ -77,11 +79,13 @@ class FakeBridgeConnection:
             return _Result([{"ok": 1}] if key in self.sessions else [])
 
         if "delete from public.round3_borrower_assignments" in text:
-            self.assignments.discard((params[0], params[1]))
+            for borrower_id in params[1]:
+                self.assignments.discard((params[0], borrower_id))
             return _Result([])
 
         if "delete from public.round3_team_loan_overrides" in text:
-            self.overrides.pop((params[0], params[1]), None)
+            for borrower_id in params[1]:
+                self.overrides.pop((params[0], borrower_id), None)
             return _Result([])
 
         raise AssertionError(f"Unexpected SQL in FakeBridgeConnection: {text}")

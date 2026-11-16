@@ -207,17 +207,45 @@ def sync_team_round2_loans(connection: psycopg.Connection, team_id: UUID) -> dic
         (f"round2-bridge:{team_id}",),
     )
 
+    # Same validation as import_round2_loan, then set-based writes: a constant
+    # number of round trips regardless of how many borrowers were funded.
+    overrides = _CollectingOverrideTarget()
     for record in funded:
-        import_round2_loan(_ConnectionOverrideTarget(connection), record)
+        import_round2_loan(overrides, record)
+    if overrides.rows:
+        connection.execute(
+            """insert into public.round3_team_loan_overrides
+                 (team_id, borrower_id, outstanding_balance, original_disbursed_amount, source)
+               select %s, t.borrower_id, t.outstanding_balance, t.original_disbursed_amount, 'round2_import'
+               from unnest(%s::text[], %s::numeric[], %s::numeric[])
+                 as t(borrower_id, outstanding_balance, original_disbursed_amount)
+               on conflict (team_id, borrower_id) do update set
+                 outstanding_balance = excluded.outstanding_balance,
+                 original_disbursed_amount = excluded.original_disbursed_amount,
+                 source = 'round2_import',
+                 updated_at = now()""",
+            (team_id, [row[0] for row in overrides.rows], [row[1] for row in overrides.rows],
+             [row[2] for row in overrides.rows]),
+        )
         connection.execute(
             """insert into public.round3_borrower_assignments (team_id, borrower_id)
-               values (%s, %s) on conflict do nothing""",
-            (team_id, record.borrower_id),
+               select %s, unnest(%s::text[]) on conflict do nothing""",
+            (team_id, [row[0] for row in overrides.rows]),
         )
 
-    for borrower_id in locked_ids:
+    if locked_ids:
         # Always revoke stale unlock — even if a leftover session exists from testing.
-        _revoke_assignment(connection, team_id, borrower_id)
+        # Sessions, messages, agreements and ledger rows are never deleted.
+        connection.execute(
+            """delete from public.round3_borrower_assignments
+               where team_id = %s and borrower_id = any(%s::text[])""",
+            (team_id, locked_ids),
+        )
+        connection.execute(
+            """delete from public.round3_team_loan_overrides
+               where team_id = %s and borrower_id = any(%s::text[]) and source = 'round2_import'""",
+            (team_id, locked_ids),
+        )
 
     return {
         "synced": not no_contract,
@@ -236,6 +264,16 @@ def sync_team_round2_loans(connection: psycopg.Connection, team_id: UUID) -> dic
             for record in funded
         ],
     }
+
+
+class _CollectingOverrideTarget:
+    """Collects validated overrides so they can be written in one statement."""
+
+    def __init__(self) -> None:
+        self.rows: list[tuple[str, Decimal, Decimal | None]] = []
+
+    def set_override(self, team_id: UUID, borrower_id: str, outstanding, disbursed) -> None:
+        self.rows.append((borrower_id, outstanding, disbursed))
 
 
 class _ConnectionOverrideTarget:

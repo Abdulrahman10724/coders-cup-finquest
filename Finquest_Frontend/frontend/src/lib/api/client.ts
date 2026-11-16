@@ -177,7 +177,14 @@ export const competitionApi = {
   preview: (id: string, offset = 0, limit = 25) => apiRequest<import("@/types/api").DatasetPreview>(`/datasets/${id}/preview?offset=${offset}&limit=${limit}`),
   submissions: () => apiRequest<import("@/types/api").SubmissionsResponse>("/submissions"),
   story: () => apiRequest<import("@/types/api").StoryEvent[]>("/story-events"),
+  roundAccess: (requestedRound: 1 | 2 | 3) =>
+    apiRequest<import("@/types/api").RoundAccessState>(`/round-access?requested_round=${requestedRound}`, {
+      signal: new AbortController().signal,
+    }),
 };
+
+/** Fired after a round is completed so progression-dependent UI refreshes without a reload. */
+export const ROUND_ACCESS_CHANGED_EVENT = "finquest:round-access-changed";
 
 export interface AccountAuthority {
   account_type: "admin" | "participant";

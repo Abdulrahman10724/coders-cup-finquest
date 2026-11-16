@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, authorityApi, competitionApi } from "@/lib/api/client";
+import { ApiError, ROUND_ACCESS_CHANGED_EVENT, authorityApi, competitionApi } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
 import type { MeResponse, RoundAccessState, RoundSummary, StoryEvent } from "@/types/api";
 
@@ -10,6 +10,7 @@ interface CompetitionContextValue {
   me: MeResponse; rounds: RoundSummary[]; messages: StoryEvent[]; activeRound?: RoundSummary;
   roundAccess: RoundAccessState;
   refreshMessages: () => Promise<void>; refreshRounds: () => Promise<void>;
+  refreshRoundAccess: () => Promise<void>;
 }
 const CompetitionContext = createContext<CompetitionContextValue | null>(null);
 
@@ -22,6 +23,10 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
   const refreshMessages = useCallback(async () => setMessages(await competitionApi.story()), []);
   const refreshRounds = useCallback(async () => setRounds(await competitionApi.rounds()), []);
+  const refreshRoundAccess = useCallback(async () => {
+    const access = await competitionApi.roundAccess(3);
+    setRoundAccess(access);
+  }, []);
   const signOut = useCallback(async () => {
     try { sessionStorage.removeItem("finquest-welcome-deadline"); await createClient().auth.signOut({ scope: "local" }); }
     finally { router.replace("/login"); router.refresh(); }
@@ -69,6 +74,15 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshMessages, refreshRounds]);
 
+  // A sealed round changes this team's progression: refresh it immediately.
+  useEffect(() => {
+    const onChanged = () => {
+      void Promise.all([refreshRoundAccess(), refreshRounds()]).catch(() => undefined);
+    };
+    window.addEventListener(ROUND_ACCESS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(ROUND_ACCESS_CHANGED_EVENT, onChanged);
+  }, [refreshRoundAccess, refreshRounds]);
+
   const value = useMemo(() => me && roundAccess ? ({
     me,
     rounds,
@@ -79,8 +93,9 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
       : rounds.find((round) => round.state === "active"),
     refreshMessages,
     refreshRounds,
+    refreshRoundAccess,
   }) : null,
-    [me, rounds, messages, roundAccess, refreshMessages, refreshRounds]);
+    [me, rounds, messages, roundAccess, refreshMessages, refreshRounds, refreshRoundAccess]);
   if (error) return <main className="state-screen"><div className="state-panel"><h1>Vault connection interrupted</h1><p>{error}</p><div className="state-actions"><button className="button button-outline" onClick={() => location.reload()}>Try again</button><button className="button button-ghost" onClick={() => void signOut()}>Sign out</button></div></div></main>;
   if (!value) return <main className="state-screen" aria-busy="true"><div className="vault-loader" aria-hidden="true" /><p>Opening your investigation vault…</p></main>;
   return <CompetitionContext.Provider value={value}>{children}</CompetitionContext.Provider>;

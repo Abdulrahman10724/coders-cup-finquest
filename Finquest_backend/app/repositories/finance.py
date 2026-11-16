@@ -28,6 +28,9 @@ from app.services.evaluator import (
 
 logger = logging.getLogger("finquest.round2.scoring")
 
+# Tables are never dropped at runtime: once seen, skip the per-request lookup.
+_COMPETITION_SCORES_TABLE_SEEN = False
+
 
 class FinanceRepository:
     def __init__(self, connection: psycopg.Connection, user: AuthenticatedUser):
@@ -206,7 +209,7 @@ class FinanceRepository:
             return None
         if draft["content_version_id"] != scenario["content_version_id"]:
             raise HTTPException(409, {"code": "SCENARIO_VERSION_MISMATCH", "message": "The scenario changed after this draft began; an explicit migration is required."})
-        return {**draft, "calculations": self._calculation(scenario, draft["allocations"])}
+        return {**draft, "calculations": self._draft_calculation(scenario, draft["allocations"])}
 
     @staticmethod
     def _json_safe(value):
@@ -257,14 +260,17 @@ class FinanceRepository:
         decisions = [item.model_dump(mode="json") for item in payload_decisions] if payload_decisions is not None else None
         if decisions is not None:
             self._validate_workspace_decisions(scenario, decisions)
+        # A draft is a workspace: in-progress answers and allocations must always
+        # persist. Structural limits are enforced authoritatively at finalization.
         self._validate_investigation_answers(
             scenario,
             getattr(payload, "interface_state", {}),
+            strict=False,
         )
         allocations = payload.allocations
         if decisions is not None:
             allocations = {item["borrower_id"]: Decimal(str(item["allocation"])) for item in decisions}
-        self._calculation(scenario, allocations)
+        calculations = self._draft_calculation(scenario, allocations)
         self.connection.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (f"finance:{team_id}:{scenario['id']}",))
         existing = self.connection.execute(
             "select * from public.financial_decision_drafts where team_id=%s and scenario_id=%s for update",
@@ -283,31 +289,64 @@ class FinanceRepository:
         if payload.expected_revision is not None and (not existing or existing["revision"] != payload.expected_revision):
             raise HTTPException(409, {"code": "DRAFT_CONFLICT", "message": "The team draft was updated elsewhere. Reload before saving."})
         if existing:
-            self.connection.execute(
+            saved = self.connection.execute(
                 """update public.financial_decision_drafts set allocations=%s,justification=%s,
                      evidence_references=%s,decisions=coalesce(%s,decisions),interface_state=%s,
-                     graph_progress=%s,last_saved_by=%s,revision=revision+1,updated_at=now() where id=%s""",
+                     graph_progress=%s,last_saved_by=%s,revision=revision+1,updated_at=now() where id=%s
+                   returning *""",
                 (Jsonb({key: str(value) for key, value in allocations.items()}), payload.justification,
                  Jsonb([str(value) for value in payload.evidence_references]), Jsonb(decisions) if decisions is not None else None,
                  Jsonb(getattr(payload, "interface_state", {})), Jsonb(getattr(payload, "graph_progress", {})),
                  self.user.id, existing["id"]),
-            )
+            ).fetchone()
         else:
-            self.connection.execute(
+            saved = self.connection.execute(
                 """insert into public.financial_decision_drafts
                    (team_id,scenario_id,content_version_id,allocations,justification,evidence_references,
                     decisions,interface_state,graph_progress,last_saved_by)
-                   values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                   values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *""",
                 (team_id, scenario["id"], scenario["content_version_id"],
                  Jsonb({key: str(value) for key, value in allocations.items()}), payload.justification,
                  Jsonb([str(value) for value in payload.evidence_references]), Jsonb(decisions or []),
                  Jsonb(getattr(payload, "interface_state", {})), Jsonb(getattr(payload, "graph_progress", {})), self.user.id),
-            )
-        return self.draft()
+            ).fetchone()
+        if not saved:
+            return self.draft()
+        # Reuse the already-loaded scenario instead of re-reading it (fewer round trips).
+        return {**saved, "calculations": calculations}
+
+    def _draft_calculation(self, scenario: dict, allocations: dict) -> dict:
+        """Totals for a draft. Credit Council drafts never fail on in-progress amounts."""
+        try:
+            return self._calculation(scenario, allocations)
+        except HTTPException:
+            if scenario.get("schema_version") != "round2-scenario-v2":
+                raise
+        requested = {item["key"]: Decimal(str(item["requested_amount"])) for item in scenario.get("borrowers", [])}
+        normalized: dict[str, Decimal] = {}
+        for key, value in (allocations or {}).items():
+            try:
+                amount = Decimal(str(value))
+            except Exception:
+                amount = Decimal("0")
+            normalized[key] = amount if amount.is_finite() and amount > 0 else Decimal("0")
+        total = sum(normalized.values(), Decimal("0"))
+        treasury = Decimal(str(scenario["treasury_amount"]))
+        return {
+            "total_allocated": total,
+            "remaining_treasury": treasury - total,
+            "treasury_utilization": Decimal("0") if treasury == 0 else total / treasury,
+            "borrower_shortfalls": {key: requested.get(key, Decimal("0")) - normalized.get(key, Decimal("0")) for key in requested},
+        }
 
     @staticmethod
-    def _validate_investigation_answers(scenario: dict, interface_state: dict) -> None:
-        """Validate persisted participant answers without evaluating hidden truth."""
+    def _validate_investigation_answers(scenario: dict, interface_state: dict, strict: bool = True) -> None:
+        """Validate persisted participant answers without evaluating hidden truth.
+
+        ``strict=False`` (draft autosave) still rejects malformed structure and
+        unknown questions, but tolerates in-progress values (e.g. a half-typed
+        number) so one answer can never block the whole draft from saving.
+        """
         if not isinstance(interface_state, dict):
             raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Interface state must be an object."})
         game_state = interface_state.get("game_state")
@@ -334,6 +373,8 @@ class FinanceRepository:
                     raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} is too long."})
                 answer_type = question.get("answer_type")
                 allowed = validation.get("allowed_values")
+                if not strict:
+                    continue
                 if allowed and value and value not in set(map(str, allowed)):
                     raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} is not allowed."})
                 if answer_type == "numeric" and value:
@@ -493,6 +534,13 @@ class FinanceRepository:
                     remaining_treasury=remaining_treasury,
                     benchmark_evaluation=benchmark_evaluation,
                 )
+                global _COMPETITION_SCORES_TABLE_SEEN
+                if persist_competition_score and not _COMPETITION_SCORES_TABLE_SEEN:
+                    has_comp_scores = self.connection.execute(
+                        "select to_regclass('public.competition_round_scores') as tbl"
+                    ).fetchone()
+                    _COMPETITION_SCORES_TABLE_SEEN = bool(has_comp_scores and has_comp_scores["tbl"])
+                write_competition = persist_competition_score and _COMPETITION_SCORES_TABLE_SEEN
                 if persist_public_score:
                     self.connection.execute(
                         """insert into public.scores(team_id, round_id, automated_score, updated_at)
@@ -502,10 +550,7 @@ class FinanceRepository:
                              updated_at = now()""",
                         (team_id, round_id, r2_points),
                     )
-                has_comp_scores = self.connection.execute(
-                    "select to_regclass('public.competition_round_scores') as tbl"
-                ).fetchone()
-                if persist_competition_score and has_comp_scores and has_comp_scores["tbl"]:
+                if write_competition:
                     self.connection.execute(
                         """insert into public.competition_round_scores
                            (team_id, round_number, points, is_placeholder, source, notes, updated_at)
@@ -672,6 +717,7 @@ class FinanceRepository:
         calculation_map = {item["borrower_id"]: item for item in portfolio["lines"]}
         exposures: dict[str, str] = {}
         response_lines: list[dict] = []
+        line_params: list = []
         for key, decision in decision_map.items():
             borrower = db_borrowers.get(key)
             if borrower is None:
@@ -681,21 +727,37 @@ class FinanceRepository:
                 )
             calculation = calculation_map[key]
             approved = Decimal(str(decision["allocation"]))
-            line = self.connection.execute(
-                """insert into public.loan_contract_lines
-                   (contract_id,borrower_id,scenario_id,requested_amount,approved_amount,shortfall,decision,
-                    annual_interest_rate,duration_months,participant_calculations,authoritative_calculations,
-                    compliance_assessment,evidence_citations,attestation)
-                   values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *""",
-                (contract_id, borrower["id"], scenario["id"], borrower["requested_amount"], approved,
-                 Decimal(str(borrower["requested_amount"])) - approved, calculation["decision"],
-                 decision.get("annual_interest_rate"), decision.get("duration_months"),
-                 Jsonb(decision.get("manual_calculations", {})), Jsonb(self._json_safe(calculation)),
-                 decision.get("compliance_assessment"), Jsonb(decision.get("evidence_citations", [])),
-                 decision.get("attestation", "")),
-            ).fetchone()
+            line = {
+                "contract_id": contract_id, "borrower_id": borrower["id"], "scenario_id": scenario["id"],
+                "requested_amount": borrower["requested_amount"], "approved_amount": approved,
+                "shortfall": Decimal(str(borrower["requested_amount"])) - approved,
+                "decision": calculation["decision"],
+                "annual_interest_rate": decision.get("annual_interest_rate"),
+                "duration_months": decision.get("duration_months"),
+                "participant_calculations": decision.get("manual_calculations", {}),
+                "authoritative_calculations": self._json_safe(calculation),
+                "compliance_assessment": decision.get("compliance_assessment"),
+                "evidence_citations": decision.get("evidence_citations", []),
+                "attestation": decision.get("attestation", ""),
+            }
+            line_params.extend((
+                line["contract_id"], line["borrower_id"], line["scenario_id"], line["requested_amount"],
+                line["approved_amount"], line["shortfall"], line["decision"], line["annual_interest_rate"],
+                line["duration_months"], Jsonb(line["participant_calculations"]),
+                Jsonb(line["authoritative_calculations"]), line["compliance_assessment"],
+                Jsonb(line["evidence_citations"]), line["attestation"],
+            ))
             exposures[str(borrower["id"])] = str(approved)
             response_lines.append({**line, "borrower_key": key})
+        # One round trip for all six lines (the database may be far away).
+        self.connection.execute(
+            """insert into public.loan_contract_lines
+               (contract_id,borrower_id,scenario_id,requested_amount,approved_amount,shortfall,decision,
+                annual_interest_rate,duration_months,participant_calculations,authoritative_calculations,
+                compliance_assessment,evidence_citations,attestation)
+               values """ + ",".join(["(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"] * len(response_lines)),
+            tuple(line_params),
+        )
         baseline = self.connection.execute(
             """insert into public.round3_financial_baselines
                (team_id,source_contract_id,scenario_id,content_version_id,ruleset_version,
@@ -704,19 +766,18 @@ class FinanceRepository:
             (team_id, contract_id, scenario["id"], scenario["content_version_id"], scenario["ruleset_version"],
              treasury, total, portfolio["remaining_treasury"], Jsonb(exposures)),
         ).fetchone()
+        # Private evaluation, session status and audit entry in a single round trip.
         self.connection.execute(
-            """insert into private.round2_contract_evaluations
-               (contract_id,compliance_evaluation,scoring_evaluation) values(%s,%s,%s)""",
-            (contract_id, Jsonb(compliance), Jsonb(scoring)),
-        )
-        self.connection.execute(
-            "update public.round2_team_sessions set status='finalized' where team_id=%s and scenario_id=%s",
-            (team_id, scenario["id"]),
-        )
-        self.connection.execute(
-            """insert into public.audit_logs(actor_user_id,action,resource_type,resource_id,metadata)
+            """with evaluation as (
+                 insert into private.round2_contract_evaluations
+                   (contract_id,compliance_evaluation,scoring_evaluation) values(%s,%s,%s)
+               ), finalized_session as (
+                 update public.round2_team_sessions set status='finalized' where team_id=%s and scenario_id=%s
+               )
+               insert into public.audit_logs(actor_user_id,action,resource_type,resource_id,metadata)
                values(%s,'round2_contract_finalized','loan_contract',%s,%s)""",
-            (self.user.id, contract_id, Jsonb({"scenario_id": str(scenario["id"]),
+            (contract_id, Jsonb(compliance), Jsonb(scoring), team_id, scenario["id"],
+             self.user.id, contract_id, Jsonb({"scenario_id": str(scenario["id"]),
              "content_version_id": str(scenario["content_version_id"]), "ruleset_version": scenario["ruleset_version"]})),
         )
         score_result = self._persist_round2_score(

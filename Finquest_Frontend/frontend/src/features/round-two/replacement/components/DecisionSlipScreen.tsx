@@ -51,7 +51,7 @@ interface DecisionSlipScreenProps {
   onUpdateAllocation: (value: string) => void;
   onToggleReject: (rejected: boolean) => void;
   onUpdateSignature: (sig: string) => void;
-  onSaveSlip: () => void;
+  onSaveSlip: (borrowerId: string) => void;
   onBackToCouncil: () => void;
   soundEnabled: boolean;
 }
@@ -232,11 +232,24 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
   const allocationInputRef = useRef<HTMLInputElement | null>(null);
   const signatureInputRef = useRef<HTMLInputElement | null>(null);
 
+  // The slip being sealed is tracked explicitly: the save must apply to THIS
+  // borrower even if the participant switches borrower or screen during the
+  // seal animation, and it must never be dropped on unmount.
+  const pendingSealBorrowerRef = useRef<string | null>(null);
+  const onSaveSlipRef = useRef(onSaveSlip);
+  useEffect(() => {
+    onSaveSlipRef.current = onSaveSlip;
+  }, [onSaveSlip]);
+
   useEffect(() => {
     return () => {
       if (sealTimeoutRef.current !== null) {
         window.clearTimeout(sealTimeoutRef.current);
+        sealTimeoutRef.current = null;
       }
+      const pending = pendingSealBorrowerRef.current;
+      pendingSealBorrowerRef.current = null;
+      if (pending) onSaveSlipRef.current(pending);
     };
   }, []);
 
@@ -560,12 +573,17 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
 
     if (sealTimeoutRef.current !== null) {
       window.clearTimeout(sealTimeoutRef.current);
+      const previous = pendingSealBorrowerRef.current;
+      if (previous && previous !== borrower.id) onSaveSlipRef.current(previous);
     }
 
+    const sealingBorrowerId = borrower.id;
+    pendingSealBorrowerRef.current = sealingBorrowerId;
     sealTimeoutRef.current = window.setTimeout(() => {
-      onSaveSlip();
-      setIsSealingInProgress(false);
+      pendingSealBorrowerRef.current = null;
       sealTimeoutRef.current = null;
+      onSaveSlipRef.current(sealingBorrowerId);
+      setIsSealingInProgress(false);
     }, totalDurationMs);
   };
 

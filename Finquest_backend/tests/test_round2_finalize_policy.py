@@ -115,7 +115,7 @@ class FakeDatabase:
     # -- psycopg-like API ------------------------------------------------
     def execute(self, query, params=None):
         q = " ".join(query.split())
-        if q.startswith(("insert", "update", "delete")):
+        if q.startswith(("insert", "update", "delete", "with")):
             self.writes.append(q.split("(")[0][:80])
         if "from public.team_members" in q:
             return Result({"team_id": TEAM})
@@ -152,17 +152,22 @@ class FakeDatabase:
             self.contracts.append(row)
             return Result(row)
         if q.startswith("insert into public.loan_contract_lines"):
-            (cid, bid, scenario, requested, approved, shortfall, decision, rate, months,
-             participant, authoritative, compliance, citations, attestation) = params
-            row = {"contract_id": cid, "borrower_id": bid, "requested_amount": requested,
-                   "approved_amount": approved, "shortfall": shortfall, "decision": decision,
-                   "annual_interest_rate": rate, "duration_months": months,
-                   "participant_calculations": participant.obj,
-                   "authoritative_calculations": authoritative.obj,
-                   "compliance_assessment": compliance, "evidence_citations": citations.obj,
-                   "attestation": attestation}
-            self.lines.append(row)
-            return Result(row)
+            assert len(params) % 14 == 0
+            for start in range(0, len(params), 14):
+                (cid, bid, scenario, requested, approved, shortfall, decision, rate, months,
+                 participant, authoritative, compliance, citations, attestation) = params[start:start + 14]
+                self.lines.append({"contract_id": cid, "borrower_id": bid, "requested_amount": requested,
+                       "approved_amount": approved, "shortfall": shortfall, "decision": decision,
+                       "annual_interest_rate": rate, "duration_months": months,
+                       "participant_calculations": participant.obj,
+                       "authoritative_calculations": authoritative.obj,
+                       "compliance_assessment": compliance, "evidence_citations": citations.obj,
+                       "attestation": attestation})
+            return Result()
+        if q.startswith("with evaluation as ( insert into private.round2_contract_evaluations"):
+            self.private_evaluations.append((params[0], params[1].obj, params[2].obj))
+            self.session["status"] = "finalized"
+            return Result()
         if q.startswith("insert into public.round3_financial_baselines"):
             row = {"id": uuid4(), "source_contract_id": params[1]}
             self.baselines.append(row)
@@ -175,6 +180,13 @@ class FakeDatabase:
             return Result()
         if q.startswith("insert into public.audit_logs"):
             return Result()
+        if q.startswith("update public.financial_decision_drafts set allocations"):
+            (allocations, _justification, _evidence, decisions, interface_state, _graph, _user, _id) = params
+            self.draft = {**self.draft, "allocations": allocations.obj, "revision": self.draft["revision"] + 1,
+                          "decisions": decisions.obj if decisions is not None else self.draft["decisions"],
+                          "interface_state": interface_state.obj, "graph_progress": {},
+                          "updated_at": self.now}
+            return Result(dict(self.draft))
         if q.startswith("insert into public.scores"):
             self.scores[(params[0], params[1])] = params[2]
             return Result()
@@ -191,16 +203,20 @@ class FakeDatabase:
                     for line in self.lines if line["contract_id"] == params[0]]
             return Result(rows=rows)
         if q.startswith("insert into public.round3_team_loan_overrides"):
-            self.overrides[(params[0], params[1])] = (params[2], params[3])
+            for borrower_id, outstanding, disbursed in zip(params[1], params[2], params[3]):
+                self.overrides[(params[0], borrower_id)] = (outstanding, disbursed)
             return Result()
         if q.startswith("insert into public.round3_borrower_assignments"):
-            self.assignments.add((params[0], params[1]))
+            for borrower_id in params[1]:
+                self.assignments.add((params[0], borrower_id))
             return Result()
         if q.startswith("delete from public.round3_borrower_assignments"):
-            self.assignments.discard((params[0], params[1]))
+            for borrower_id in params[1]:
+                self.assignments.discard((params[0], borrower_id))
             return Result()
         if q.startswith("delete from public.round3_team_loan_overrides"):
-            self.overrides.pop((params[0], params[1]), None)
+            for borrower_id in params[1]:
+                self.overrides.pop((params[0], borrower_id), None)
             return Result()
         # Replay path.
         if q.startswith("select c.*,b.id baseline_id from public.loan_contracts c"):
@@ -623,3 +639,41 @@ def test_v3_is_selected_by_the_publisher_with_its_own_borrowers(monkeypatch, aut
     assert {row[1] for row in borrower_rows} == {authored.id}
     private_rows = [p for q, p in executed if q.startswith("insert into private.competition_content_private") and p[0] == authored.id]
     assert set(private_rows[0][1].obj) >= {"organizer_benchmarks", "organizer_truth"}
+
+
+def _draft_payload(decisions, *, revision=3, answers=None):
+    from app.schemas.finance import FinancialDraftUpdate
+    game_state = {"borrowers": {"elara": {"investigationAnswers": answers or {}}}}
+    return FinancialDraftUpdate(allocations={}, expected_revision=revision, decisions=decisions,
+                                interface_state={"game_state": game_state}, scenario_version=3)
+
+
+def test_draft_saves_in_progress_values_that_finalization_would_reject(authored):
+    """A half-finished workspace must always persist; limits apply at sealing."""
+    over = {"elara": 111, "rowan": 140, "mira": 95, "cassian": 120, "lyra": 85, "dorian": 100}
+    decisions = decisions_for(authored, over)
+    db = FakeDatabase(authored, draft_decisions=decisions)
+    repo = FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None))
+    question = next(q for q in authored.public["investigation_question_bank"]
+                    if q.get("borrower_id") == "elara" and q.get("answer_type") == "numeric")
+    saved = repo.save_draft(_draft_payload(decisions, answers={question["id"]: "24 G (half typed"}))
+    assert saved["revision"] == 4
+    assert saved["calculations"]["total_allocated"] == Decimal(sum(over.values()))
+    assert saved["calculations"]["remaining_treasury"] == Decimal(400 - sum(over.values()))
+    # ...but the same decisions can never be sealed.
+    with pytest.raises(HTTPException) as exc:
+        FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).finalize(Payload(revision=4))
+    assert exc.value.status_code == 422 and not db.contracts
+
+
+def test_draft_still_rejects_structurally_invalid_workspace(authored):
+    decisions = decisions_for(authored, BENCHMARK)
+    decisions[0]["evidence_pins"] = ["DOC-ROW-01"]  # Rowan's document cited on Elara's slip
+    db = FakeDatabase(authored, draft_decisions=decisions)
+    with pytest.raises(HTTPException) as exc:
+        FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).save_draft(_draft_payload(decisions))
+    assert exc.value.detail["code"] == "INVALID_DOCUMENT"
+    with pytest.raises(HTTPException) as unknown:
+        FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).save_draft(
+            _draft_payload(decisions_for(authored, BENCHMARK), answers={"NOT-A-QUESTION": "1"}))
+    assert unknown.value.detail["code"] == "INVALID_INVESTIGATION_ANSWER"
