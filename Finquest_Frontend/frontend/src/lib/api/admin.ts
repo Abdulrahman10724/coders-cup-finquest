@@ -109,7 +109,8 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify({ round_sequence: roundSequence, reason }),
     }),
-  leaderboard: () => apiRequest<LeaderboardResponse>("/admin/leaderboard"),
+  leaderboard: () =>
+    apiRequest<LeaderboardResponse>(`/admin/leaderboard?_t=${Date.now()}`, { cache: "no-store" }),
   content: () => apiRequest<{ source: { key: string; version: number; type: string; state: string; action: string }[]; database: Record<string, unknown>[] }>("/admin/content"),
   publishApprovedContent: () => apiRequest<{ published: { key: string; version: number }[] }>("/admin/content/publish-approved", { method: "POST" }),
   control: (roundId: string, payload: { action: string; expected_revision: number; reason: string; extension_minutes?: number }) =>
