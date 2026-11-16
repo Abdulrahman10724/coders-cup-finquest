@@ -27,7 +27,6 @@ import {
   playDocumentMove,
 } from '../lib/soundEffects';
 import {
-  getComplianceContradictionWarning,
   getComplianceDecisionLabel,
 } from '../lib/complianceDecision';
 
@@ -52,6 +51,8 @@ interface DecisionSlipScreenProps {
   onToggleReject: (rejected: boolean) => void;
   onUpdateSignature: (sig: string) => void;
   onSaveSlip: (borrowerId: string) => void;
+  /** Authenticated team name used as the default signature (never required to type). */
+  defaultSignature?: string;
   onBackToCouncil: () => void;
   soundEnabled: boolean;
 }
@@ -181,6 +182,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
   onToggleReject,
   onUpdateSignature,
   onSaveSlip,
+  defaultSignature = '',
   onBackToCouncil,
   soundEnabled,
 }) => {
@@ -209,10 +211,6 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
   const [activeInfoKey, setActiveInfoKey] = useState<string | null>(null);
   // Tooltip state for disabled "SEAL & SAVE SLIP" button
   const [showSealMissingTooltip, setShowSealMissingTooltip] =
-    useState<boolean>(false);
-
-  // Original Reject stamp animation trigger (only plays when clicking "Reject this loan", never on reopen)
-  const [rejectedStampJustPressed, setRejectedStampJustPressed] =
     useState<boolean>(false);
 
   // Seal stamp animation state (only plays when clicking "SEAL & SAVE SLIP", never on reopen)
@@ -322,7 +320,8 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
   // MY DECISION: Compliance Row, Rate Dial, Duration, Allocation, Reject
   // =========================================================================
   const handlePickComplianceStamp = (stamp: ComplianceStampOption) => {
-    if (isReadOnly) return;
+    // A rejected loan is recorded as Restricted; Undo Reject restores the choice.
+    if (isReadOnly || isRejected) return;
     if (soundEnabled) playContractSeal();
     onSelectComplianceStamp(stamp);
   };
@@ -364,11 +363,6 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     (Number.isNaN(parsedAllocation) ||
       parsedAllocation < 0 ||
       parsedAllocation > maxRequest);
-
-  const complianceContradictionWarning = getComplianceContradictionWarning(
-    borrowerState.complianceStamp,
-    parsedAllocation
-  );
 
   const handleStepAllocation = (delta: number) => {
     if (isReadOnly || isRejected) return;
@@ -420,7 +414,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     id: string;
     label: string;
     state: 'filled' | 'missing' | 'not_needed';
-    focusTarget: 'compliance' | 'rate' | 'duration' | 'allocation' | 'ecl' | 'netProfit' | 'signature';
+    focusTarget: 'compliance' | 'rate' | 'duration' | 'allocation' | 'ecl' | 'netProfit';
   }
 
   const toSealChecklist = useMemo<ToSealItem[]>(() => {
@@ -436,13 +430,12 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     const hasEcl = borrowerState.calculations.ecl.trim() !== '';
     const hasNetProfit =
       borrowerState.calculations.expectedNetProfit.trim() !== '';
-    const hasSignature = borrowerState.signature.trim() !== '';
 
     return [
       {
         id: 'compliance',
         label: 'Compliance',
-        state: hasCompliance ? 'filled' : 'missing',
+        state: isRejected ? 'not_needed' : hasCompliance ? 'filled' : 'missing',
         focusTarget: 'compliance',
       },
       {
@@ -475,12 +468,6 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
         state: isRejected ? 'not_needed' : hasNetProfit ? 'filled' : 'missing',
         focusTarget: 'netProfit',
       },
-      {
-        id: 'signature',
-        label: 'Signature',
-        state: hasSignature ? 'filled' : 'missing',
-        focusTarget: 'signature',
-      },
     ];
   }, [
     borrowerState.complianceStamp,
@@ -489,7 +476,6 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     borrowerState.durationMonths,
     borrowerState.calculations.ecl,
     borrowerState.calculations.expectedNetProfit,
-    borrowerState.signature,
     isRejected,
     rawAllocTrimmed,
     parsedAllocation,
@@ -517,9 +503,6 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
       case 'netProfit':
         requiredInputRefs.current[1]?.focus();
         break;
-      case 'signature':
-        signatureInputRef.current?.focus();
-        break;
     }
   };
 
@@ -545,12 +528,6 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
 
   const handleSealAndSaveClick = () => {
     if (!canSealAndSave) return;
-    if (
-      complianceContradictionWarning &&
-      !window.confirm(`${complianceContradictionWarning}\n\nSave this slip with these choices?`)
-    ) {
-      return;
-    }
     if (soundEnabled) playContractSeal();
 
     const prefersReduced =
@@ -562,7 +539,6 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
 
     setIsSealingInProgress(true);
     setJustSealedAnimationActive(true);
-    setRejectedStampJustPressed(false);
     setShowSealMissingTooltip(false);
     setIsUnsealedForEdit(false);
     try {
@@ -794,15 +770,6 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
         </div>
       </div>
 
-      {complianceContradictionWarning ? (
-        <div
-          role="alert"
-          className="mx-3 mt-1 rounded border border-[#B08D4A] bg-[#2A1D17] px-3 py-1.5 text-[14px] text-[#F3EEE2]"
-        >
-          {complianceContradictionWarning}
-        </div>
-      ) : null}
-
       {/* ====================================================================
           3. THE OPEN LEDGER BOOK (Two Parchment Pages, Centre Spine, Diagonal Stamps)
           ==================================================================== */}
@@ -813,20 +780,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
         <BrassBookCorner position="bl" />
         <BrassBookCorner position="br" />
 
-        {/* A) ORIGINAL DIAGONAL "REJECTED" STAMP IN CENTER OF BOOK (Neutral ink/parchment palette; shown when rejected in draft mode) */}
-        {isRejected && !showSealedOverlay && (
-          <div
-            className={`absolute left-1/2 top-1/2 z-30 pointer-events-none select-none px-10 py-3 rounded border-4 border-[#1B1612] bg-[#EADFC4]/95 text-[#1B1612] shadow-2xl ${
-              rejectedStampJustPressed
-                ? 'animate-ledger-rejected-stamp'
-                : '-translate-x-1/2 -translate-y-1/2 -rotate-15 opacity-95'
-            }`}
-          >
-            <span className="font-serif-cinzel text-3xl font-bold uppercase tracking-[0.22em] text-[#1B1612] block">
-              REJECTED
-            </span>
-          </div>
-        )}
+        {/* The only rejection animation is the final sealed stamp below (after Save & Seal). */}
 
         {/* B) DIAGONAL SEAL STAMP IN CENTER OF BOOK (Same original stamp animation style & neutral ink/parchment palette) */}
         {showSealedOverlay && (
@@ -1656,7 +1610,6 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
                   disabled={isReadOnly}
                   onClick={() => {
                     if (soundEnabled) playDocumentMove();
-                    setRejectedStampJustPressed(false);
                     onToggleReject(false);
                   }}
                   className="w-full py-1.5 px-3 rounded bg-[#3A2A22] hover:bg-[#1E1411] text-[#F3EEE2] border-2 border-[#B08D4A] font-serif-cinzel text-[15px] font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9B45F]"
@@ -1669,8 +1622,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
                   type="button"
                   disabled={isReadOnly}
                   onClick={() => {
-                    if (soundEnabled) playContractSeal();
-                    setRejectedStampJustPressed(true);
+                    if (soundEnabled) playDocumentMove();
                     onToggleReject(true);
                   }}
                   className="w-full py-1.5 px-3 rounded bg-[#F3EEE2] hover:bg-[#3A2A22] text-[#1B1612] hover:text-[#F3EEE2] border border-[#3A2A22] font-serif-cinzel text-[15px] font-bold flex items-center justify-center gap-2 transition-opacity cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B1612]"
@@ -1752,15 +1704,24 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
             id="investigator-signature-input"
             type="text"
             disabled={isReadOnly}
-            value={borrowerState.signature}
+            value={borrowerState.signature !== '' ? borrowerState.signature : defaultSignature}
+            onFocus={() => {
+              // Turn the pre-filled team name into an editable value on first edit.
+              if (borrowerState.signature === '' && defaultSignature) onUpdateSignature(defaultSignature);
+            }}
             onChange={(e) => onUpdateSignature(e.target.value)}
-            placeholder="Sign team name…"
+            placeholder="Team signature (optional)"
+            aria-describedby="investigator-signature-hint"
             className="w-36 px-2.5 py-0.5 rounded bg-[#EADFC4] border border-[#B08D4A] font-signature text-[18px] leading-tight font-bold text-[#1B1612] placeholder-[#3A2A22]/60 focus:outline-none focus:ring-2 focus:ring-[#D9B45F] disabled:opacity-75"
           />
-          {!isReadOnly && (
+          <span id="investigator-signature-hint" className="sr-only">
+            Optional. Defaults to your team name.
+          </span>
+          {!isReadOnly && defaultSignature && (
             <button
               type="button"
-              onClick={() => onUpdateSignature('Council Underwriting Team')}
+              onClick={() => onUpdateSignature(defaultSignature)}
+              title="Reset the signature to your team name"
               className="px-2 py-1 rounded bg-[#1E1411] hover:bg-[#2A1D17] border border-[#B08D4A] text-[14px] text-[#EADFC4] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9B45F]"
             >
               Quick Sign

@@ -118,7 +118,7 @@ class FakeDatabase:
         if q.startswith(("insert", "update", "delete", "with")):
             self.writes.append(q.split("(")[0][:80])
         if "from public.team_members" in q:
-            return Result({"team_id": TEAM})
+            return Result({"team_id": TEAM, "team_name": "E2E Team"})
         if "pg_advisory_xact_lock" in q:
             return Result({})
         if "from public.loan_contracts where team_id=%s and idempotency_key=%s" in q:
@@ -346,7 +346,11 @@ def test_soft_burden_does_not_change_risk_math_or_scoring(authored):
     db, _repo, _ = finalize(authored, allocations)
     rules = authored.public["financial_rules"]
     borrowers = [item["context"] for item in authored.public["borrowers"]]
-    decisions = decisions_for(authored, allocations)
+    # Sealing records every rejected loan with the participant label Restricted.
+    decisions = [
+        {**item, "compliance_assessment": "Restricted under the published policy"} if item["rejected"] else item
+        for item in decisions_for(authored, allocations)
+    ]
     expected_portfolio = evaluate_portfolio(borrowers, decisions, rules)
 
     elara_line = next(l for l in db.lines if db.by_uuid[l["borrower_id"]]["key"] == "elara")
@@ -654,9 +658,8 @@ def test_draft_saves_in_progress_values_that_finalization_would_reject(authored)
     decisions = decisions_for(authored, over)
     db = FakeDatabase(authored, draft_decisions=decisions)
     repo = FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None))
-    question = next(q for q in authored.public["investigation_question_bank"]
-                    if q.get("borrower_id") == "elara" and q.get("answer_type") == "numeric")
-    saved = repo.save_draft(_draft_payload(decisions, answers={question["id"]: "24 G (half typed"}))
+    # Legacy drafts may still carry answers from the retired question module: ignored, not rejected.
+    saved = repo.save_draft(_draft_payload(decisions, answers={"R2-ELARA-Q01": "24 G (half typed", "OLD": "x"}))
     assert saved["revision"] == 4
     assert saved["calculations"]["total_allocated"] == Decimal(sum(over.values()))
     assert saved["calculations"]["remaining_treasury"] == Decimal(400 - sum(over.values()))
@@ -673,7 +676,60 @@ def test_draft_still_rejects_structurally_invalid_workspace(authored):
     with pytest.raises(HTTPException) as exc:
         FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).save_draft(_draft_payload(decisions))
     assert exc.value.detail["code"] == "INVALID_DOCUMENT"
-    with pytest.raises(HTTPException) as unknown:
-        FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).save_draft(
-            _draft_payload(decisions_for(authored, BENCHMARK), answers={"NOT-A-QUESTION": "1"}))
-    assert unknown.value.detail["code"] == "INVALID_INVESTIGATION_ANSWER"
+
+
+def test_sealing_never_requires_investigation_answers(authored):
+    db = FakeDatabase(authored, draft_decisions=decisions_for(authored, BENCHMARK))
+    db.draft["interface_state"] = {}
+    FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).finalize(Payload())
+    assert len(db.contracts) == 1
+
+# ---------------------------------------------------------------- Round 2 UX rules
+
+def test_rejected_decision_needs_no_other_input_and_is_recorded_restricted(authored):
+    """Reject = 0 G, Restricted, no rate/duration/compliance/signature from the participant."""
+    decisions = decisions_for(authored, {**BENCHMARK, "rowan": 0})
+    for item in decisions:
+        if item["rejected"]:
+            item.update(compliance_assessment=None, attestation="", rate_confirmed=False,
+                        annual_interest_rate=None, duration_months=None)
+    db = FakeDatabase(authored, draft_decisions=decisions)
+    FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).finalize(Payload())
+    persisted = {db.by_uuid[line["borrower_id"]]["key"]: line for line in db.lines}
+    for key in ("rowan", "dorian"):
+        assert persisted[key]["decision"] == "REJECTED"
+        assert persisted[key]["approved_amount"] == Decimal("0")
+        assert persisted[key]["compliance_assessment"] == "Restricted under the published policy"
+        assert persisted[key]["annual_interest_rate"] is None and persisted[key]["duration_months"] is None
+        assert persisted[key]["attestation"] == "E2E Team"
+    compliance = {item["borrower_id"]: item for item in db.private_evaluations[0][1]["borrowers"]}
+    # Rejecting is not an automatic correct answer: it is compared with private truth.
+    assert compliance["rowan"]["assessment_correct"] is True      # officially prohibited
+    assert compliance["dorian"]["assessment_correct"] is False    # officially eligible
+    assert "rowan-thorne" not in {borrower for _team, borrower in db.assignments}
+    assert "dorian-blackwood" not in {borrower for _team, borrower in db.assignments}
+
+
+@pytest.mark.parametrize("label", [
+    "Eligible under the published policy",
+    "Restricted under the published policy",
+    "Insufficient evidence for a definitive conclusion",
+])
+def test_any_classification_with_a_positive_allocation_finalizes(authored, label):
+    labels = {key: label for key in BENCHMARK}
+    db = FakeDatabase(authored, draft_decisions=decisions_for(authored, {**BENCHMARK, "rowan": 70}, labels=labels))
+    FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).finalize(Payload())
+    rowan = next(line for line in db.lines if db.by_uuid[line["borrower_id"]]["key"] == "rowan")
+    assert rowan["approved_amount"] == Decimal("70") and rowan["compliance_assessment"] == label
+    # Funding the officially prohibited Rowan still costs the −10 penalty regardless of label.
+    assert db.private_evaluations[0][2]["score_breakdown"]["restricted_borrowers_funded"] >= 1
+
+
+def test_custom_signature_is_kept_and_cannot_change_team_identity(authored):
+    decisions = decisions_for(authored, BENCHMARK)
+    decisions[0]["attestation"] = "Team Impostor"
+    db = FakeDatabase(authored, draft_decisions=decisions)
+    FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None)).finalize(Payload())
+    elara = next(line for line in db.lines if db.by_uuid[line["borrower_id"]]["key"] == "elara")
+    assert elara["attestation"] == "Team Impostor"   # free text the team chose
+    assert db.contracts[0]["team_id"] == TEAM         # identity comes from authentication only

@@ -220,8 +220,11 @@ def _validate_round2_credit_council(item: AuthoredContent, borrowers: list[dict[
                 raise ContentValidationError(f"{edge.get('id')} has a broken evidence reference")
     if len(all_document_ids) != 42:
         raise ContentValidationError(f"{item.key} must publish exactly 42 unique documents")
+    # Optional (retired participant module): validated only when content still carries it.
     questions = public.get("investigation_question_bank")
-    if not isinstance(questions, list) or len(questions) != 36:
+    if questions is None:
+        questions = []
+    elif not isinstance(questions, list) or len(questions) != 36:
         raise ContentValidationError(f"{item.key} requires exactly six investigation questions per borrower")
     question_ids: set[str] = set()
     questions_per_borrower = {borrower["key"]: 0 for borrower in borrowers}
@@ -238,7 +241,7 @@ def _validate_round2_credit_council(item: AuthoredContent, borrowers: list[dict[
             raise ContentValidationError(f"{question_id} references an unknown dossier document")
         question_ids.add(question_id)
         questions_per_borrower[borrower_key] += 1
-    if set(questions_per_borrower.values()) != {6}:
+    if questions and set(questions_per_borrower.values()) != {6}:
         raise ContentValidationError(f"{item.key} must provide six questions for every borrower")
     serialized_public = json.dumps(public).lower()
     if "organizer_truth" in serialized_public or "prohibitedrouteexists" in serialized_public:

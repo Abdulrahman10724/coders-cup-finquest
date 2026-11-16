@@ -160,18 +160,29 @@ def test_organizer_benchmark_contracts_meet_the_new_40_percent_ceiling(authored,
     )
 
 
-def test_investigation_answer_validation_rejects_unknown_or_invalid_values(authored):
-    scenario = {"public_content": authored.public}
-    FinanceRepository._validate_investigation_answers(scenario, {
-        "game_state": {"borrowers": {"elara": {"investigationAnswers": {"R2-ELARA-Q01": "24"}}}}
-    })
-    with pytest.raises(HTTPException) as unknown:
-        FinanceRepository._validate_investigation_answers(scenario, {
-            "game_state": {"borrowers": {"elara": {"investigationAnswers": {"missing": "24"}}}}
-        })
-    assert unknown.value.detail["code"] == "INVALID_INVESTIGATION_ANSWER"
-    with pytest.raises(HTTPException) as invalid:
-        FinanceRepository._validate_investigation_answers(scenario, {
-            "game_state": {"borrowers": {"elara": {"investigationAnswers": {"R2-ELARA-Q01": "not-a-number"}}}}
-        })
-    assert invalid.value.detail["code"] == "INVALID_INVESTIGATION_ANSWER"
+def test_retired_investigation_questions_are_never_sent_to_participants(authored):
+    """The Round 2 question module was removed; published content may still carry the bank."""
+    class Conn:
+        def execute(self, query, params=None):
+            class R:
+                def __init__(self, row=None, rows=None): self.row, self.rows = row, rows or []
+                def fetchone(self): return self.row
+                def fetchall(self): return self.rows
+            if "from public.financial_scenarios" in query:
+                return R({"id": 1, "public_payload": authored.public})
+            return R(rows=[])
+    scenario = FinanceRepository(Conn(), None).scenario()  # type: ignore[arg-type]
+    assert "investigation_question_bank" not in scenario["public_content"]
+    assert "investigation_question_bank" in authored.public  # authored content left unchanged
+    assert len(scenario["public_content"]["borrowers"]) == 6
+
+
+def test_content_without_the_retired_question_bank_still_validates(authored):
+    import copy
+    from app.content.loader import _validate_round2_credit_council
+
+    without = copy.copy(authored)
+    public = copy.deepcopy(authored.public)
+    public.pop("investigation_question_bank")
+    object.__setattr__(without, "public", public)
+    _validate_round2_credit_council(without, public["borrowers"])

@@ -5,15 +5,18 @@ import { roundTwoApi } from "@/features/round-two/replacement/round-two-api";
 import { ApiError, apiRequest } from "@/lib/api/client";
 import scenarioContent from "../../../competition-content/round-2/scenarios/credit-council-v2.json";
 import {
-  getComplianceContradictionWarning,
-} from "@/features/round-two/replacement/lib/complianceDecision";
-import {
   createInitialGameState,
 } from "@/features/round-two/replacement/types/gameState";
 import type { BorrowerScenario } from "@/features/round-two/replacement/data/contracts";
 
 vi.mock("@/features/round-two/replacement/round-two-api", () => ({
   roundTwoApi: { bootstrap: vi.fn(), saveDraft: vi.fn(), finalize: vi.fn() },
+}));
+
+const competition = vi.hoisted(() => ({ teamName: "Team Phoenix" as string | null }));
+vi.mock("@/features/competition/competition-provider", () => ({
+  useOptionalCompetition: () =>
+    competition.teamName === null ? null : { me: { team: { name: competition.teamName } } },
 }));
 
 vi.mock("@/lib/api/client", async (importOriginal) => {
@@ -34,6 +37,7 @@ const bootstrap = {
 
 describe("Round 2 replacement frontend", () => {
   beforeEach(() => {
+    competition.teamName = "Team Phoenix";
     window.localStorage.clear();
     vi.mocked(roundTwoApi.bootstrap).mockReset();
     vi.mocked(roundTwoApi.saveDraft).mockReset();
@@ -80,72 +84,144 @@ describe("Round 2 replacement frontend", () => {
     expect(screen.getByLabelText("Six Borrower Petitions Ledger")).toBeVisible();
   });
 
-  it("persists borrower investigation answers in the revisioned backend draft", async () => {
-    render(<RoundTwoReplacement />);
-    await screen.findByRole("heading", { name: "THE CREDIT COUNCIL" });
-    fireEvent.click(screen.getByRole("button", { name: /ENTER THE COUNCIL/i }));
-    fireEvent.click(await screen.findByRole("button", { name: /Elara Vance, requested 110 Galleons/i }));
-    await screen.findByRole("navigation", { name: "Borrower investigation views" });
-    fireEvent.click(await screen.findByRole("button", { name: "Questions" }));
-
-    const response = screen.getByLabelText("What is Elara's sustainable monthly free cash flow in Galleons?");
-    fireEvent.change(response, { target: { value: "24" } });
-
-    await waitFor(() => {
-      const saved = vi.mocked(roundTwoApi.saveDraft).mock.calls.some((call) => {
-        const payload = call[0] as {
-          interface_state?: { game_state?: { borrowers?: Record<string, { investigationAnswers?: Record<string, string> }> } };
-        };
-        return payload.interface_state?.game_state?.borrowers?.elara?.investigationAnswers?.["R2-ELARA-Q01"] === "24";
-      });
-      expect(saved).toBe(true);
-    });
-  });
-
-  it.each([
-    [150, "Restricted under the published policy", true],
-    [100, "Insufficient evidence for a definitive conclusion", true],
-    [100, "Eligible under the published policy", false],
-    [0, "Eligible under the published policy", false],
-    [0, "Restricted under the published policy", false],
-    [0, "Insufficient evidence for a definitive conclusion", false],
-  ] as const)(
-    "evaluates allocation %s and compliance %s without changing either choice",
-    (allocation, compliance, warns) => {
-      const warning = getComplianceContradictionWarning(compliance, allocation);
-      expect(Boolean(warning)).toBe(warns);
-      if (warns) expect(warning).toContain(`${allocation} G`);
-    },
-  );
-
-  it("updates the inline contradiction warning as allocation and compliance change", async () => {
+  async function openElaraSlip() {
     render(<RoundTwoReplacement />);
     await screen.findByRole("heading", { name: "THE CREDIT COUNCIL" });
     fireEvent.click(screen.getByRole("button", { name: /ENTER THE COUNCIL/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Elara Vance, requested 110 Galleons/i }));
     await screen.findByRole("navigation", { name: "Borrower investigation views" });
     fireEvent.click(screen.getByRole("button", { name: "Decision Slip" }));
+  }
 
+  it("offers exactly Dossier, Map and Decision Slip — no Questions module", async () => {
+    render(<RoundTwoReplacement />);
+    await screen.findByRole("heading", { name: "THE CREDIT COUNCIL" });
+    fireEvent.click(screen.getByRole("button", { name: /ENTER THE COUNCIL/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Elara Vance, requested 110 Galleons/i }));
+    const nav = await screen.findByRole("navigation", { name: "Borrower investigation views" });
+    const tabs = Array.from(nav.querySelectorAll("button")).map((item) => item.textContent?.trim());
+    expect(tabs).toEqual(["Dossier", "Map", "Decision Slip"]);
+    expect(screen.queryByRole("button", { name: "Questions" })).not.toBeInTheDocument();
+  });
+
+  it("reopens a legacy draft saved on the retired Questions tab on the dossier, keeping its decisions", async () => {
+    const scenarios = scenarioContent.public.borrowers.map((item) => item.context) as BorrowerScenario[];
+    const legacy = createInitialGameState(scenarios) as unknown as Record<string, unknown> & {
+      borrowers: Record<string, Record<string, unknown>>;
+    };
+    legacy.screen = "borrower_workspace";
+    legacy.activeBorrowerId = "elara";
+    legacy.activeBorrowerTab = "investigation";
+    legacy.borrowers.elara = { ...legacy.borrowers.elara, allocationInput: "55",
+      investigationAnswers: { "R2-ELARA-Q01": "24" } };
+    vi.mocked(roundTwoApi.bootstrap).mockResolvedValueOnce({
+      ...bootstrap, draft: { ...bootstrap.draft, interface_state: { game_state: legacy } },
+    } as never);
+    render(<RoundTwoReplacement />);
+    const nav = await screen.findByRole("navigation", { name: "Borrower investigation views" });
+    expect(nav.querySelector("button.font-bold")?.textContent).toBe("Dossier");
+    fireEvent.click(screen.getByRole("button", { name: "Decision Slip" }));
+    expect(screen.getByLabelText("Allocation")).toHaveValue("55");
+  });
+
+  it("never warns about compliance versus allocation for any classification", async () => {
+    await openElaraSlip();
     const allocation = screen.getByLabelText("Allocation");
-    fireEvent.click(screen.getByRole("button", { name: "Restricted" }));
-    fireEvent.change(allocation, { target: { value: "100" } });
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "You marked this borrower as Restricted but allocated 100 G",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Eligible" }));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Needs Investigation" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "You marked this borrower as Needs Investigation but allocated 100 G",
-    );
-
-    fireEvent.change(allocation, { target: { value: "0" } });
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    for (const label of ["Restricted", "Needs Investigation", "Eligible"]) {
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      for (const amount of ["100", "0"]) {
+        fireEvent.change(allocation, { target: { value: amount } });
+        expect(screen.queryByText(/but allocated/i)).not.toBeInTheDocument();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      }
+    }
   }, 10_000);
 
-  it("shows saved contradictions inside the existing final confirmation dialog", async () => {
+  it("pre-fills the signature with the authenticated team name and never requires it", async () => {
+    await openElaraSlip();
+    const signature = screen.getByLabelText(/Signature/);
+    expect(signature).toHaveValue("Team Phoenix");
+    const checklist = screen.getByLabelText("To seal checklist");
+    expect(checklist).not.toHaveTextContent(/Signature/);
+    fireEvent.change(signature, { target: { value: "Phoenix Underwriters" } });
+    expect(signature).toHaveValue("Phoenix Underwriters");
+  });
+
+  it("keeps each borrower's custom signature across borrower switches and reloads", async () => {
+    await openElaraSlip();
+    fireEvent.change(screen.getByLabelText(/Signature/), { target: { value: "Phoenix Underwriters" } });
+    fireEvent.click(screen.getByTitle("Back to Council Table"));
+    fireEvent.click(await screen.findByRole("button", { name: /Rowan Thorne, requested 140 Galleons/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Decision Slip" }));
+    expect(screen.getByLabelText(/Signature/)).toHaveValue("Team Phoenix");
+    await waitFor(() => {
+      const last = vi.mocked(roundTwoApi.saveDraft).mock.calls.at(-1)?.[0] as {
+        interface_state: { game_state: { borrowers: Record<string, { signature: string }> } };
+      };
+      expect(last.interface_state.game_state.borrowers.elara.signature).toBe("Phoenix Underwriters");
+      expect(last.interface_state.game_state.borrowers.rowan.signature).toBe("");
+    }, { timeout: 3000 });
+  });
+
+  it("restores a saved custom signature after a reload", async () => {
+    const scenarios = scenarioContent.public.borrowers.map((item) => item.context) as BorrowerScenario[];
+    const state = createInitialGameState(scenarios);
+    state.screen = "borrower_workspace";
+    state.activeBorrowerId = "elara";
+    state.activeBorrowerTab = "decision_slip";
+    state.borrowers.elara = { ...state.borrowers.elara, signature: "Phoenix Underwriters" };
+    vi.mocked(roundTwoApi.bootstrap).mockResolvedValueOnce({
+      ...bootstrap, draft: { ...bootstrap.draft, interface_state: { game_state: state } },
+    } as never);
+    render(<RoundTwoReplacement />);
+    expect(await screen.findByLabelText(/Signature/)).toHaveValue("Phoenix Underwriters");
+  });
+
+  it("leaves the signature empty (server signs with the team) when no team name is known", async () => {
+    competition.teamName = null;
+    await openElaraSlip();
+    expect(screen.getByLabelText(/Signature/)).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Quick Sign" })).not.toBeInTheDocument();
+  });
+
+  it("rejects a loan with one click: Restricted, 0 G, nothing else required, single final stamp", async () => {
+    await openElaraSlip();
+    fireEvent.click(screen.getByRole("button", { name: "Needs Investigation" }));
+    fireEvent.click(screen.getByRole("button", { name: /Reject this loan/i }));
+    // No intermediate rejection stamp/animation before Save & Seal.
+    expect(screen.queryByText("REJECTED")).not.toBeInTheDocument();
+    const seal = screen.getByRole("button", { name: /SEAL & SAVE SLIP/i });
+    expect(seal).toBeEnabled();
+    const checklist = screen.getByLabelText("To seal checklist");
+    expect(checklist.querySelectorAll("button")).toHaveLength(0); // no "missing" items left
+    fireEvent.click(seal);
+    expect(await screen.findByText(/ELARA VANCE · LOAN REJECTED/i, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getAllByText(/ELARA VANCE · LOAN REJECTED/i)).toHaveLength(1);
+    await waitFor(() => {
+      const saved = vi.mocked(roundTwoApi.saveDraft).mock.calls.at(-1)?.[0] as {
+        decisions: Array<Record<string, unknown>>;
+      };
+      const elara = saved.decisions.find((item) => item.borrower_id === "elara");
+      expect(elara).toMatchObject({
+        rejected: true, allocation: "0", annual_interest_rate: null, duration_months: null,
+        compliance_assessment: "Restricted under the published policy", attestation: "Team Phoenix", saved: true,
+      });
+    });
+  }, 15_000);
+
+  it("Undo Reject restores the earlier classification and editable terms", async () => {
+    await openElaraSlip();
+    fireEvent.click(screen.getByRole("button", { name: "Eligible" }));
+    fireEvent.change(screen.getByLabelText("Allocation"), { target: { value: "55" } });
+    fireEvent.click(screen.getByRole("button", { name: /Reject this loan/i }));
+    expect(screen.getByLabelText("Allocation")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Undo reject/i }));
+    expect(screen.getByLabelText("Allocation")).toBeEnabled();
+    expect(screen.getByLabelText("Allocation")).toHaveValue("55");
+    expect(screen.getByRole("button", { name: "Eligible" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows no compliance warnings in the final confirmation dialog", async () => {
     const scenarios = scenarioContent.public.borrowers.map((item) => item.context) as BorrowerScenario[];
     const gameState = createInitialGameState(scenarios);
     gameState.screen = "treasury";
@@ -179,7 +255,7 @@ describe("Round 2 replacement frontend", () => {
     expect(await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i }));
     const dialog = screen.getByRole("dialog", { name: /Seal the Treasury Portfolio/i });
-    expect(dialog).toHaveTextContent("You marked this borrower as Restricted but allocated 100 G");
+    expect(dialog).not.toHaveTextContent(/but allocated|Review compliance decisions/i);
     expect(screen.getByRole("button", { name: /Confirm & Seal Portfolio/i })).toBeEnabled();
   });
 

@@ -28,6 +28,8 @@ from app.services.evaluator import (
 
 logger = logging.getLogger("finquest.round2.scoring")
 
+REJECTED_COMPLIANCE_ASSESSMENT = "Restricted under the published policy"
+
 # Tables are never dropped at runtime: once seen, skip the per-request lookup.
 _COMPETITION_SCORES_TABLE_SEEN = False
 
@@ -42,13 +44,41 @@ class FinanceRepository:
         if self._team_id:
             return self._team_id
         row = self.connection.execute(
-            """select tm.team_id from public.team_members tm join public.teams t on t.id=tm.team_id
+            """select tm.team_id, t.name team_name from public.team_members tm join public.teams t on t.id=tm.team_id
                where tm.user_id=%s and t.status='active'""", (self.user.id,),
         ).fetchone()
         if not row:
             raise HTTPException(403, {"code": "UNAUTHORIZED", "message": "This account is not assigned to an active competition team."})
         self._team_id = row["team_id"]
+        self._team_name = str(row.get("team_name") or "").strip()
         return self._team_id
+
+    def team_name(self) -> str:
+        """The authenticated team's official name (server-side identity, never client text)."""
+        self.team_id()
+        return getattr(self, "_team_name", "")
+
+    def _normalize_final_decisions(self, decisions: list[dict]) -> list[dict]:
+        """Complete rejected decisions and default signatures before sealing.
+
+        A rejected loan needs no other participant input: it is recorded with
+        0 G, no rate/duration and the participant classification Restricted
+        (scored against private truth like any other classification). An empty
+        signature becomes the authenticated team's name. Approved decisions are
+        not loosened in any way.
+        """
+        team_name = self.team_name()
+        normalized: list[dict] = []
+        for decision in decisions:
+            item = dict(decision)
+            if item.get("rejected"):
+                item.update(allocation="0", annual_interest_rate=None, duration_months=None,
+                            rate_confirmed=False,
+                            compliance_assessment=REJECTED_COMPLIANCE_ASSESSMENT)
+            if not str(item.get("attestation") or "").strip():
+                item["attestation"] = team_name
+            normalized.append(item)
+        return normalized
 
     def scenario(self) -> dict:
         scenario = self.connection.execute(
@@ -71,7 +101,10 @@ class FinanceRepository:
                from public.financial_borrowers where scenario_id=%s order by sort_order,id""",
             (scenario["id"],),
         ).fetchall()
-        public_content = scenario.get("public_payload") or {}
+        public_content = dict(scenario.get("public_payload") or {})
+        # The Round 2 investigation-question module was retired: the bank may
+        # remain in already-published content but is never sent to participants.
+        public_content.pop("investigation_question_bank", None)
         return {
             **scenario,
             "borrowers": borrowers,
@@ -238,10 +271,8 @@ class FinanceRepository:
             if final:
                 if not decision.get("saved"):
                     raise HTTPException(422, {"code": "INVALID_BORROWER", "message": f"Decision for {key} has not been sealed and saved."})
-                if not decision.get("compliance_assessment"):
+                if not decision.get("rejected") and not decision.get("compliance_assessment"):
                     raise HTTPException(422, {"code": "INVALID_BORROWER", "message": f"Compliance assessment is required for {key}."})
-                if not str(decision.get("attestation", "")).strip():
-                    raise HTTPException(422, {"code": "INVALID_BORROWER", "message": f"Team attestation is required for {key}."})
                 if not decision.get("rejected") and not decision.get("rate_confirmed"):
                     raise HTTPException(422, {"code": "INVALID_RATE", "message": f"Interest rate must be confirmed for {key}."})
         if final and seen != set(borrowers):
@@ -260,13 +291,10 @@ class FinanceRepository:
         decisions = [item.model_dump(mode="json") for item in payload_decisions] if payload_decisions is not None else None
         if decisions is not None:
             self._validate_workspace_decisions(scenario, decisions)
-        # A draft is a workspace: in-progress answers and allocations must always
-        # persist. Structural limits are enforced authoritatively at finalization.
-        self._validate_investigation_answers(
-            scenario,
-            getattr(payload, "interface_state", {}),
-            strict=False,
-        )
+        # A draft is a workspace: in-progress allocations must always persist.
+        # Structural limits are enforced authoritatively at finalization.
+        if not isinstance(getattr(payload, "interface_state", {}), dict):
+            raise HTTPException(422, {"code": "INVALID_DRAFT", "message": "Interface state must be an object."})
         allocations = payload.allocations
         if decisions is not None:
             allocations = {item["borrower_id"]: Decimal(str(item["allocation"])) for item in decisions}
@@ -338,52 +366,6 @@ class FinanceRepository:
             "treasury_utilization": Decimal("0") if treasury == 0 else total / treasury,
             "borrower_shortfalls": {key: requested.get(key, Decimal("0")) - normalized.get(key, Decimal("0")) for key in requested},
         }
-
-    @staticmethod
-    def _validate_investigation_answers(scenario: dict, interface_state: dict, strict: bool = True) -> None:
-        """Validate persisted participant answers without evaluating hidden truth.
-
-        ``strict=False`` (draft autosave) still rejects malformed structure and
-        unknown questions, but tolerates in-progress values (e.g. a half-typed
-        number) so one answer can never block the whole draft from saving.
-        """
-        if not isinstance(interface_state, dict):
-            raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Interface state must be an object."})
-        game_state = interface_state.get("game_state")
-        if game_state is None:
-            return
-        if not isinstance(game_state, dict) or not isinstance(game_state.get("borrowers", {}), dict):
-            raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Investigation state is malformed."})
-        questions = scenario.get("public_content", {}).get("investigation_question_bank", [])
-        question_map = {str(item["id"]): item for item in questions}
-        borrower_map = game_state.get("borrowers", {})
-        for borrower_key, borrower_state in borrower_map.items():
-            if not isinstance(borrower_state, dict):
-                raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Borrower investigation state is malformed."})
-            answers = borrower_state.get("investigationAnswers", {})
-            if not isinstance(answers, dict):
-                raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Investigation answers must be an object."})
-            for question_id, answer in answers.items():
-                question = question_map.get(str(question_id))
-                if not question or question.get("borrower_id") != borrower_key:
-                    raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": "Unknown investigation question."})
-                value = str(answer)
-                validation = question.get("validation", {})
-                if len(value) > int(validation.get("maximum_length", 1000)):
-                    raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} is too long."})
-                answer_type = question.get("answer_type")
-                allowed = validation.get("allowed_values")
-                if not strict:
-                    continue
-                if allowed and value and value not in set(map(str, allowed)):
-                    raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} is not allowed."})
-                if answer_type == "numeric" and value:
-                    try:
-                        numeric = Decimal(value)
-                    except Exception as exc:
-                        raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} must be numeric."}) from exc
-                    if numeric < Decimal(str(validation.get("minimum", numeric))) or numeric > Decimal(str(validation.get("maximum", numeric))):
-                        raise HTTPException(422, {"code": "INVALID_INVESTIGATION_ANSWER", "message": f"Answer for {question_id} is outside the allowed range."})
 
     def contract(self, contract_id: UUID | None = None) -> dict | None:
         team_id = self.team_id()
@@ -646,7 +628,7 @@ class FinanceRepository:
         require_active_scoring_content(
             public, private_payload, (str(item["id"]) for item in self._public_borrowers(scenario)),
         )
-        decisions = draft.get("decisions") or []
+        decisions = self._normalize_final_decisions(draft.get("decisions") or [])
         self._validate_workspace_decisions(scenario, decisions, final=True)
         try:
             portfolio = evaluate_portfolio(self._public_borrowers(scenario), decisions, public["financial_rules"])

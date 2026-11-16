@@ -14,7 +14,6 @@ import {
 } from '../types/gameState';
 import { playTreasuryConfirm, playDocumentMove } from '../lib/soundEffects';
 import {
-  getComplianceContradictionWarning,
   getComplianceDecisionLabel,
 } from '../lib/complianceDecision';
 import {
@@ -171,15 +170,6 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
       saved?.status === 'Approved' &&
       saved.allocation > b.declaredPetition.requestedLoan
     );
-  });
-
-  const complianceContradictions = borrowers.flatMap((borrower) => {
-    const decision = gameState.borrowers[borrower.id]?.savedDecision;
-    const warning = getComplianceContradictionWarning(
-      decision?.complianceStamp,
-      decision?.status === 'Approved' ? decision.allocation : 0,
-    );
-    return warning ? [{ borrower: borrower.fullName, warning }] : [];
   });
 
   // Borrowers that are not yet Approved or Rejected
@@ -804,24 +794,6 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
               <strong className="font-mono-tabular">{totalAllocated} G</strong> allocated and{' '}
               <strong className="font-mono-tabular">{displayRemainingG} G</strong> remaining in the chamber reserve.
             </p>
-
-            {complianceContradictions.length > 0 ? (
-              <div role="alert" className="mt-4 rounded border-2 border-[#8E6E34] bg-[#E5C883]/35 px-3 py-2 text-[#1B1612]">
-                <strong className="font-serif-cinzel text-[13px] uppercase tracking-wide">
-                  Review compliance decisions
-                </strong>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-[13px] leading-snug">
-                  {complianceContradictions.map((item) => (
-                    <li key={item.borrower}>
-                      <strong>{item.borrower}:</strong> {item.warning}
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-2 text-[12px] font-semibold">
-                  You may still confirm and seal the portfolio without changing these choices.
-                </p>
-              </div>
-            ) : null}
 
             <div className="mt-5 flex items-center justify-end gap-3">
               <button

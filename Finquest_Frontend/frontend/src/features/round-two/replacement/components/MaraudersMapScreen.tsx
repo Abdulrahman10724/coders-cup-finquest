@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import {
   Pin,
   X,
@@ -26,8 +26,8 @@ import {
   MAP_VIEWBOX_HEIGHT,
   TOKEN_WIDTH,
   TOKEN_HEIGHT,
-  SIGNBOARD_WIDTH,
   SIGNBOARD_HEIGHT,
+  SIGNBOARD_FONT_SIZE,
   Point2D,
   BoundingBox,
   NodeShapeType,
@@ -430,6 +430,28 @@ export const MaraudersMapScreen: React.FC<MaraudersMapScreenProps> = ({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+
+  // One coordinate system for tracks, labels and node cards: the map is laid out
+  // on a fixed 1320x640 stage and uniformly scaled to fit, so nodes can never drift
+  // away from their tracks at any viewport width or height.
+  // Callback ref: the stage may mount after the first render (intro / loading states).
+  const [stageHost, setStageHost] = useState<HTMLDivElement | null>(null);
+  const [stageScale, setStageScale] = useState(1);
+  useLayoutEffect(() => {
+    const host = stageHost;
+    if (!host) return;
+    const fit = () => {
+      const { width, height } = host.getBoundingClientRect();
+      if (width > 0 && height > 0) {
+        setStageScale(Math.min(width / MAP_VIEWBOX_WIDTH, height / MAP_VIEWBOX_HEIGHT));
+      }
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [stageHost]);
 
   // Ensure all nodes in this borrower's graph are marked revealed in gameState
   useEffect(() => {
@@ -907,17 +929,30 @@ export const MaraudersMapScreen: React.FC<MaraudersMapScreenProps> = ({
           </svg>
         </div>
 
-        {/* FIXED MAP STAGE */}
+        {/* FIXED MAP STAGE (1320x640, uniformly scaled to the available space) */}
+        <div
+          ref={setStageHost}
+          data-map-bg="true"
+          className="w-full h-full relative overflow-hidden"
+        >
         <div
           data-map-bg="true"
-          className="w-full h-full relative"
+          data-map-stage="true"
+          className="absolute left-1/2 top-1/2"
+          style={{
+            width: `${MAP_VIEWBOX_WIDTH}px`,
+            height: `${MAP_VIEWBOX_HEIGHT}px`,
+            transform: `translate(-50%, -50%) scale(${stageScale})`,
+            transformOrigin: 'center center',
+          }}
         >
           {/* SVG GRAPH LAYER: Edges, Footprints, Coin Dots, and Edge Signboard Labels */}
           <svg
             data-map-bg="true"
             viewBox={`0 0 ${MAP_VIEWBOX_WIDTH} ${MAP_VIEWBOX_HEIGHT}`}
-            preserveAspectRatio="xMidYMid meet"
-            className="absolute inset-0 w-full h-full pointer-events-auto"
+            width={MAP_VIEWBOX_WIDTH}
+            height={MAP_VIEWBOX_HEIGHT}
+            className="absolute inset-0 pointer-events-auto"
           >
             <defs>
               <marker
@@ -1209,9 +1244,9 @@ export const MaraudersMapScreen: React.FC<MaraudersMapScreenProps> = ({
                     }
                   >
                     <rect
-                      x={-SIGNBOARD_WIDTH / 2}
+                      x={-geom.pillWidth / 2}
                       y={-SIGNBOARD_HEIGHT / 2}
-                      width={SIGNBOARD_WIDTH}
+                      width={geom.pillWidth}
                       height={SIGNBOARD_HEIGHT}
                       rx={5}
                       fill={isEdgeSelected ? '#2A1D17' : '#F3EEE2'}
@@ -1226,10 +1261,10 @@ export const MaraudersMapScreen: React.FC<MaraudersMapScreenProps> = ({
                     />
                     <text
                       x={0}
-                      y={5.5}
+                      y={5.2}
                       textAnchor="middle"
                       fill={isEdgeSelected ? '#F3EEE2' : '#1B1612'}
-                      fontSize="16"
+                      fontSize={SIGNBOARD_FONT_SIZE}
                       fontWeight="600"
                       fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
                     >
@@ -1563,6 +1598,7 @@ export const MaraudersMapScreen: React.FC<MaraudersMapScreenProps> = ({
               </button>
             </div>
           )}
+        </div>
         </div>
 
         {/* BOTTOM-LEFT CLICKABLE TRACK LEGEND FILTER (Larger & Clearer; Requirement 3e) */}
