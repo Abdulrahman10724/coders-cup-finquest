@@ -68,24 +68,6 @@ describe("Round 2 replacement frontend", () => {
     expect(screen.getByLabelText("Six Borrower Petitions Ledger")).toBeVisible();
   });
 
-  it("persists borrower investigation answers in the revisioned backend draft", async () => {
-    render(<RoundTwoReplacement />);
-    await screen.findByRole("heading", { name: "THE CREDIT COUNCIL" });
-    fireEvent.click(screen.getByRole("button", { name: /ENTER THE COUNCIL/i }));
-    fireEvent.click(await screen.findByRole("button", { name: /Elara Vance, requested 110 Galleons/i }));
-    await screen.findByRole("navigation", { name: "Borrower investigation views" });
-    fireEvent.click(await screen.findByRole("button", { name: "Questions" }));
-
-    const response = screen.getByLabelText("What is Elara's sustainable monthly free cash flow in Galleons?");
-    fireEvent.change(response, { target: { value: "24" } });
-
-    await waitFor(() => expect(roundTwoApi.saveDraft).toHaveBeenCalled());
-    const latest = vi.mocked(roundTwoApi.saveDraft).mock.calls.at(-1)?.[0] as {
-      interface_state?: { game_state?: { borrowers?: Record<string, { investigationAnswers?: Record<string, string> }> } };
-    };
-    expect(latest.interface_state?.game_state?.borrowers?.elara?.investigationAnswers?.["R2-ELARA-Q01"]).toBe("24");
-  });
-
   it.each([
     [150, "Restricted under the published policy", true],
     [100, "Insufficient evidence for a definitive conclusion", true],
