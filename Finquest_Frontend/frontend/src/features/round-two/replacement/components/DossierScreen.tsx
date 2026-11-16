@@ -774,7 +774,7 @@ export const DossierScreen: React.FC<DossierScreenProps> = ({
   const visibleTabs = activeGroup === 'claimed' ? CLAIMED_TABS : BANK_RECORDS_TABS;
 
   return (
-    <div className="h-[calc(100vh-56px)] w-full overflow-hidden flex flex-col px-4 py-3 select-none">
+    <div className="h-full min-h-0 w-full overflow-hidden flex flex-col px-4 py-3 select-none">
       {/* Main Full-Width Document Workspace */}
       <section className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Top Tab Bar: [ CLAIMED | Bank Records ] Group Switch + Active Group Tabs */}

@@ -130,7 +130,7 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   };
 
   return (
-    <div className="h-[calc(100vh-56px)] w-full overflow-hidden flex flex-col justify-between px-4 py-2.5 gap-2 select-none font-sans-clean">
+    <div className="h-full min-h-0 w-full overflow-hidden flex flex-col justify-between px-4 py-2.5 gap-2 select-none font-sans-clean">
       {/* ====================================================================
           1. TOP: VAULT SCENE (~24% of height)
           Left: Same 400 G brass treasury disc & shrinking 3D coin stack as Council Table

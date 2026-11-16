@@ -17,7 +17,7 @@ export const BriefingScreen: React.FC<BriefingScreenProps> = ({
   };
 
   return (
-    <div className="h-[calc(100vh-56px)] w-full overflow-hidden flex items-center justify-center p-6 relative select-none">
+    <div className="h-full min-h-0 w-full overflow-hidden flex items-center justify-center p-6 relative select-none">
       {/* Subtle candle-lit chamber radial glow */}
       <div
         className="absolute inset-0 pointer-events-none"

@@ -38,22 +38,12 @@ export interface BorrowerScenario {
   declaredPetition: { requestedLoan: number; monthlyIncome: number; monthlyExpenses: number; existingDebt: number; remainingIncome: number; creditScore: number; collateralValue: number; collateralItem: string };
   documents: BorrowerDocument[]; mapNodes: MapNode[]; mapEdges: MapEdge[];
 }
-export type InvestigationAnswerType = "numeric" | "single_select" | "multi_select" | "evidence_reference" | "short_text";
-export interface InvestigationQuestion {
-  id: string;
-  borrower_id: string;
-  prompt: string;
-  answer_type: InvestigationAnswerType;
-  validation: { minimum?: number; maximum?: number; maximum_length?: number; allowed_values?: string[] };
-  evidence_document_ids: string[];
-  calculation_required?: boolean;
-}
+
 export interface PolicyClause { id: string; clauseNumber: string; title: string; body: string }
 export interface PublishedBorrower { id: string; key: string; name: string; requested_amount: string; context: BorrowerScenario }
 export interface RoundTwoPublicContent {
   schema_version: "round2-scenario-v2"; treasury_amount: string; ruleset_version: string;
   dossier_tabs: DossierTabName[]; published_policy: PolicyClause[]; borrowers: PublishedBorrower[];
-  investigation_question_bank?: InvestigationQuestion[];
   financial_rules: { round_duration_seconds: number; [key: string]: unknown };
 }
 

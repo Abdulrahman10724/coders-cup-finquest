@@ -154,7 +154,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* CENTRE: Context-aware navigation */}
-        <div className="flex items-center justify-center flex-1 px-2 min-w-0">
+        <div className="flex items-center justify-center flex-1 px-2 min-w-0 overflow-hidden">
           {gameState.screen === 'council_table' && (
             <div className="flex items-center gap-2 px-4 py-1 rounded border border-[#8C6D3F]/30 bg-[#2A1D17]/80">
               <span className="font-display text-xs uppercase tracking-[0.16em] text-[#D4AF37]">
@@ -209,7 +209,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {(
                   [
                     { id: 'dossier', label: 'Dossier' },
-                    { id: 'investigation', label: 'Questions' },
                     { id: 'map', label: 'Map' },
                     { id: 'decision_slip', label: 'Decision Slip' },
                   ] as { id: BorrowerTab; label: string }[]

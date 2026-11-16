@@ -586,7 +586,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
     : isRejected;
 
   return (
-    <div className="h-[calc(100vh-56px)] w-full overflow-hidden flex flex-col justify-between px-4 py-1.5 select-none bg-[#1E1411] font-sans-clean">
+    <div className="h-full min-h-0 w-full overflow-hidden flex flex-col justify-between px-4 py-1.5 select-none bg-[#1E1411] font-sans-clean">
       {/* Scoped Keyframes for Seal Stamp (same diagonal -15deg center stamp trajectory as Reject, ~1.2s total; 200ms fade under reduced motion) */}
       <style>{`
         @keyframes ledgerSealStampThudFull {
@@ -1199,7 +1199,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
               ================================================================ */}
           <section
             aria-label="My Decision Ledger Page"
-            className="ledger-page-right px-4 py-2 flex flex-col justify-between min-h-0 overflow-hidden"
+            className="ledger-page-right px-4 py-2 flex flex-col justify-between min-h-0 overflow-y-auto"
           >
             {/* Right Page Header */}
             <div className="flex items-center justify-between pb-1.5 border-b-2 border-[#1B1612]/25 shrink-0">
@@ -1229,7 +1229,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
                 aria-valuemax={20}
                 aria-valuenow={borrowerState.ratePercent ?? undefined}
                 onKeyDown={handleDialKeyDown}
-                className="relative w-[166px] h-[166px] min-[1600px]:w-[208px] min-[1600px]:h-[208px] shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#1B1612]"
+                className="relative w-[132px] h-[132px] min-[1400px]:w-[150px] min-[1400px]:h-[150px] min-[1600px]:w-[208px] min-[1600px]:h-[208px] [@media(min-height:820px)]:w-[166px] [@media(min-height:820px)]:h-[166px] shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#1B1612]"
               >
                 <svg
                   viewBox="0 0 220 220"
@@ -1719,7 +1719,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
       {/* ====================================================================
           5. FOOTER ROW: SIGNATURE, 7-ITEM "TO SEAL" CHECKLIST, SEAL & SAVE, UNSEAL, BACK TO COUNCIL TABLE
           ==================================================================== */}
-      <div className="mt-1 h-12 px-3 rounded bg-[#3A2A22] border border-[#B08D4A] flex items-center justify-between gap-2.5 shrink-0 shadow-lg">
+      <div className="mt-1 min-h-12 py-1 px-3 rounded bg-[#3A2A22] border border-[#B08D4A] flex items-center justify-between gap-2.5 shrink-0 shadow-lg">
         {/* Left: Investigator Signature + Quick Sign */}
         <div className="flex items-center gap-2 shrink-0">
           <label
@@ -1753,7 +1753,7 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
         {/* Centre: Compact 7-Item "To Seal" Checklist (Empty circle vs Gold tick vs "Not needed"; no orange/red) */}
         <div
           aria-label="To seal checklist"
-          className="flex-1 flex items-center justify-center gap-1.5 overflow-x-auto px-1"
+         className="flex-1 min-w-0 flex items-center justify-center gap-1.5 overflow-x-auto px-1"
         >
           <span className="font-serif-cinzel text-[13px] font-bold uppercase tracking-wider text-[#D9B45F] shrink-0 mr-0.5">
             To seal:

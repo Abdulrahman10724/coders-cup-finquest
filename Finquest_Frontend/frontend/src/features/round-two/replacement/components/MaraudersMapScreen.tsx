@@ -714,7 +714,7 @@ export const MaraudersMapScreen: React.FC<MaraudersMapScreenProps> = ({
   };
 
   return (
-    <div className="h-[calc(100vh-56px)] w-full overflow-hidden flex flex-col p-3 select-none font-sans-clean">
+    <div className="h-full min-h-0 w-full overflow-hidden flex flex-col p-3 select-none font-sans-clean">
       {/* Scoped Keyframes for Exact Chain Timings, 1.5s Coin Travel & Step-In/400ms Fade-Out Footprints */}
       <style>{`
         @keyframes mapChainNodePop {
