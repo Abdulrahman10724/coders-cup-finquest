@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Clock3, FileCheck2, Gavel, LayoutDashboard, LogOut, Settings, Shield, Trophy, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { adminApi, type AdminIdentity, type CompetitionTimerState } from "@/lib/api/admin";
@@ -20,6 +20,18 @@ const items = [
 
 const ADMIN_IDENTITY_CACHE_KEY = "finquest-admin-identity-v1";
 
+// The cached identity lives in sessionStorage, which the server cannot see. Reading it
+// through useSyncExternalStore renders the server snapshot (null) during hydration and
+// the cached value right after, so server and client HTML always match.
+const subscribeToNothing = () => () => undefined;
+function readCachedIdentity(): string | null {
+  try {
+    return sessionStorage.getItem(ADMIN_IDENTITY_CACHE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 function formatMasterClock(seconds: number): string {
   const clamped = Math.max(0, Math.floor(seconds));
   const hrs = Math.floor(clamped / 3600);
@@ -30,16 +42,19 @@ function formatMasterClock(seconds: number): string {
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname(); const router = useRouter();
-  const [identity, setIdentity] = useState<AdminIdentity | null>(() => {
-    if (typeof window === "undefined") return null;
+  const cachedIdentityRaw = useSyncExternalStore(subscribeToNothing, readCachedIdentity, () => null);
+  const cachedIdentity = useMemo<AdminIdentity | null>(() => {
+    if (!cachedIdentityRaw) return null;
     try {
-      const raw = sessionStorage.getItem(ADMIN_IDENTITY_CACHE_KEY);
-      return raw ? (JSON.parse(raw) as AdminIdentity) : null;
+      return JSON.parse(cachedIdentityRaw) as AdminIdentity;
     } catch {
       return null;
     }
-  });
+  }, [cachedIdentityRaw]);
+  const [verifiedIdentity, setIdentity] = useState<AdminIdentity | null>(null);
   const [denied, setDenied] = useState(false);
+  // The server-verified identity wins; the cache only avoids a blank shell on reload.
+  const identity = denied ? null : (verifiedIdentity ?? cachedIdentity);
   const [verificationError, setVerificationError] = useState("");
   const [timerState, setTimerState] = useState<CompetitionTimerState | null>(null);
   const [displaySeconds, setDisplaySeconds] = useState<number>(7200);
