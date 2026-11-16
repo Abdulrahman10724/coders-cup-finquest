@@ -90,6 +90,7 @@ describe("Round 2 replacement frontend", () => {
       expect(saved).toBe(true);
     });
   });
+
   it.each([
     [150, "Restricted under the published policy", true],
     [100, "Insufficient evidence for a definitive conclusion", true],
