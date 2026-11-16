@@ -411,4 +411,19 @@ describe("Round 2 replacement frontend", () => {
     expect(revisions.at(-1)).toBe(7);
     expect(vi.mocked(roundTwoApi.finalize).mock.calls[0][0].expected_revision).toBe(8);
   });
+
+  it("disables sealing on load when the server reports the content cannot be sealed", async () => {
+    const gameState = sealedRejectedPortfolio();
+    const message = "Round 2 content v3 (round2-40-40-20-benchmark-v1) must be published by the organizer before contracts can be sealed. Your saved decisions are kept.";
+    vi.mocked(roundTwoApi.bootstrap).mockResolvedValueOnce({
+      ...bootstrap,
+      draft: { ...bootstrap.draft, interface_state: { game_state: gameState } },
+      sealing: { available: false, code: "SCENARIO_VERSION_UNSUPPORTED", message },
+    } as never);
+    render(<RoundTwoReplacement />);
+    await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i });
+    expect(screen.getByText(/Sealing unavailable:/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i })).toBeDisabled();
+    expect(roundTwoApi.finalize).not.toHaveBeenCalled();
+  });
 });
