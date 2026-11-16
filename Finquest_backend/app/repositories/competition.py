@@ -15,17 +15,52 @@ _timers_cache_lock = threading.Lock()
 _timers_cache_payload: dict | None = None
 _timers_cache_expires_at: float = 0.0
 
+_rounds_meta_lock = threading.Lock()
+_rounds_meta_payload: list[dict] | None = None
+_rounds_meta_expires_at: float = 0.0
+
+_story_meta_lock = threading.Lock()
+_story_meta_payload: list[dict] | None = None
+_story_meta_expires_at: float = 0.0
+
 _participant_cache_lock = threading.Lock()
 _participant_cache: OrderedDict[UUID, tuple[dict, float]] = OrderedDict()
-_PARTICIPANT_CACHE_MAX = 2048
-_PARTICIPANT_CACHE_TTL = 15.0
+_PARTICIPANT_CACHE_MAX = 4096
+_PARTICIPANT_CACHE_TTL = 30.0
 
 
 def invalidate_timers_cache() -> None:
     global _timers_cache_payload, _timers_cache_expires_at
+    global _rounds_meta_payload, _rounds_meta_expires_at
+    global _story_meta_payload, _story_meta_expires_at
     with _timers_cache_lock:
         _timers_cache_payload = None
         _timers_cache_expires_at = 0.0
+    with _rounds_meta_lock:
+        _rounds_meta_payload = None
+        _rounds_meta_expires_at = 0.0
+    with _story_meta_lock:
+        _story_meta_payload = None
+        _story_meta_expires_at = 0.0
+
+
+def _is_round1_active_not_expired_cached() -> bool:
+    """Fast non-blocking check returning True only when cached Round 1 is open and not expired."""
+    now_mono = time.monotonic()
+    with _timers_cache_lock:
+        payload = _timers_cache_payload
+        expires = _timers_cache_expires_at
+    if not payload or now_mono >= expires + 15.0:
+        return False
+    rounds = payload.get("rounds") or []
+    r1 = next((r for r in rounds if r.get("sequence") == 1), None)
+    if not r1 or r1.get("state") != "open":
+        return False
+    eff = r1.get("effective_deadline")
+    if isinstance(eff, datetime):
+        return eff > datetime.now(timezone.utc)
+    rem = r1.get("remaining_seconds")
+    return isinstance(rem, (int, float)) and rem > 0
 
 
 def is_round1_closed_cached() -> bool:
@@ -55,8 +90,15 @@ def _round_state(row: dict, completed: bool = False) -> str:
     now = datetime.now(timezone.utc)
     if completed:
         return "completed"
+    runtime_state = row.get("runtime_state")
+    if row["status"] == "closed" or runtime_state == "closed":
+        return "closed"
+    if runtime_state == "paused":
+        return "active"
+    if runtime_state in {"locked", "scheduled"} or row["status"] == "locked":
+        return "upcoming" if (row.get("starts_at") and row["starts_at"] > now) else "locked"
     effective_end = row.get("effective_deadline") or row.get("ends_at")
-    if row["status"] == "closed" or row.get("runtime_state") == "closed" or (effective_end and effective_end <= now):
+    if effective_end and effective_end <= now:
         return "closed"
     if row["status"] == "open" and (not row["starts_at"] or row["starts_at"] <= now):
         return "active"
@@ -154,11 +196,11 @@ class CompetitionRepository:
             r1 = self.connection.execute(
                 """select c.id challenge_id, c.title challenge_title, r.id round_id, r.status round_status,
                           r.ends_at, coalesce(rc.state, case when r.status='open' then 'open' else r.status end) runtime_state,
-                          case when rc.started_at is null then r.ends_at
+                          case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                                else coalesce(
-                                 r.ends_at,
                                  rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
-                                   + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0))
+                                   + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0)),
+                                 r.ends_at
                                ) end effective_deadline
                    from public.challenges c
                    join public.rounds r on r.id=c.round_id
@@ -169,6 +211,8 @@ class CompetitionRepository:
                    order by c.created_at limit 1"""
             ).fetchone()
             if not r1:
+                return
+            if r1.get("runtime_state") in {"paused", "locked", "scheduled"}:
                 return
             now = datetime.now(timezone.utc)
             eff = r1.get("effective_deadline") or r1.get("ends_at")
@@ -204,16 +248,68 @@ class CompetitionRepository:
             pass
 
     def rounds(self) -> list[dict]:
+        global _rounds_meta_payload, _rounds_meta_expires_at
         team_id = self.participant()["team_id"]
-        self._auto_finalize_expired_round1(team_id)
+        use_cache = self._use_process_cache()
+        if not (use_cache and _is_round1_active_not_expired_cached()):
+            self._auto_finalize_expired_round1(team_id)
+
+        if use_cache:
+            now_mono = time.monotonic()
+            cached_meta: list[dict] | None = None
+            with _rounds_meta_lock:
+                if _rounds_meta_payload is not None and now_mono < _rounds_meta_expires_at:
+                    cached_meta = [dict(item) for item in _rounds_meta_payload]
+            if cached_meta is None:
+                cached_meta = self.connection.execute(
+                    """select r.*,
+                         rc.state as runtime_state,
+                         case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
+                              else coalesce(
+                                rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
+                                  + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0)),
+                                r.ends_at
+                              ) end as effective_deadline,
+                         (select count(*) from public.challenges c where c.round_id=r.id and c.published_at<=now())::int challenge_count
+                       from public.rounds r
+                       left join public.round_runtime_controls rc on rc.round_id=r.id
+                       left join public.competition_schedules sc on sc.status='published'
+                       left join public.competition_schedule_rounds sr on sr.schedule_id=sc.id and sr.round_id=r.id
+                       order by r.sequence"""
+                ).fetchall()
+                with _rounds_meta_lock:
+                    _rounds_meta_payload = [dict(item) for item in cached_meta]
+                    _rounds_meta_expires_at = time.monotonic() + 3.0
+            submitted_rows = self.connection.execute(
+                """select c.round_id, count(distinct s.challenge_id)::int as submitted_count
+                   from public.submissions s
+                   join public.challenges c on c.id=s.challenge_id
+                   where s.team_id=%s
+                   group by c.round_id""",
+                (team_id,),
+            ).fetchall()
+            sub_map = {r["round_id"]: r["submitted_count"] for r in submitted_rows}
+            rows = []
+            for item in cached_meta:
+                row = dict(item)
+                row["submitted_count"] = sub_map.get(row["id"], 0)
+                complete = row["challenge_count"] > 0 and row["submitted_count"] >= row["challenge_count"]
+                row["state"] = _round_state(row, complete)
+                if row.get("runtime_state") in {"paused", "locked", "scheduled"}:
+                    row["ends_at"] = None
+                elif row.get("effective_deadline") is not None:
+                    row["ends_at"] = row["effective_deadline"]
+                rows.append(row)
+            return rows
+
         rows = self.connection.execute(
             """select r.*,
                  rc.state as runtime_state,
-                 case when rc.started_at is null then r.ends_at
+                 case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                       else coalesce(
-                        r.ends_at,
                         rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
-                          + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0))
+                          + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0)),
+                        r.ends_at
                       ) end as effective_deadline,
                  (select count(*) from public.challenges c where c.round_id=r.id and c.published_at<=now())::int challenge_count,
                  (select count(distinct s.challenge_id) from public.submissions s join public.challenges c on c.id=s.challenge_id
@@ -227,12 +323,29 @@ class CompetitionRepository:
         for row in rows:
             complete = row["challenge_count"] > 0 and row["submitted_count"] >= row["challenge_count"]
             row["state"] = _round_state(row, complete)
-            if row.get("effective_deadline") and not row.get("ends_at"):
+            if row.get("runtime_state") in {"paused", "locked", "scheduled"}:
+                row["ends_at"] = None
+            elif row.get("effective_deadline") is not None:
                 row["ends_at"] = row["effective_deadline"]
         return rows
 
     def round_detail(self, round_id: UUID) -> dict:
-        row = self.connection.execute("select * from public.rounds where id=%s", (round_id,)).fetchone()
+        row = self.connection.execute(
+            """select r.*,
+                      rc.state as runtime_state,
+                      case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
+                           else coalesce(
+                             rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
+                               + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0)),
+                             r.ends_at
+                           ) end as effective_deadline
+               from public.rounds r
+               left join public.round_runtime_controls rc on rc.round_id=r.id
+               left join public.competition_schedules sc on sc.status='published'
+               left join public.competition_schedule_rounds sr on sr.schedule_id=sc.id and sr.round_id=r.id
+               where r.id=%s""",
+            (round_id,),
+        ).fetchone()
         if not row:
             raise HTTPException(404, "Round not found.")
         team_id = self.participant()["team_id"]
@@ -244,6 +357,10 @@ class CompetitionRepository:
                join public.challenges c on c.id=s.challenge_id where s.team_id=%s and c.round_id=%s""",
             (team_id, round_id),
         ).fetchone()["count"]
+        if row.get("runtime_state") in {"paused", "locked", "scheduled"}:
+            row["ends_at"] = None
+        elif row.get("effective_deadline") is not None:
+            row["ends_at"] = row["effective_deadline"]
         row.update(challenge_count=count, submitted_count=submitted,
                    state=_round_state(row, count > 0 and submitted >= count))
         if row["state"] in {"locked", "upcoming"}:
@@ -291,11 +408,11 @@ class CompetitionRepository:
         challenge = self.connection.execute(
             """select c.*, r.sequence round_sequence, r.status round_status, r.starts_at, r.ends_at,
                       coalesce(rc.state,case when r.status='open' then 'open' else r.status end) runtime_state,
-                      case when rc.started_at is null then r.ends_at
+                      case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                            else coalesce(
-                             r.ends_at,
                              rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
-                               + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0))
+                               + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0)),
+                             r.ends_at
                            ) end effective_deadline
                from public.challenges c join public.rounds r on r.id=c.round_id
                left join public.round_runtime_controls rc on rc.round_id=r.id
@@ -347,20 +464,20 @@ class CompetitionRepository:
         rows = self.connection.execute(
             """select r.id round_id,r.sequence,r.title,r.ends_at,rc.state,rc.revision,rc.started_at,rc.paused_at,
                       sr.allocated_minutes,rc.extension_seconds,rc.accumulated_pause_seconds,
-                      case when rc.started_at is null then r.ends_at
+                      case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                            else coalesce(
-                             r.ends_at,
                              rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
-                               + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds)
+                               + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0)),
+                             r.ends_at
                            ) end effective_deadline,
                       case when rc.state='paused' and rc.started_at is not null and rc.paused_at is not null then greatest(0,extract(epoch from
                            (rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
-                            + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds)-rc.paused_at)))::bigint
+                            + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0))-rc.paused_at)))::bigint
                            when rc.state='open' then greatest(0,extract(epoch from
                            (coalesce(
-                             r.ends_at,
                              rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
-                               + make_interval(secs=>rc.extension_seconds+rc.accumulated_pause_seconds)
+                               + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0)),
+                             r.ends_at
                            )-now())))::bigint
                            else null end remaining_seconds
                from public.rounds r join public.round_runtime_controls rc on rc.round_id=r.id
@@ -396,10 +513,11 @@ class CompetitionRepository:
                 "state": timers.get("state", "open"),
             }
         allocated_mins = target.get("allocated_minutes") or 120
+        ext_secs = max(0, int(target.get("extension_seconds") or 0))
         return {
             "remaining_seconds": target.get("remaining_seconds"),
             "effective_deadline": target.get("effective_deadline"),
-            "allocated_seconds": float(allocated_mins) * 60.0,
+            "allocated_seconds": (float(allocated_mins) * 60.0) + float(ext_secs),
             "state": target.get("state", "open"),
         }
 
@@ -445,12 +563,14 @@ class CompetitionRepository:
             "select revision, structured_answer from public.submission_drafts where team_id=%s and challenge_id=%s for update",
             (team_id, challenge_id),
         ).fetchone()
-        if expected_revision is not None and (not current or current["revision"] != expected_revision):
+        if expected_revision is not None and challenge.get("round_sequence") != 1 and (not current or current["revision"] != expected_revision):
             raise HTTPException(409, "The draft changed in another session. Reload before saving again.")
         merged_answer = dict(answer or {})
         if challenge.get("round_sequence") == 1 and current and isinstance(current.get("structured_answer"), dict):
             prev_ans = current["structured_answer"]
-            for q_num in range(1, 8):
+            if "uploaded_files" in prev_ans and "uploaded_files" not in merged_answer:
+                merged_answer["uploaded_files"] = prev_ans["uploaded_files"]
+            for q_num in range(1, 9):
                 for key in (
                     f"q{q_num}_answer",
                     f"q{q_num}_part1",
@@ -463,7 +583,8 @@ class CompetitionRepository:
         saved = self.connection.execute(
             """insert into public.submission_drafts(team_id,challenge_id,structured_answer,code)
                values(%s,%s,%s,%s) on conflict(team_id,challenge_id) do update set
-                 structured_answer=excluded.structured_answer, code=excluded.code,
+                 structured_answer=excluded.structured_answer,
+                 code=coalesce(nullif(excluded.code, ''), submission_drafts.code),
                  revision=submission_drafts.revision+1, updated_at=now()
                returning *""", (team_id, challenge_id, Jsonb(merged_answer), code),
         ).fetchone()
@@ -744,7 +865,31 @@ class CompetitionRepository:
             _persist()
 
     def story_events(self) -> list[dict]:
+        global _story_meta_payload, _story_meta_expires_at
         self.participant()
+        if self._use_process_cache():
+            now_mono = time.monotonic()
+            cached_events: list[dict] | None = None
+            with _story_meta_lock:
+                if _story_meta_payload is not None and now_mono < _story_meta_expires_at:
+                    cached_events = [dict(item) for item in _story_meta_payload]
+            if cached_events is None:
+                cached_events = self.connection.execute(
+                    """select e.id,e.round_id,e.event_type,e.title,e.content,e.speaker,e.visibility,e.published_at
+                       from public.story_events e
+                       where e.status='published' and e.published_at<=now()
+                         and (e.round_id is null or exists(select 1 from public.rounds r where r.id=e.round_id and r.status in ('open','closed')))
+                       order by e.published_at desc,e.id"""
+                ).fetchall()
+                with _story_meta_lock:
+                    _story_meta_payload = [dict(item) for item in cached_events]
+                    _story_meta_expires_at = time.monotonic() + 3.0
+            reads = self.connection.execute(
+                "select event_id, read_at from public.story_event_reads where user_id=%s",
+                (self.user.id,),
+            ).fetchall()
+            read_map = {r["event_id"]: r["read_at"] for r in reads}
+            return [{**item, "read_at": read_map.get(item["id"])} for item in cached_events]
         return self.connection.execute(
             """select e.id,e.round_id,e.event_type,e.title,e.content,e.speaker,e.visibility,e.published_at,rd.read_at
                from public.story_events e left join public.story_event_reads rd on rd.event_id=e.id and rd.user_id=%s

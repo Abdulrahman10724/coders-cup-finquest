@@ -771,6 +771,22 @@ class AdminRepository:
             raise HTTPException(404, "Competition rounds are not configured.")
 
         current = self.competition_timer(duration_minutes=duration_minutes)
+        if duration_minutes == 120 and current.get("active_round_id"):
+            try:
+                sched_row = self.connection.execute(
+                    """select sr.allocated_minutes
+                       from public.competition_schedule_rounds sr
+                       join public.competition_schedules s on s.id = sr.schedule_id
+                       where s.status = 'published' and sr.round_id = %s
+                       order by s.published_at desc nulls last, s.updated_at desc nulls last
+                       limit 1""",
+                    (current["active_round_id"],),
+                ).fetchone()
+                if sched_row and sched_row.get("allocated_minutes"):
+                    duration_minutes = int(sched_row["allocated_minutes"])
+                    current = self.competition_timer(duration_minutes=duration_minutes)
+            except Exception:
+                pass
         if expected_revision is not None and expected_revision > 0 and expected_revision != current["revision"]:
             raise HTTPException(409, "Competition timer changed in another admin session. Refresh and retry.")
 

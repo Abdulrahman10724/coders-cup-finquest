@@ -37,7 +37,7 @@ class AuthenticatedUser:
     email: str | None
 
 
-_TOKEN_CACHE_MAX = 512
+_TOKEN_CACHE_MAX = 8192
 _token_cache: OrderedDict[str, tuple[AuthenticatedUser, float]] = OrderedDict()
 _token_cache_lock = threading.Lock()
 
@@ -287,6 +287,10 @@ def get_current_user(
             with _token_cache_lock:
                 _token_cache[cache_digest] = (authenticated, effective_exp)
                 _token_cache.move_to_end(cache_digest)
+                if len(_token_cache) > _TOKEN_CACHE_MAX:
+                    expired_keys = [k for k, (_, exp_ts) in _token_cache.items() if exp_ts <= now]
+                    for k in expired_keys:
+                        _token_cache.pop(k, None)
                 while len(_token_cache) > _TOKEN_CACHE_MAX:
                     _token_cache.popitem(last=False)
 
