@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RoundTwoReplacement from "@/features/round-two/replacement/round-two-replacement";
 import { roundTwoApi } from "@/features/round-two/replacement/round-two-api";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, apiRequest } from "@/lib/api/client";
 import scenarioContent from "../../../competition-content/round-2/scenarios/credit-council-v2.json";
 import {
   getComplianceContradictionWarning,
@@ -15,6 +15,11 @@ import type { BorrowerScenario } from "@/features/round-two/replacement/data/con
 vi.mock("@/features/round-two/replacement/round-two-api", () => ({
   roundTwoApi: { bootstrap: vi.fn(), saveDraft: vi.fn(), finalize: vi.fn() },
 }));
+
+vi.mock("@/lib/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/client")>();
+  return { ...actual, apiRequest: vi.fn() };
+});
 
 const bootstrap = {
   schema_version: "round2-bootstrap-v1" as const,
@@ -29,6 +34,11 @@ const bootstrap = {
 
 describe("Round 2 replacement frontend", () => {
   beforeEach(() => {
+    vi.mocked(roundTwoApi.bootstrap).mockReset();
+    vi.mocked(roundTwoApi.saveDraft).mockReset();
+    vi.mocked(roundTwoApi.finalize).mockReset();
+    vi.mocked(apiRequest).mockReset();
+    vi.mocked(apiRequest).mockResolvedValue({ can_access: false } as never);
     vi.mocked(roundTwoApi.bootstrap).mockResolvedValue(bootstrap as never);
     vi.mocked(roundTwoApi.saveDraft).mockImplementation(async (payload) => ({
       ...bootstrap.draft, revision: bootstrap.draft.revision + 1,
@@ -210,7 +220,7 @@ describe("Round 2 replacement frontend", () => {
     return gameState;
   }
 
-  async function openSealConfirm(finalize: () => Promise<unknown>) {
+  async function openSealConfirm(finalize: (payload: { idempotency_key: string }) => Promise<unknown>) {
     const gameState = sealedRejectedPortfolio();
     vi.mocked(roundTwoApi.bootstrap).mockResolvedValueOnce({
       ...bootstrap,
@@ -224,38 +234,181 @@ describe("Round 2 replacement frontend", () => {
     fireEvent.click(screen.getByRole("button", { name: /Confirm & Seal Portfolio/i }));
   }
 
+  const receipt = () => ({
+    id: "contract-1", receipt_code: "R2-TEST", finalized_at: new Date().toISOString(),
+  });
+
+  function sealedBootstrap() {
+    const gameState = sealedRejectedPortfolio();
+    return {
+      ...bootstrap,
+      session: { ...bootstrap.session, status: "finalized" as const },
+      draft: { ...bootstrap.draft, revision: 2, interface_state: { game_state: gameState } },
+      contract: receipt(),
+    };
+  }
+
   it.each([
     [422, "validation_error", "Elara's interest rate must be confirmed."],
     [409, "DRAFT_CONFLICT", "The saved draft is outdated. Refresh your data and retry."],
-    [500, "internal_error", "The portfolio could not be finalized."],
-  ])("ends the seal spinner after HTTP %s", async (status, code, expected) => {
+    [409, "SCENARIO_VERSION_UNSUPPORTED", "Round 2 content v3 (round2-40-40-20-benchmark-v1) must be published by the organizer before contracts can be sealed. Your saved decisions are kept."],
+    [403, "UNAUTHORIZED", "This account is not assigned to an active competition team."],
+  ])("ends the seal spinner after HTTP %s %s and allows a retry", async (status, code, expected) => {
+    const messages: Record<string, string> = {
+      validation_error: "Elara's interest rate must be confirmed.",
+      DRAFT_CONFLICT: "The team draft changed before finalization. Reload and review it.",
+      SCENARIO_VERSION_UNSUPPORTED: expected,
+      UNAUTHORIZED: expected,
+    };
     await openSealConfirm(async () => {
-      throw new ApiError(
-        status === 409 ? "The team draft changed before finalization. Reload and review it." : status === 500 ? "The portfolio could not be finalized." : "Elara's interest rate must be confirmed.",
-        status,
-        code,
-      );
+      throw new ApiError(messages[code], status, code);
     });
     expect(await screen.findAllByText(expected)).not.toHaveLength(0);
     expect(screen.queryByText("Sealing...")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i })).toBeEnabled();
+    // Decisions are preserved: the treasury still lists every borrower as reviewed.
+    expect(screen.queryByText(/not yet reviewed/i)).not.toBeInTheDocument();
   });
 
-  it("ends the seal spinner when the network rejects the request", async () => {
-    await openSealConfirm(async () => {
-      throw new Error("Failed to fetch");
+  it.each([
+    ["HTTP 500", () => new ApiError("Internal error.", 500, "internal_error")],
+    ["network failure", () => new ApiError("The server could not be reached. Check your connection and retry.", 0, "network_error")],
+    ["timeout", () => new ApiError("The server did not respond in time. Check your connection and retry.", 408, "timeout")],
+  ])("after an uncertain %s with no server contract, stops loading and retries with the same key", async (_label, makeError) => {
+    const keys: string[] = [];
+    let attempt = 0;
+    await openSealConfirm(async (payload: { idempotency_key: string }) => {
+      keys.push(payload.idempotency_key);
+      attempt += 1;
+      if (attempt === 1) throw makeError();
+      return receipt();
     });
-    expect(await screen.findAllByText("Failed to fetch")).not.toHaveLength(0);
+    expect(await screen.findAllByText(/select Seal again to retry/i)).not.toHaveLength(0);
     expect(screen.queryByText("Sealing...")).not.toBeInTheDocument();
+    // The authoritative status was queried before offering a retry.
+    expect(vi.mocked(roundTwoApi.bootstrap).mock.calls.length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm & Seal Portfolio/i }));
+    expect(await screen.findAllByText(/PORTFOLIO SEALED/)).not.toHaveLength(0);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("restores the sealed state when a timed-out finalize actually committed", async () => {
+    await openSealConfirm(async () => {
+      vi.mocked(roundTwoApi.bootstrap).mockResolvedValue(sealedBootstrap() as never);
+      throw new ApiError("The server did not respond in time. Check your connection and retry.", 408, "timeout");
+    });
+    expect(await screen.findAllByText(/PORTFOLIO SEALED/)).not.toHaveLength(0);
+    expect(screen.queryByText("Sealing...")).not.toBeInTheDocument();
+    expect(roundTwoApi.finalize).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops the spinner immediately on success even while Round 3 access is still pending", async () => {
+    let resolveAccess: (value: unknown) => void = () => undefined;
+    vi.mocked(apiRequest).mockImplementation(
+      () => new Promise((resolve) => { resolveAccess = resolve; }) as never,
+    );
+    await openSealConfirm(async () => receipt());
+    expect(await screen.findAllByText(/PORTFOLIO SEALED/)).not.toHaveLength(0);
+    expect(screen.queryByText("Sealing...")).not.toBeInTheDocument();
+    expect(await screen.findAllByText(/Checking Round 3 access/i)).not.toHaveLength(0);
+    expect(screen.queryByText("Sealing...")).not.toBeInTheDocument();
+    resolveAccess({ can_access: true });
+    expect((await screen.findAllByRole("link", { name: /PROCEED TO ROUND 3/i })).length).toBeGreaterThan(0);
+  });
+
+  it("shows a retry when Round 3 access verification fails, and links only once authorized", async () => {
+    vi.mocked(apiRequest).mockRejectedValueOnce(new ApiError("down", 503, "unavailable"));
+    await openSealConfirm(async () => receipt());
+    const retries = await screen.findAllByRole("button", { name: /Retry access check/i });
+    expect(screen.queryByRole("link", { name: /PROCEED TO ROUND 3/i })).not.toBeInTheDocument();
+    vi.mocked(apiRequest).mockResolvedValueOnce({ can_access: true } as never);
+    fireEvent.click(retries[0]);
+    expect((await screen.findAllByRole("link", { name: /PROCEED TO ROUND 3/i })).length).toBeGreaterThan(0);
+  });
+
+  it("shows awaiting Round 3 when the organizer gate is still locked", async () => {
+    await openSealConfirm(async () => receipt());
+    expect(await screen.findAllByText(/Round 2 completed — awaiting Round 3/i)).not.toHaveLength(0);
+    expect(screen.queryByRole("link", { name: /PROCEED TO ROUND 3/i })).not.toBeInTheDocument();
   });
 
   it("does not send a second finalize request from a double click", async () => {
     let calls = 0;
     await openSealConfirm(async () => {
       calls += 1;
-      return { id: "contract-1", receipt_code: "R2-TEST", finalized_at: new Date().toISOString() };
+      return receipt();
     });
+    fireEvent.click(screen.getByRole("button", { name: /SEAL/i, hidden: true }));
     await waitFor(() => expect(calls).toBe(1));
     expect(await screen.findAllByText(/Round 2 completed — awaiting Round 3/i)).not.toHaveLength(0);
+    expect(calls).toBe(1);
+  });
+
+  it("waits for an in-flight autosave before the final save — never two concurrent writes", async () => {
+    let active = 0;
+    let maxActive = 0;
+    let releaseFirst: () => void = () => undefined;
+    let call = 0;
+    const gameState = sealedRejectedPortfolio();
+    vi.mocked(roundTwoApi.bootstrap).mockResolvedValueOnce({
+      ...bootstrap,
+      draft: { ...bootstrap.draft, interface_state: { game_state: gameState } },
+    } as never);
+    vi.mocked(roundTwoApi.saveDraft).mockImplementation(async () => {
+      call += 1;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      try {
+        if (call === 1) await new Promise<void>((resolve) => { releaseFirst = resolve; });
+        return { ...bootstrap.draft, revision: 1 + call } as never;
+      } finally {
+        active -= 1;
+      }
+    });
+    vi.mocked(roundTwoApi.finalize).mockResolvedValue(receipt() as never);
+    render(<RoundTwoReplacement />);
+    await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i });
+    // Trigger an autosave (any state change) and let its debounce fire.
+    fireEvent.click(screen.getByRole("button", { name: /More options: Treasury and Settings/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Treasury/i }));
+    await waitFor(() => expect(call).toBe(1), { timeout: 3000 });
+    fireEvent.click(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm & Seal Portfolio/i }));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(call).toBe(1);
+    expect(roundTwoApi.finalize).not.toHaveBeenCalled();
+    releaseFirst();
+    expect(await screen.findAllByText(/PORTFOLIO SEALED/)).not.toHaveLength(0);
+    expect(maxActive).toBe(1);
+    // Finalize used the revision confirmed by the final save, not the stale autosave.
+    expect(vi.mocked(roundTwoApi.finalize).mock.calls[0][0].expected_revision).toBe(3);
+  });
+
+  it("reconciles a DRAFT_CONFLICT on the final save against the server revision", async () => {
+    let call = 0;
+    const revisions: Array<number | undefined> = [];
+    const gameState = sealedRejectedPortfolio();
+    vi.mocked(roundTwoApi.bootstrap)
+      .mockResolvedValueOnce({
+        ...bootstrap,
+        draft: { ...bootstrap.draft, interface_state: { game_state: gameState } },
+      } as never)
+      .mockResolvedValue({ ...bootstrap, draft: { ...bootstrap.draft, revision: 7 } } as never);
+    vi.mocked(roundTwoApi.saveDraft).mockImplementation(async (payload) => {
+      call += 1;
+      revisions.push(payload.expected_revision as number | undefined);
+      if (call === 1) throw new ApiError("The team draft was updated elsewhere. Reload before saving.", 409, "DRAFT_CONFLICT");
+      return { ...bootstrap.draft, revision: 8 } as never;
+    });
+    vi.mocked(roundTwoApi.finalize).mockResolvedValue(receipt() as never);
+    render(<RoundTwoReplacement />);
+    await screen.findByRole("heading", { name: /Chamber Reserve & Portfolio Ledger/i });
+    fireEvent.click(screen.getByRole("button", { name: /SEAL THE TREASURY PORTFOLIO/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm & Seal Portfolio/i }));
+    expect(await screen.findAllByText(/PORTFOLIO SEALED/)).not.toHaveLength(0);
+    expect(revisions.at(-1)).toBe(7);
+    expect(vi.mocked(roundTwoApi.finalize).mock.calls[0][0].expected_revision).toBe(8);
   });
 });

@@ -6,6 +6,7 @@ import type {
   BorrowerScenario,
   DossierTabName,
   RoundTwoBootstrap,
+  RoundTwoReceipt,
 } from "./data/contracts";
 import {
   BorrowerTab,
@@ -25,7 +26,7 @@ import { MaraudersMapScreen } from "./components/MaraudersMapScreen";
 import { DecisionSlipScreen } from "./components/DecisionSlipScreen";
 import { TreasuryScreen } from "./components/TreasuryScreen";
 import { roundTwoApi } from "./round-two-api";
-import { ApiError, apiRequest } from "@/lib/api/client";
+import { ApiError, apiRequest, isUncertainApiFailure } from "@/lib/api/client";
 import type { RoundAccessState } from "@/types/api";
 
 function getCurrentHHMM(): string {
@@ -85,6 +86,13 @@ function restoreServerState(
       : null,
   };
 }
+export type Round3AccessStatus = "idle" | "checking" | "granted" | "locked" | "error";
+
+/** Authoritative read that bypasses the short GET cache. */
+function freshBootstrap() {
+  return roundTwoApi.bootstrap(new AbortController().signal);
+}
+
 export default function App() {
   const [bootstrap, setBootstrap] = useState<RoundTwoBootstrap | null>(null);
   const [gameState, setGameState] = useState<GameState>(
@@ -93,6 +101,9 @@ export default function App() {
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [round3Access, setRound3Access] = useState<RoundAccessState | null>(null);
+  const [round3AccessStatus, setRound3AccessStatus] =
+    useState<Round3AccessStatus>("idle");
+  const mountedRef = useRef(true);
   const revisionRef = useRef(0);
   const skipAutosaveRef = useRef(true);
   const hydratedRef = useRef(false);
@@ -137,17 +148,63 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Round 3 access is verified independently of sealing: it never blocks the seal.
+  const requestRound3Access = useCallback(
+    () =>
+      apiRequest<RoundAccessState>("/round-access?requested_round=3", {
+        signal: new AbortController().signal,
+      }),
+    [],
+  );
+  const applyRound3Access = useCallback((access: RoundAccessState | null) => {
+    if (!mountedRef.current) return;
+    setRound3Access(access);
+    setRound3AccessStatus(
+      access === null ? "error" : access.can_access ? "granted" : "locked",
+    );
+  }, []);
+
+  const refreshRound3Access = useCallback(() => {
+    setRound3AccessStatus("checking");
+    requestRound3Access().then(applyRound3Access, () => applyRound3Access(null));
+  }, [applyRound3Access, requestRound3Access]);
+
+  const contractSealed = Boolean(bootstrap?.contract);
+  useEffect(() => {
+    // Status reads as "checking" until this resolves (see the TreasuryScreen prop).
+    if (!contractSealed) return;
+    requestRound3Access().then(applyRound3Access, () => applyRound3Access(null));
+  }, [applyRound3Access, contractSealed, requestRound3Access]);
+
   // Sync acoustic engine state
   useEffect(() => {
     if (soundEnabled === undefined) return;
     soundFX.setEnabled(soundEnabled);
   }, [soundEnabled]);
 
-  const persistState = useCallback(
-    (state: GameState) => {
-      const operation = saveChainRef.current
-        .catch(() => undefined)
-        .then(async () => {
+  /**
+   * Single serialized write queue for draft saves and finalization. Every API
+   * call has a deadline, so each queued write always settles before the next.
+   */
+  const enqueueWrite = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const operation = saveChainRef.current.catch(() => undefined).then(task);
+    saveChainRef.current = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
+  }, []);
+
+  /** Save exactly `state` using the current authoritative revision. Must run inside the queue. */
+  const saveSnapshot = useCallback(
+    async (state: GameState) => {
           // Prefer sealed slip snapshots so finalize matches what the team locked in.
           const decisions = borrowers.map((borrower) => {
             const value = state.borrowers[borrower.id];
@@ -222,16 +279,15 @@ export default function App() {
             scenario_version: bootstrap?.scenario.content_version,
           });
           revisionRef.current = saved.revision;
-          setSaveError("");
+          if (mountedRef.current) setSaveError("");
           return saved;
-        });
-      saveChainRef.current = operation.then(
-        () => undefined,
-        () => undefined,
-      );
-      return operation;
     },
     [borrowers, bootstrap?.scenario.content_version],
+  );
+
+  const persistState = useCallback(
+    (state: GameState) => enqueueWrite(() => saveSnapshot(state)),
+    [enqueueWrite, saveSnapshot],
   );
 
   useEffect(() => {
@@ -898,87 +954,163 @@ export default function App() {
         return false;
       }
 
-      // Always persist sealed slips immediately before finalize so the server draft
-      // matches the UI (avoids DRAFT_CONFLICT / unsaved-decision 422s).
-      const saved = await persistState(gameState);
-      const expectedRevision = saved.revision;
-      if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
-        setSaveError(
-          "The saved draft revision is missing. Wait for the draft to save, then seal again.",
+      const sealedState = gameState;
+
+      /** Adopt an authoritative sealed contract from the server. */
+      const applySealedContract = (receipt: RoundTwoReceipt) => {
+        setGameState((prev) => ({
+          ...prev,
+          portfolioSealed: true,
+          sealedTimestamp: new Date(receipt.finalized_at).toLocaleString(),
+          sealedReferenceCode: receipt.receipt_code ?? receipt.id,
+        }));
+        setBootstrap((prev) =>
+          prev
+            ? {
+                ...prev,
+                contract: receipt,
+                session: { ...prev.session, status: "finalized" },
+              }
+            : prev,
         );
-        return false;
-      }
-      if (finalizeKeyRef.current === null) {
-        finalizeKeyRef.current = crypto.randomUUID();
-      }
-      const receipt = await roundTwoApi.finalize({
-        idempotency_key: finalizeKeyRef.current,
-        expected_revision: expectedRevision,
-      });
-      setGameState((prev) => ({
-        ...prev,
-        portfolioSealed: true,
-        sealedTimestamp: new Date(receipt.finalized_at).toLocaleString(),
-        sealedReferenceCode: receipt.receipt_code ?? receipt.id,
-      }));
-      setBootstrap((prev) =>
-        prev
-          ? {
-              ...prev,
-              contract: receipt,
-              session: { ...prev.session, status: "finalized" },
-            }
-          : prev,
-      );
-      setSaveError("");
-      try {
-        setRound3Access(
-          await apiRequest<RoundAccessState>("/round-access?requested_round=3"),
+        setSaveError("");
+        // Round 3 access refreshes via the contract effect, independently of sealing.
+      };
+
+      /** Restore a server-sealed contract (e.g. after an uncertain finalize). */
+      const restoreFromServer = (data: RoundTwoBootstrap) => {
+        revisionRef.current = data.draft.revision;
+        skipAutosaveRef.current = true;
+        setBootstrap(data);
+        setGameState(
+          restoreServerState(
+            data.scenario.public_content.borrowers.map((item) => item.context),
+            data,
+          ),
         );
-      } catch {
-        setRound3Access(null);
-        setSaveError(
-          "Round 2 is sealed. Round 3 access could not be confirmed yet.",
-        );
-      }
-      return true;
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.code === "ALREADY_FINALIZED") {
-        // Another attempt already sealed — refresh official receipt instead of minting a new key.
+        setSaveError("");
+        // Round 3 access refreshes via the contract effect, independently of sealing.
+      };
+
+      type SealOutcome =
+        | { kind: "sealed"; receipt: RoundTwoReceipt }
+        | { kind: "restored"; data: RoundTwoBootstrap }
+        | { kind: "failed"; message: string };
+
+      // The final save and finalize run as ONE task on the serialized write queue:
+      // no autosave can interleave, and any earlier in-flight write settles first.
+      const outcome = await enqueueWrite(async (): Promise<SealOutcome> => {
+        // 1. Persist exactly the decisions on screen and obtain a confirmed revision.
+        let confirmedRevision: number | null = null;
         try {
-          const data = await roundTwoApi.bootstrap();
-          revisionRef.current = data.draft.revision;
-          skipAutosaveRef.current = true;
-          setBootstrap(data);
-          setGameState(
-            restoreServerState(
-              data.scenario.public_content.borrowers.map(
-                (item) => item.context,
-              ),
-              data,
-            ),
-          );
-          setSaveError("");
-          return Boolean(data.contract);
-        } catch (reloadReason) {
-          setSaveError(
-            reloadReason instanceof Error
-              ? reloadReason.message
-              : "Portfolio was already sealed, but the receipt could not be reloaded.",
-          );
-          return false;
+          confirmedRevision = (await saveSnapshot(sealedState)).revision;
+        } catch (saveReason) {
+          const conflict =
+            saveReason instanceof ApiError && saveReason.code === "DRAFT_CONFLICT";
+          if (saveReason instanceof ApiError && saveReason.code === "ALREADY_FINALIZED") {
+            const data = await freshBootstrap();
+            if (data.contract) return { kind: "restored", data };
+          }
+          if (!conflict && !isUncertainApiFailure(saveReason)) throw saveReason;
+          // Uncertain or stale write: reconcile against the authoritative draft.
+          let server: RoundTwoBootstrap;
+          try {
+            server = await freshBootstrap();
+          } catch {
+            return {
+              kind: "failed",
+              message:
+                "Your latest decisions could not be confirmed as saved. Check your connection and select Seal again.",
+            };
+          }
+          if (server.contract) return { kind: "restored", data: server };
+          revisionRef.current = server.draft.revision;
+          try {
+            confirmedRevision = (await saveSnapshot(sealedState)).revision;
+          } catch (retryReason) {
+            return {
+              kind: "failed",
+              message:
+                retryReason instanceof ApiError && retryReason.code === "DRAFT_CONFLICT"
+                  ? "The team draft is being changed elsewhere. Reload, review the decisions and seal again."
+                  : "Your latest decisions could not be confirmed as saved. Check your connection and select Seal again.",
+            };
+          }
         }
+        if (!Number.isInteger(confirmedRevision) || (confirmedRevision ?? 0) < 1) {
+          return {
+            kind: "failed",
+            message:
+              "The saved draft revision is missing. Wait for the draft to save, then seal again.",
+          };
+        }
+
+        // 2. Finalize with the confirmed revision. The idempotency key is reused
+        //    across retries so a replay can never create a second contract.
+        if (finalizeKeyRef.current === null) {
+          finalizeKeyRef.current = crypto.randomUUID();
+        }
+        try {
+          const receipt = await roundTwoApi.finalize({
+            idempotency_key: finalizeKeyRef.current,
+            expected_revision: confirmedRevision as number,
+          });
+          return { kind: "sealed", receipt };
+        } catch (finalizeReason) {
+          if (
+            finalizeReason instanceof ApiError &&
+            finalizeReason.code === "ALREADY_FINALIZED"
+          ) {
+            try {
+              const data = await freshBootstrap();
+              if (data.contract) return { kind: "restored", data };
+            } catch {
+              /* fall through to the error below */
+            }
+            return {
+              kind: "failed",
+              message:
+                "Portfolio was already sealed, but the receipt could not be reloaded. Refresh the page.",
+            };
+          }
+          if (isUncertainApiFailure(finalizeReason)) {
+            // The request may have committed: ask the server before any retry.
+            try {
+              const data = await freshBootstrap();
+              if (data.contract) return { kind: "restored", data };
+            } catch {
+              return {
+                kind: "failed",
+                message:
+                  "We could not confirm whether the portfolio was sealed. Check your connection and select Seal again — retrying is safe.",
+              };
+            }
+            return {
+              kind: "failed",
+              message:
+                (finalizeReason instanceof ApiError && finalizeReason.status >= 500
+                  ? finalizeReason.message
+                  : "The seal request did not complete.") +
+                " Your decisions are saved — select Seal again to retry.",
+            };
+          }
+          // Definitive refusal: nothing was created, so a fresh key is safe next time.
+          finalizeKeyRef.current = null;
+          throw finalizeReason;
+        }
+      });
+
+      if (outcome.kind === "sealed") {
+        applySealedContract(outcome.receipt);
+        return true;
       }
-      // Keep the idempotency key on transient/network failures so retries stay safe.
-      // Mint a fresh key only after definitive client/validation failures.
-      if (
-        reason instanceof ApiError &&
-        reason.status >= 400 &&
-        reason.status < 500 &&
-        reason.status !== 408
-      ) {
-        finalizeKeyRef.current = null;
+      if (outcome.kind === "restored") {
+        restoreFromServer(outcome.data);
+        return Boolean(outcome.data.contract);
       }
+      setSaveError(outcome.message);
+      return false;
+    } catch (reason) {
       const message =
         reason instanceof ApiError
           ? reason.code === "DRAFT_CONFLICT"
@@ -1154,6 +1286,12 @@ export default function App() {
             onSealPortfolio={handleSealPortfolio}
             sealError={saveError}
             round3Access={round3Access}
+            round3AccessStatus={
+              round3AccessStatus === "idle" && gameState.portfolioSealed
+                ? "checking"
+                : round3AccessStatus
+            }
+            onRetryRound3Access={refreshRound3Access}
           />
         )}
       </main>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Stamp,
@@ -33,7 +33,69 @@ interface TreasuryScreenProps {
   onSealPortfolio: () => Promise<boolean>;
   sealError?: string;
   round3Access?: { can_access: boolean } | null;
+  round3AccessStatus?: 'idle' | 'checking' | 'granted' | 'locked' | 'error';
+  onRetryRound3Access?: () => void;
 }
+
+/** Round 3 progression: link only when the server authorizes access. */
+const Round3AccessNotice: React.FC<{
+  canAccess: boolean;
+  status: TreasuryScreenProps['round3AccessStatus'];
+  onRetry?: () => void;
+  tone: 'dark' | 'light';
+  compact?: boolean;
+}> = ({ canAccess, status, onRetry, tone, compact }) => {
+  const text = tone === 'dark' ? 'text-[#D9B45F]' : 'text-[#1B1612]';
+  if (canAccess) {
+    return compact ? (
+      <Link
+        href="/round-3"
+        className="px-5 py-2 rounded bg-gradient-to-b from-[#E5C883] to-[#B08D4A] text-[#1B1612] border border-[#7A5824] font-serif-cinzel text-[13px] uppercase tracking-wider font-extrabold flex items-center gap-2 shadow-md cursor-pointer hover:brightness-110"
+      >
+        <span>PROCEED TO ROUND 3</span>
+        <ArrowRight className="w-4 h-4 text-[#1B1612]" />
+      </Link>
+    ) : (
+      <Link
+        href="/round-3"
+        className="px-6 py-2.5 rounded-md bg-gradient-to-b from-[#E5C883] to-[#B08D4A] text-[#1B1612] border-2 border-[#D9B45F] font-serif-cinzel text-[14px] uppercase tracking-[0.14em] font-extrabold flex items-center gap-2 shadow-[0_0_20px_rgba(217,180,95,0.7)] cursor-pointer hover:brightness-110"
+      >
+        <span>PROCEED TO ROUND 3 // THE LIVING VAULT</span>
+        <ArrowRight className="w-4 h-4 text-[#1B1612]" />
+      </Link>
+    );
+  }
+  if (status === 'checking') {
+    return (
+      <p className={`font-serif-cinzel text-[13px] font-bold uppercase tracking-wider ${text}`}>
+        Checking Round 3 access…
+      </p>
+    );
+  }
+  if (status === 'error') {
+    return (
+      <div className="flex items-center gap-2 flex-wrap">
+        <p className={`font-serif-cinzel text-[13px] font-bold uppercase tracking-wider ${text}`}>
+          Round 2 sealed — Round 3 access could not be confirmed
+        </p>
+        {onRetry ? (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="btn-leather px-3 py-1.5 rounded font-serif-cinzel text-[12px] uppercase tracking-wider font-bold cursor-pointer"
+          >
+            Retry access check
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <p className={`font-serif-cinzel text-[13px] font-bold uppercase tracking-wider ${text}`}>
+      Round 2 completed — awaiting Round 3
+    </p>
+  );
+};
 
 /**
  * Small Gold Coin Icon (1 icon per 10 G allocated, purely for visual scale).
@@ -65,7 +127,16 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
   onSealPortfolio,
   sealError = '',
   round3Access = null,
+  round3AccessStatus = 'idle',
+  onRetryRound3Access,
 }) => {
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [confirmSealOpen, setConfirmSealOpen] = useState(false);
   const [sealingAnim, setSealingAnim] = useState(false);
   const [sealBusy, setSealBusy] = useState(false);
@@ -125,12 +196,18 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
     setSealBusy(true);
     window.setTimeout(() => {
       void (async () => {
+        let ok = false;
         try {
-          const ok = await onSealPortfolio();
-          if (ok) setShowReceiptModal(true);
+          ok = await onSealPortfolio();
+        } catch {
+          ok = false;
         } finally {
-          setSealingAnim(false);
-          setSealBusy(false);
+          // Always leave the sealing state, whatever the outcome.
+          if (mountedRef.current) {
+            setSealingAnim(false);
+            setSealBusy(false);
+            if (ok) setShowReceiptModal(true);
+          }
         }
       })();
     }, 420);
@@ -654,19 +731,12 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                 <span>SEALED</span>
               </button>
 
-              {round3Access?.can_access ? (
-              <Link
-                href="/round-3"
-                className="px-6 py-2.5 rounded-md bg-gradient-to-b from-[#E5C883] to-[#B08D4A] text-[#1B1612] border-2 border-[#D9B45F] font-serif-cinzel text-[14px] uppercase tracking-[0.14em] font-extrabold flex items-center gap-2 shadow-[0_0_20px_rgba(217,180,95,0.7)] cursor-pointer hover:brightness-110"
-              >
-                <span>PROCEED TO ROUND 3 // THE LIVING VAULT</span>
-                <ArrowRight className="w-4 h-4 text-[#1B1612]" />
-              </Link>
-              ) : (
-                <p className="font-serif-cinzel text-[13px] font-bold uppercase tracking-wider text-[#D9B45F]">
-                  Round 2 completed — awaiting Round 3
-                </p>
-              )}
+              <Round3AccessNotice
+                canAccess={Boolean(round3Access?.can_access)}
+                status={round3AccessStatus}
+                onRetry={onRetryRound3Access}
+                tone="dark"
+              />
             </div>
           ) : (
             <button
@@ -851,19 +921,13 @@ export const TreasuryScreen: React.FC<TreasuryScreenProps> = ({
                 Authoritative receipt generated by the FinQuest Round 2 service.
               </span>
               <div className="flex items-center gap-3">
-                {round3Access?.can_access ? (
-                <Link
-                  href="/round-3"
-                  className="px-5 py-2 rounded bg-gradient-to-b from-[#E5C883] to-[#B08D4A] text-[#1B1612] border border-[#7A5824] font-serif-cinzel text-[13px] uppercase tracking-wider font-extrabold flex items-center gap-2 shadow-md cursor-pointer hover:brightness-110"
-                >
-                  <span>PROCEED TO ROUND 3</span>
-                  <ArrowRight className="w-4 h-4 text-[#1B1612]" />
-                </Link>
-                ) : (
-                  <p className="font-serif-cinzel text-[13px] font-bold uppercase tracking-wider text-[#1B1612]">
-                    Round 2 completed — awaiting Round 3
-                  </p>
-                )}
+                <Round3AccessNotice
+                  canAccess={Boolean(round3Access?.can_access)}
+                  status={round3AccessStatus}
+                  onRetry={onRetryRound3Access}
+                  tone="light"
+                  compact
+                />
                 <button
                   type="button"
                   onClick={() => setShowReceiptModal(false)}

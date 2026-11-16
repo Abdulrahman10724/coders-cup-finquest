@@ -54,7 +54,57 @@ export function invalidateApiCache() {
   shortReadCache.clear();
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Every API call settles within this window unless the caller overrides it. */
+export const DEFAULT_API_TIMEOUT_MS = 20_000;
+
+export type ApiRequestInit = RequestInit & { timeoutMs?: number };
+
+export function isUncertainApiFailure(reason: unknown): boolean {
+  if (reason instanceof ApiError) {
+    return reason.status === 0 || reason.status === 408 || reason.status >= 500;
+  }
+  return !(reason instanceof DOMException && reason.name === "AbortError");
+}
+
+export async function apiRequest<T>(path: string, options: ApiRequestInit = {}): Promise<T> {
+  const { timeoutMs = DEFAULT_API_TIMEOUT_MS, ...init } = options;
+  const callerSignal = init.signal ?? undefined;
+  const controller = new AbortController();
+  let timedOut = false;
+  const forwardAbort = () => controller.abort(callerSignal?.reason);
+  if (callerSignal?.aborted) forwardAbort();
+  else callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new ApiError("The server did not respond in time. Check your connection and retry.", 408, "timeout"));
+      }, timeoutMs);
+    }
+  });
+  deadline.catch(() => undefined);
+  try {
+    return await Promise.race([performRequest<T>(path, init, controller.signal), deadline]);
+  } catch (reason) {
+    if (reason instanceof ApiError) throw reason;
+    if (timedOut) {
+      throw new ApiError("The server did not respond in time. Check your connection and retry.", 408, "timeout");
+    }
+    if (callerSignal?.aborted) throw reason;
+    throw new ApiError(
+      "The server could not be reached. Check your connection and retry.",
+      0,
+      "network_error",
+    );
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", forwardAbort);
+  }
+}
+
+async function performRequest<T>(path: string, init: RequestInit, signal: AbortSignal): Promise<T> {
   const { accessToken, userId } = await resolveSessionFast();
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${accessToken}`);
@@ -71,7 +121,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     }
   }
   const execute = async () => {
-    const response = await fetch(`${getPublicConfig().apiBaseUrl}${path}`, { ...init, headers, cache: "no-store" });
+    const response = await fetch(`${getPublicConfig().apiBaseUrl}${path}`, { ...init, headers, cache: "no-store", signal });
     if (!response.ok) {
       if (response.status === 401) {
         cachedAuth = null;
