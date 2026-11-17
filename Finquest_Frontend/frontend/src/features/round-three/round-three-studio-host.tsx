@@ -7,7 +7,7 @@
  * Borrower desk keeps sealed envelopes; opening one mounts the studio episode / DM frontend
  * (BorrowerEpisodeScreen) for funded Round 2 borrowers only.
  */
-import { useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import DashboardRedesignScreen from "./studio/components/DashboardRedesign";
 import AuctionHallScreen from "./studio/components/AuctionHallScreen";
@@ -18,7 +18,10 @@ import BorrowerEpisodeScreen from "./studio/components/BorrowerEpisodeScreen";
 import { getAssetRecordBySlug } from "./studio/data/auctionLots";
 import { useRound3Desk } from "./use-round3-desk";
 import { useRound2Bridge } from "./use-round2-bridge";
-import { syncBorrowerResultsFromInbox } from "./studio/state/borrowerResults";
+import { syncBorrowerResultsFromEpisodes } from "./studio/state/borrowerResults";
+import { episodeApi } from "@/lib/api/client";
+
+type EpisodeCard = { borrower_id: string; state: string; recovered_amount: string | null };
 
 function HandoffGate({
   loading,
@@ -85,40 +88,51 @@ export function RoundThreeStudioHost() {
     [pathname, router],
   );
 
-  // Mirror authoritative negotiation inbox onto desk seal stamps (UI cache only).
+  // The episode engine is the authoritative Round 3 negotiation. Re-read it whenever
+  // the participant moves between screens so settled files count immediately.
+  const [episodes, setEpisodes] = useState<EpisodeCard[] | null>(null);
   useEffect(() => {
-    if (desk?.inbox?.borrowers) {
-      syncBorrowerResultsFromInbox(desk.inbox.borrowers);
-    }
-  }, [desk?.inbox?.borrowers]);
+    let cancelled = false;
+    episodeApi
+      .list()
+      .then((result) => {
+        if (cancelled) return;
+        setEpisodes(result.borrowers);
+        syncBorrowerResultsFromEpisodes(result.borrowers);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname]);
 
   const deskProps = useMemo(() => {
-    if (!desk) return {};
-    const reserves = Number(desk.liquidity.current_liquidity ?? 0);
-    const required =
-      desk.liquidity.liquidity_target != null
-        ? Number(desk.liquidity.liquidity_target)
-        : undefined;
-    const sales = desk.liquidity.assets_sold ?? 0;
-    const inbox = desk.inbox.borrowers;
-    return {
-      reserves,
-      required,
-      sales,
-      agreements: inbox.filter((b) => b.closed).length,
-      borrowerLockedIn: inbox.length > 0 && inbox.every((b) => b.closed),
-      assetLockedIn: Boolean(desk.liquidity.completed),
-    };
-  }, [desk]);
+    const props: {
+      reserves?: number;
+      required?: number;
+      sales?: number;
+      agreements?: number;
+      borrowerLockedIn?: boolean;
+    } = {};
+    if (desk) {
+      props.reserves = Number(desk.liquidity.current_liquidity ?? 0);
+      if (desk.liquidity.liquidity_target != null) props.required = Number(desk.liquidity.liquidity_target);
+      props.sales = desk.liquidity.assets_sold ?? 0;
+    }
+    if (episodes) {
+      const settled = episodes.filter((card) => card.state === "SETTLED").length;
+      props.agreements = settled;
+      props.borrowerLockedIn = settled === episodes.length;
+    }
+    return props;
+  }, [desk, episodes]);
 
   // Required recovery files = positively funded Round 2 borrowers (bridge),
   // falling back to live inbox length once assignments are loaded.
   const requiredBorrowers = useMemo(() => {
-    if (desk?.inbox?.borrowers?.length != null && desk.inbox.borrowers.length > 0) {
-      return desk.inbox.borrowers.length;
-    }
+    if (episodes) return episodes.length;
     return bridge.requiredBorrowers;
-  }, [bridge.requiredBorrowers, desk?.inbox?.borrowers?.length]);
+  }, [bridge.requiredBorrowers, episodes]);
 
   const borrowerScreen =
     pathname === "/round-3/borrowers" || pathname.startsWith("/round-3/borrowers/");

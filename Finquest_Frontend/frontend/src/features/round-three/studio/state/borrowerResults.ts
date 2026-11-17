@@ -121,6 +121,37 @@ export function syncBorrowerResultsFromInbox(
 }
 
 /**
+ * Mirror the episode engine (the authoritative Round 3 negotiation) onto the
+ * dashboard/desk stamps: SETTLED episodes are finished with their recovered cash.
+ */
+export function syncBorrowerResultsFromEpisodes(
+  cards: Array<{ borrower_id: string; state: string; recovered_amount: string | null }>,
+): void {
+  const next: BorrowerResultsMap = { ...readBorrowerResults() };
+  let changed = false;
+  for (const card of cards) {
+    const previous = next[card.borrower_id];
+    if (card.state === 'SETTLED') {
+      const cash = Number(card.recovered_amount ?? 0);
+      const immediateCash = Number.isFinite(cash) ? cash : 0;
+      if (!previous || previous.status !== 'finished' || previous.immediateCash !== immediateCash) {
+        next[card.borrower_id] = { status: 'finished', immediateCash, futureCommitted: 0 };
+        changed = true;
+      }
+    } else if (card.state !== 'NOT_STARTED') {
+      if (!previous || previous.status !== 'in_progress') {
+        next[card.borrower_id] = { status: 'in_progress' };
+        changed = true;
+      }
+    } else if (previous) {
+      delete next[card.borrower_id];
+      changed = true;
+    }
+  }
+  if (changed) writeBorrowerResultsMap(next);
+}
+
+/**
  * Clears all saved borrower results and episode progress from localStorage.
  */
 export function clearBorrowerResults(): void {

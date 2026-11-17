@@ -520,8 +520,11 @@ export const ROUND3_STATION_DESCRIPTIONS = {
 } as const;
 
 export const REQUIRED_BORROWERS = 6;
-/** Minimum sales required to complete the asset desk (backend enforces 1–3). */
-export const REQUIRED_ASSET_SALES = 1;
+/**
+ * Assets a team must sell before Final Treasury Submission unlocks. The backend
+ * accepts 1–3; the competition requires the full three.
+ */
+export const REQUIRED_ASSET_SALES = 3;
 export const MAX_ASSET_SALES = 3;
 export const ROUND3_OPENING_RESERVES = 0;
 export const ROUND3_TARGET_RESERVES = 800;
