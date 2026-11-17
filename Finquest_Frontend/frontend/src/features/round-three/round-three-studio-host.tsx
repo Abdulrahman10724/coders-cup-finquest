@@ -80,7 +80,13 @@ export function RoundThreeStudioHost() {
 
   const navigate = useCallback(
     (to: string) => {
-      if (to !== pathname) router.push(to, { scroll: false });
+      if (to !== pathname) {
+        if (to.startsWith("/round-3/assets/")) {
+          window.location.assign(to);
+        } else {
+          router.push(to, { scroll: false });
+        }
+      }
       if (typeof window !== "undefined") {
         window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
       }
