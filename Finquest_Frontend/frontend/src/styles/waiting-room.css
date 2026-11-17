@@ -1,0 +1,243 @@
+/* Waiting room (features/competition/waiting-room.tsx). Light: one background image,
+   CSS transforms/opacity only, and every animation stops for reduced motion. */
+.wr-root {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  padding: 24px 16px 40px;
+  color: #f1e4c3;
+  background: #0b0907;
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+.wr-root-loading { gap: 0; }
+.wr-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(201, 164, 92, 0.16), transparent 60%),
+    linear-gradient(180deg, rgba(8, 6, 4, 0.72), rgba(8, 6, 4, 0.94)),
+    url("/assets/login-vault-bg.jpg") center / cover no-repeat;
+}
+.wr-top {
+  width: min(1040px, 100%);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wr-brand {
+  font-family: var(--font-display), "Cinzel", Georgia, serif;
+  font-size: 13px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #c9a45c;
+}
+.wr-team {
+  padding: 5px 12px;
+  border: 1px solid rgba(201, 164, 92, 0.55);
+  border-radius: 999px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #f1e4c3;
+  background: rgba(28, 19, 14, 0.7);
+}
+
+/* Hero with the slowly turning vault dial */
+.wr-hero { text-align: center; max-width: 640px; }
+.wr-dial {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  margin: 8px auto 18px;
+}
+.wr-dial-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(201, 164, 92, 0.75);
+  background: repeating-conic-gradient(rgba(201, 164, 92, 0.55) 0 2deg, transparent 2deg 15deg);
+  -webkit-mask: radial-gradient(circle, transparent 58%, #000 59%);
+  mask: radial-gradient(circle, transparent 58%, #000 59%);
+  animation: wr-turn 40s linear infinite;
+}
+.wr-dial-ring-inner {
+  inset: 22px;
+  border-color: rgba(74, 144, 120, 0.7);
+  background: repeating-conic-gradient(rgba(74, 144, 120, 0.55) 0 3deg, transparent 3deg 30deg);
+  animation-duration: 26s;
+  animation-direction: reverse;
+}
+.wr-dial-core {
+  position: absolute;
+  inset: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 22px;
+  color: #f8e7b8;
+  background: radial-gradient(circle, #3a2a1c, #1c130e);
+  box-shadow: 0 0 24px rgba(201, 164, 92, 0.35);
+}
+@keyframes wr-turn { to { transform: rotate(360deg); } }
+.wr-eyebrow {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: #c9a45c;
+}
+.wr-title {
+  margin: 10px 0 10px;
+  font-family: var(--font-display), "Cinzel", Georgia, serif;
+  font-size: clamp(26px, 5vw, 42px);
+  line-height: 1.15;
+  color: #f8e7b8;
+}
+.wr-sub { margin: 0 auto; max-width: 520px; font-size: 15px; line-height: 1.55; color: #e2d4b6; }
+.wr-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 0;
+  padding: 8px 16px;
+  border: 1px solid rgba(201, 164, 92, 0.45);
+  border-radius: 999px;
+  font-size: 13px;
+  background: rgba(28, 19, 14, 0.72);
+}
+.wr-pulse {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.6);
+  animation: wr-pulse 1.8s ease-out infinite;
+}
+@keyframes wr-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55); }
+  100% { box-shadow: 0 0 0 12px rgba(74, 222, 128, 0); }
+}
+
+/* Three sealed vaults that flip to a one-line teaser */
+.wr-vaults {
+  width: min(1040px, 100%);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.wr-vault {
+  height: 148px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  perspective: 900px;
+  font: inherit;
+}
+.wr-vault-inner {
+  position: relative;
+  display: block;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.wr-vault:hover .wr-vault-inner,
+.wr-vault:focus-visible .wr-vault-inner,
+.wr-vault.is-flipped .wr-vault-inner { transform: rotateY(180deg); }
+.wr-vault-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid rgba(201, 164, 92, 0.55);
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(42, 29, 23, 0.92), rgba(20, 14, 10, 0.95));
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.wr-vault-back {
+  transform: rotateY(180deg);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  color: #f1e4c3;
+  border-color: rgba(74, 144, 120, 0.75);
+}
+.wr-vault-numeral {
+  font-family: var(--font-display), "Cinzel", Georgia, serif;
+  font-size: 28px;
+  color: #c9a45c;
+}
+.wr-vault-title {
+  font-family: var(--font-display), "Cinzel", Georgia, serif;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  color: #f8e7b8;
+}
+.wr-vault-hint { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(241, 228, 195, 0.55); }
+
+/* Rules of the Vault */
+.wr-rules {
+  width: min(1040px, 100%);
+  padding: 18px 20px;
+  border: 1px solid rgba(201, 164, 92, 0.4);
+  border-radius: 6px;
+  background: rgba(20, 14, 10, 0.78);
+}
+.wr-rules h2 {
+  margin: 0 0 12px;
+  font-family: var(--font-display), "Cinzel", Georgia, serif;
+  font-size: 16px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #c9a45c;
+}
+.wr-rules ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 22px;
+}
+.wr-rules li { display: flex; gap: 10px; font-size: 14px; line-height: 1.45; color: #e9dcc0; }
+.wr-rule-mark { flex: none; width: 22px; text-align: center; }
+
+.wr-proverb {
+  min-height: 22px;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 16px;
+  font-style: italic;
+  text-align: center;
+  color: rgba(241, 228, 195, 0.82);
+}
+.wr-proverb span { display: inline-block; animation: wr-fade 6.5s ease-in-out both; }
+.wr-proverb em { font-size: 13px; color: #c9a45c; }
+@keyframes wr-fade {
+  0% { opacity: 0; transform: translateY(4px); }
+  12%, 88% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+@media (max-width: 720px) {
+  .wr-vaults { grid-template-columns: 1fr; }
+  .wr-vault { height: 112px; }
+  .wr-rules ul { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-dial-ring, .wr-pulse, .wr-proverb span { animation: none; }
+  .wr-vault-inner { transition: none; }
+}

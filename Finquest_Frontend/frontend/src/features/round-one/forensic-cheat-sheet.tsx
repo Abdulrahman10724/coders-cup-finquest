@@ -96,6 +96,15 @@ missing_count = df['numeric_col'].isna().sum()
 # Drop rows where target column has missing values
 df = df.dropna(subset=['numeric_col'])`,
   },
+  {
+    id: "dropna-copy",
+    category: "missing",
+    categoryLabel: "Missing Data",
+    title: "Drop Missing Rows into a Clean Copy",
+    description: "Formula to drop rows missing a key column and keep an independent copy, so later edits do not raise SettingWithCopy warnings.",
+    code: `# Drop rows missing the key column and keep an independent copy
+df = df.dropna(subset=['id_column']).copy()`,
+  },
 
   // 4. Filtering & Conditions
   {

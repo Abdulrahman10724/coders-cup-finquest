@@ -14,6 +14,19 @@ export interface CouncilRuleGroup {
 
 export const COUNCIL_RULE_GROUPS: CouncilRuleGroup[] = [
   {
+    title: "Your tools at a glance",
+    rules: [
+      "Council Table — all six borrowers in one place; open a borrower's folder to start.",
+      "Dossier — the borrower's documents: Loan Petition (what they ask for), Financial Statement (income, expenses, debts, credit score), Bank Statement and Monthly Records (how money really moves), Collateral Register (what backs the loan), Supplier Contract and Historical Transaction Extract (who they deal with).",
+      "Examination Lens — switch it on to inspect a line closely; click a line to pin it as evidence.",
+      "Compare Two Documents — view two documents side by side to spot figures that do not match.",
+      "Evidence Tray — everything you pinned for the borrower; cite these pieces in the Decision Slip.",
+      "Marauder's Map — traces where a borrower's money really flows, between people and companies.",
+      "Decision Slip — amount, interest rate, duration, compliance stamp and your justification. Use 'Recheck later' to flag a field, then seal it with the wax seal.",
+      "Formula Sheet — the underwriting formulas as a PDF, from the top bar.",
+    ],
+  },
+  {
     title: "Points system (out of 100)",
     rules: [
       "Benchmark accuracy — 40 points: each borrower is worth 6.67 points; the closer your loan amount is to the Council's recommended amount, the more you earn. Every Galleon away costs points.",
