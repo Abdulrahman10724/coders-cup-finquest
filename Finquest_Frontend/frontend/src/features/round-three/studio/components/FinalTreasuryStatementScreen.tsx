@@ -1,8 +1,7 @@
+import { useRound3Countdown } from '../hooks/useRound3Countdown';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BORROWERS,
-  ROUND3_DEADLINE_DURATION_MS,
-  ROUND3_DEADLINE_TIMESTAMP,
   ROUND3_MENU_BACKGROUNDS,
   ROUND3_OPENING_RESERVES,
   ROUND3_TARGET_RESERVES,
@@ -20,25 +19,6 @@ import {
 } from '../state/finalSubmission';
 import { hydrateAuctionFromBackend } from '../state/auctionStore';
 
-const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
-
-function readSharedDeadline(): number {
-  if (typeof window === 'undefined') return ROUND3_DEADLINE_TIMESTAMP;
-  try {
-    const saved = window.sessionStorage.getItem(DEADLINE_STORAGE_KEY);
-    if (saved) {
-      const parsed = Number(saved);
-      if (!Number.isNaN(parsed) && parsed > Date.now() - 86_400_000) {
-        return parsed;
-      }
-    }
-    const next = Date.now() + ROUND3_DEADLINE_DURATION_MS;
-    window.sessionStorage.setItem(DEADLINE_STORAGE_KEY, String(next));
-    return next;
-  } catch {
-    return ROUND3_DEADLINE_TIMESTAMP;
-  }
-}
 
 interface FinalTreasuryStatementScreenProps {
   navigate: (to: string) => void;
@@ -178,28 +158,8 @@ export default function FinalTreasuryStatementScreen({
     img.src = ROUND3_MENU_BACKGROUNDS.vault;
   }, []);
 
-  // Shared timestamp-based countdown
-  const deadlineRef = useRef<number>(readSharedDeadline());
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(() =>
-    Math.max(0, Math.floor((deadlineRef.current - Date.now()) / 1000))
-  );
-
-  useEffect(() => {
-    const tick = () => {
-      setRemainingSeconds(
-        Math.max(0, Math.floor((deadlineRef.current - Date.now()) / 1000))
-      );
-    };
-    tick();
-    const interval = window.setInterval(tick, 250);
-    return () => window.clearInterval(interval);
-  }, []);
-
-  const minutes = Math.floor(remainingSeconds / 60);
-  const seconds = remainingSeconds % 60;
-  const formattedCountdown = `${String(minutes).padStart(2, '0')}:${String(
-    seconds
-  ).padStart(2, '0')}`;
+  // The single competition clock (admin timer), shared with every round.
+  const { remainingSeconds, formatted: formattedCountdown } = useRound3Countdown();
   const isCriticalTime = remainingSeconds <= 120;
 
   // Read borrower and auction results (auction hydrated from backend below)

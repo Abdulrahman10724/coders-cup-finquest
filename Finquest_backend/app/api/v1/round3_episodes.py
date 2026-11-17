@@ -2,13 +2,14 @@
 
 from pydantic import BaseModel, Field
 import psycopg
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.database import get_database
 from app.core.security import AuthenticatedUser, get_current_user
 from app.round3.borrowers.round2_bridge import sync_team_round2_loans
 from app.round3.episodes.repository import PostgresEpisodeStore
 from app.round3.episodes.service import EpisodeService
+from app.services.competition_clock import read_clock
 from app.services.round_access import round_access_dependency
 
 router = APIRouter(prefix="/round-3/episodes", tags=["round-3-episodes"])
@@ -34,6 +35,12 @@ def get_episode_service(
     return EpisodeService(store)
 
 
+def require_clock_running(connection: psycopg.Connection = Depends(get_database)) -> None:
+    """Negotiation moves stop when the competition clock runs out (opening stays readable)."""
+    if read_clock(connection).is_over:
+        raise HTTPException(409, {"code": "ROUND_EXPIRED", "message": "Time is up: the competition clock has ended."})
+
+
 @router.get("")
 def list_episodes(service: EpisodeService = Depends(get_episode_service)):
     return service.eligible()
@@ -44,18 +51,18 @@ def open_episode(borrower_id: str, service: EpisodeService = Depends(get_episode
     return service.open(borrower_id)
 
 
-@router.post("/{borrower_id}/questions")
+@router.post("/{borrower_id}/questions", dependencies=[Depends(require_clock_running)])
 def ask_question(
     borrower_id: str, body: QuestionBody, service: EpisodeService = Depends(get_episode_service),
 ):
     return service.ask(borrower_id, body.question_id)
 
 
-@router.post("/{borrower_id}/proceed")
+@router.post("/{borrower_id}/proceed", dependencies=[Depends(require_clock_running)])
 def proceed(borrower_id: str, service: EpisodeService = Depends(get_episode_service)):
     return service.proceed(borrower_id)
 
 
-@router.post("/{borrower_id}/choices")
+@router.post("/{borrower_id}/choices", dependencies=[Depends(require_clock_running)])
 def choose(borrower_id: str, body: ChoiceBody, service: EpisodeService = Depends(get_episode_service)):
     return service.choose(borrower_id, body.option_id)

@@ -1,8 +1,7 @@
+import { useRound3Countdown } from '../hooks/useRound3Countdown';
 import React, { useEffect, useRef, useState } from 'react';
 import { useFitToViewport } from '../hooks/useFitToViewport';
 import {
-  ROUND3_DEADLINE_DURATION_MS,
-  ROUND3_DEADLINE_TIMESTAMP,
   ROUND3_MENU_BACKGROUNDS,
   type BorrowerRecord,
 } from '../constants';
@@ -13,7 +12,6 @@ import {
   type BorrowerResultEntry,
 } from '../state/borrowerResults';
 
-const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 
 export interface BorrowersDeskScreenProps {
   navigate: (to: string) => void;
@@ -134,48 +132,8 @@ export default function BorrowersDeskScreen({
     img.src = ROUND3_MENU_BACKGROUNDS.borrowers;
   }, []);
 
-  // Shared timestamp-based countdown (same deadline constant & sessionStorage key as dashboard)
-  const [deadlineTimestamp] = useState<number>(() => {
-    try {
-      const saved = window.sessionStorage.getItem(DEADLINE_STORAGE_KEY);
-      if (saved) {
-        const parsed = Number(saved);
-        if (!Number.isNaN(parsed) && parsed > Date.now()) {
-          return parsed;
-        }
-      }
-      const initial = Date.now() + ROUND3_DEADLINE_DURATION_MS;
-      window.sessionStorage.setItem(DEADLINE_STORAGE_KEY, String(initial));
-      return initial;
-    } catch {
-      return ROUND3_DEADLINE_TIMESTAMP;
-    }
-  });
-
-  const [remainingMs, setRemainingMs] = useState<number>(() =>
-    Math.max(0, deadlineTimestamp - Date.now())
-  );
-
-  useEffect(() => {
-    const updateTimer = () => {
-      setRemainingMs(Math.max(0, deadlineTimestamp - Date.now()));
-    };
-    updateTimer();
-    const id = window.setInterval(updateTimer, 250);
-    const onVisibility = () => updateTimer();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [deadlineTimestamp]);
-
-  const totalSecondsRemaining = Math.ceil(remainingMs / 1000);
-  const countdownMinutes = Math.floor(totalSecondsRemaining / 60);
-  const countdownSeconds = totalSecondsRemaining % 60;
-  const formattedCountdown = `${String(countdownMinutes).padStart(2, '0')}:${String(
-    countdownSeconds
-  ).padStart(2, '0')}`;
+  // The single competition clock (admin timer), shared with every round.
+  const { remainingMs, formatted: formattedCountdown } = useRound3Countdown();
   const isLastTwoMinutes = remainingMs <= 2 * 60 * 1000;
 
   // Outstanding totals and settled count from the unlocked (funded) borrower set

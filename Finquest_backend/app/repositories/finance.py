@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from app.core.security import AuthenticatedUser
+from app.services.competition_clock import read_clock
 from app.finance.calculations import BorrowerRule, FinancialValidationError, ScenarioRule, calculate
 from app.round_two.allocation_policy import (
     affordability_evaluation,
@@ -83,7 +84,17 @@ class FinanceRepository:
             normalized.append(item)
         return normalized
 
-    def scenario(self) -> dict:
+    def scenario(self, *, require_open: bool = True) -> dict:
+        """The published Round 2 scenario.
+
+        Writes need the competition clock running (require_open). Reads use
+        require_open=False so the page still loads while the clock is paused or after
+        time is up, showing the submitted state instead of "not released".
+        """
+        open_filter = """ and r.status='open' and coalesce(rc.state,'open')='open'
+                 and (r.starts_at is null or r.starts_at<=now())
+                 and (r.ends_at is null or r.ends_at>now())""" if require_open else \
+            """ and (r.starts_at is null or r.starts_at<=now() or rc.started_at is not null)"""
         scenario = self.connection.execute(
             """select s.*,cv.content_key,cv.version content_version,cv.public_payload,
                       r.status round_status,r.starts_at,r.ends_at
@@ -91,9 +102,7 @@ class FinanceRepository:
                join public.competition_content_versions cv on cv.id=s.content_version_id
                join public.rounds r on r.id=s.round_id
                left join public.round_runtime_controls rc on rc.round_id=r.id
-               where cv.state='published' and cv.published_at<=now()
-                 and r.status='open' and coalesce(rc.state,'open')='open' and (r.starts_at is null or r.starts_at<=now())
-                 and (r.ends_at is null or r.ends_at>now())
+               where cv.state='published' and cv.published_at<=now()""" + open_filter + """
                order by cv.published_at desc limit 1"""
         ).fetchone()
         if not scenario:
@@ -125,27 +134,6 @@ class FinanceRepository:
             "select * from public.round2_team_sessions where team_id=%s and scenario_id=%s",
             (team_id, scenario["id"]),
         ).fetchone()
-        now = self.connection.execute("select now() server_now").fetchone()["server_now"]
-        # Session ends_at is immutable (private.reject_round2_session_identity_change).
-        # Never UPDATE ends_at — that raise becomes a misleading 503 for participants.
-        # In ROUND_ACCESS_TEST_MODE, drop a lapsed session so a reopened round can mint a fresh clock.
-        from app.core.config import get_settings
-
-        round_still_open = bool(scenario.get("ends_at") and scenario["ends_at"] > now)
-        if (
-            row
-            and get_settings().round_access_test_mode
-            and round_still_open
-            and now >= row["ends_at"]
-            and not self.connection.execute(
-                "select 1 from public.loan_contracts where team_id=%s and scenario_id=%s",
-                (team_id, scenario["id"]),
-            ).fetchone()
-        ):
-            self.connection.execute(
-                "delete from public.round2_team_sessions where id=%s", (row["id"],),
-            )
-            row = None
         if not row:
             effective_end = scenario.get("ends_at")
             row = self.connection.execute(
@@ -156,21 +144,26 @@ class FinanceRepository:
                    on conflict(team_id,scenario_id) do update set team_id=excluded.team_id returning *""",
                 (team_id, scenario["id"], scenario["content_version_id"], effective_end, duration, effective_end),
             ).fetchone()
-            now = self.connection.execute("select now() server_now").fetchone()["server_now"]
+        # The stored ends_at is immutable (private.reject_round2_session_identity_change) and
+        # is no longer the deadline: Round 2 follows the single competition clock, so admin
+        # pauses and extensions reach every team at once.
+        clock = read_clock(self.connection)
         status = row["status"]
-        if status == "active" and now >= row["ends_at"]:
-            status = "expired"
-            row = self.connection.execute(
-                "update public.round2_team_sessions set status='expired' where id=%s returning *", (row["id"],)
-            ).fetchone()
-        elif status == "expired" and now < row["ends_at"]:
-            # Status drifted while the stored clock is still valid — revive without touching ends_at.
-            row = self.connection.execute(
-                "update public.round2_team_sessions set status='active' where id=%s returning *",
-                (row["id"],),
-            ).fetchone()
-            status = "active"
-        return {**row, "status": status, "server_now": now}
+        if status != "finalized":
+            wanted = "expired" if clock.is_over else "active"
+            if status != wanted:
+                row = self.connection.execute(
+                    "update public.round2_team_sessions set status=%s where id=%s returning *", (wanted, row["id"]),
+                ).fetchone()
+            status = wanted
+        return {
+            **row,
+            "status": status,
+            "ends_at": clock.deadline or row["ends_at"],
+            "clock_state": clock.state,
+            "remaining_seconds": clock.remaining_seconds,
+            "server_now": clock.server_time,
+        }
 
     @staticmethod
     def _rule(scenario: dict) -> ScenarioRule:
@@ -231,7 +224,7 @@ class FinanceRepository:
             raise HTTPException(422, "One or more evidence references do not belong to this team draft.")
 
     def draft(self, create: bool = True) -> dict | None:
-        scenario = self.scenario(); team_id = self.team_id()
+        scenario = self.scenario(require_open=False); team_id = self.team_id()
         draft = self.connection.execute(
             "select * from public.financial_decision_drafts where team_id=%s and scenario_id=%s",
             (team_id, scenario["id"]),
@@ -622,12 +615,15 @@ class FinanceRepository:
             logger.exception("Round 2 score recovery failed", extra={"contract_id": str(contract_id)})
             return "pending_retry"
 
-    def _finalize_credit_council(self, payload, scenario: dict, draft: dict) -> dict:
+    def _finalize_credit_council(
+        self, payload, scenario: dict, draft: dict, *, decisions_override: list[dict] | None = None,
+        time_up: bool = False,
+    ) -> dict:
         team_id = self.team_id()
         session = self.session(scenario)
         if session["status"] == "finalized":
             raise HTTPException(409, {"code": "ALREADY_FINALIZED", "message": "This Round 2 contract has already been finalized."})
-        if session["status"] != "active":
+        if session["status"] != "active" and not time_up:
             raise HTTPException(409, {"code": "ROUND_EXPIRED", "message": "The official Round 2 session has expired."})
         public = scenario["public_content"]
         # Hard gate, checked first: only content published for the active
@@ -636,7 +632,9 @@ class FinanceRepository:
         require_active_scoring_content(
             public, private_payload, (str(item["id"]) for item in self._public_borrowers(scenario)),
         )
-        decisions = self._normalize_final_decisions(draft.get("decisions") or [])
+        decisions = self._normalize_final_decisions(
+            decisions_override if decisions_override is not None else (draft.get("decisions") or [])
+        )
         self._validate_workspace_decisions(scenario, decisions, final=True)
         try:
             portfolio = evaluate_portfolio(self._public_borrowers(scenario), decisions, public["financial_rules"])
@@ -794,6 +792,85 @@ class FinanceRepository:
                 "score_persistence_status": score_result["status"],
                 "round3_assignment_sync": sync_result}
 
+    # ------------------------------------------------------------------ time-up
+    @staticmethod
+    def _decision_complete(decision: dict) -> bool:
+        """Would this decision pass final validation exactly as the team left it?"""
+        return bool(
+            decision.get("saved")
+            and decision.get("compliance_assessment")
+            and len(str(decision.get("justification") or "").strip()) >= MIN_DECISION_JUSTIFICATION_CHARS
+            and (decision.get("rejected") or decision.get("rate_confirmed"))
+        )
+
+    @staticmethod
+    def _no_decision(borrower_id: str) -> dict:
+        """An untouched or unfinished borrower at time-up: not funded, and never credited.
+
+        "Insufficient evidence" is never the expected compliance answer, and the
+        auto_time_up marker gives zero benchmark points, so the team gains nothing it
+        did not decide itself.
+        """
+        return {
+            "borrower_id": borrower_id,
+            "allocation": "0",
+            "annual_interest_rate": None,
+            "duration_months": None,
+            "rate_confirmed": False,
+            "rejected": True,
+            "saved": True,
+            "auto_time_up": True,
+            "compliance_assessment": "Insufficient evidence for a definitive conclusion",
+            "justification": "Auto-submitted at time-up: no complete decision was recorded for this borrower.",
+            "evidence_pins": [],
+            "evidence_citations": [],
+            "manual_calculations": {},
+            "attestation": "",
+        }
+
+    def auto_finalize_at_time_up(self) -> dict | None:
+        """Seal this team's Round 2 when the competition clock has run out.
+
+        Complete decisions are kept exactly as the team made them; every other borrower
+        is recorded as not funded with no credit. Returns None when there is nothing to
+        seal (no draft, already sealed, or not a Credit Council scenario). Idempotent.
+        """
+        scenario = self.scenario(require_open=False)
+        if scenario.get("schema_version") != "round2-scenario-v2":
+            return None
+        team_id = self.team_id()
+        self.connection.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (f"finance-finalize:{team_id}:{scenario['id']}",))
+        if self.connection.execute(
+            "select id from public.loan_contracts where team_id=%s and scenario_id=%s", (team_id, scenario["id"]),
+        ).fetchone():
+            return None
+        draft = self.connection.execute(
+            "select * from public.financial_decision_drafts where team_id=%s and scenario_id=%s for update",
+            (team_id, scenario["id"]),
+        ).fetchone()
+        if not draft:
+            return None
+        if draft["content_version_id"] != scenario["content_version_id"]:
+            return None
+        by_borrower = {str(item.get("borrower_id")): item for item in (draft.get("decisions") or [])}
+        borrower_ids = [str(item["id"]) for item in self._public_borrowers(scenario)]
+        kept = [
+            by_borrower[key] if key in by_borrower and self._decision_complete(by_borrower[key]) else self._no_decision(key)
+            for key in borrower_ids
+        ]
+        from types import SimpleNamespace
+
+        payload = SimpleNamespace(idempotency_key=f"time-up:{team_id}:{scenario['id']}", expected_revision=draft["revision"])
+        try:
+            return self._finalize_credit_council(payload, scenario, draft, decisions_override=kept, time_up=True)
+        except HTTPException as exc:
+            if exc.status_code != 422:
+                raise
+            # The kept decisions break a portfolio rule (for example the treasury limit):
+            # seal with no loans rather than leave the team unsubmitted.
+            nothing = [self._no_decision(key) for key in borrower_ids]
+            return self._finalize_credit_council(payload, scenario, draft, decisions_override=nothing, time_up=True)
+
     def _private_payload(self, scenario: dict) -> dict | None:
         row = self.connection.execute(
             "select private_payload from private.competition_content_private where content_version_id=%s",
@@ -802,7 +879,7 @@ class FinanceRepository:
         return row["private_payload"] if row else None
 
     def bootstrap(self) -> dict:
-        scenario = self.scenario()
+        scenario = self.scenario(require_open=False)
         session = self.session(scenario)
         draft = self.draft(create=True)
         sealing = None

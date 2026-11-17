@@ -28,10 +28,11 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { PythonCodeEditor, prefetchPythonEditor } from "@/features/execution/python-code-editor";
 import { useExecutionSession } from "@/features/execution/use-execution-session";
-import { ApiError, apiRequest, competitionApi, executionApi } from "@/lib/api/client";
+import { ApiError, apiRequest, executionApi } from "@/lib/api/client";
 import type { Challenge, RoundSummary, WorkbenchExportedFile } from "@/types/api";
 import { ForensicCheatSheet } from "./forensic-cheat-sheet";
 import { browserPython, runWorkbenchPython } from "./browser-python";
+import { formatClock, useOfficialClock } from "@/features/competition/official-clock";
 
 interface ExecutionOutput {
   stdout: string;
@@ -247,9 +248,10 @@ df.to_csv('cleaned_ledger.csv', index=False)
 print("Cleaned ledger exported successfully as 'cleaned_ledger.csv'.")
 `;
 
-// Isolated timer component so 1-second countdown ticks do NOT re-render the main audit interface
+// Isolated timer component so 1-second countdown ticks do NOT re-render the main audit interface.
+// It shows the single competition clock (the admin timer): pauses and extensions arrive
+// within seconds without a refresh, and time-up fires once.
 const HeaderTimer = memo(function HeaderTimer({
-  endsAt,
   onExpire,
   onRemainingChange,
 }: {
@@ -257,15 +259,7 @@ const HeaderTimer = memo(function HeaderTimer({
   onExpire?: () => void;
   onRemainingChange?: (seconds: number) => void;
 }) {
-  const [seconds, setSeconds] = useState<number>(() => {
-    if (endsAt) {
-      const diff = Math.floor((new Date(endsAt).getTime() - Date.now()) / 1000);
-      return Math.max(0, diff);
-    }
-    return 120 * 60;
-  });
-  const [timerPaused, setTimerPaused] = useState(false);
-  const hasAuthoritativeClockRef = useRef<boolean>(Boolean(endsAt));
+  const clock = useOfficialClock();
   const expiredFiredRef = useRef<boolean>(false);
   const onExpireRef = useRef(onExpire);
   const onRemainingChangeRef = useRef(onRemainingChange);
@@ -279,98 +273,22 @@ const HeaderTimer = memo(function HeaderTimer({
   }, [onRemainingChange]);
 
   useEffect(() => {
-    if (!endsAt) return;
-    hasAuthoritativeClockRef.current = true;
-    const diff = Math.max(0, Math.floor((new Date(endsAt).getTime() - Date.now()) / 1000));
-    setSeconds(diff);
-    if (diff > 0) {
-      expiredFiredRef.current = false;
+    if (clock.remainingSeconds !== null) onRemainingChangeRef.current?.(clock.remainingSeconds);
+    if (clock.state === "open") expiredFiredRef.current = false;
+    if (clock.isOver && !expiredFiredRef.current) {
+      expiredFiredRef.current = true;
+      onExpireRef.current?.();
     }
-  }, [endsAt]);
+  }, [clock]);
 
-  useEffect(() => {
-    let active = true;
-    const syncOfficial = () => {
-      if (document.visibilityState !== "visible") return;
-      competitionApi.officialTimers?.()
-        .then((res) => {
-          if (!active) return;
-          const r1 = res.rounds?.find((r) => r.sequence === 1);
-          const roundState = r1?.state ?? res.state;
-          if (roundState === "closed") {
-            hasAuthoritativeClockRef.current = true;
-            setSeconds(0);
-            if (!expiredFiredRef.current) {
-              expiredFiredRef.current = true;
-              onExpireRef.current?.();
-            }
-            return;
-          }
-          const rem = typeof r1?.remaining_seconds === "number" ? r1.remaining_seconds : res.remaining_seconds;
-          const eff = r1?.effective_deadline ?? res.effective_deadline;
-          if (typeof rem === "number") {
-            hasAuthoritativeClockRef.current = true;
-            const clamped = Math.max(0, rem);
-            setSeconds(clamped);
-            onRemainingChangeRef.current?.(clamped);
-            if (clamped > 0 && roundState === "open") {
-              expiredFiredRef.current = false;
-            }
-            if (clamped <= 0 && roundState === "open" && !expiredFiredRef.current) {
-              expiredFiredRef.current = true;
-              onExpireRef.current?.();
-            }
-          } else if (eff) {
-            hasAuthoritativeClockRef.current = true;
-            const offset = new Date(res.server_time).getTime() - Date.now();
-            const clamped = Math.max(0, Math.floor((new Date(eff).getTime() - (Date.now() + offset)) / 1000));
-            setSeconds(clamped);
-            onRemainingChangeRef.current?.(clamped);
-            if (clamped > 0 && roundState === "open") {
-              expiredFiredRef.current = false;
-            }
-            if (clamped <= 0 && roundState === "open" && !expiredFiredRef.current) {
-              expiredFiredRef.current = true;
-              onExpireRef.current?.();
-            }
-          }
-          setTimerPaused(roundState === "paused" || roundState === "locked");
-        })
-        .catch(() => undefined);
-    };
-    syncOfficial();
-    const poll = setInterval(syncOfficial, 12_000);
-    return () => {
-      active = false;
-      clearInterval(poll);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (timerPaused) return;
-    const t = setInterval(() => {
-      setSeconds((s) => {
-        const next = s > 0 ? s - 1 : 0;
-        onRemainingChangeRef.current?.(next);
-        if (next === 0 && hasAuthoritativeClockRef.current && !expiredFiredRef.current) {
-          expiredFiredRef.current = true;
-          window.setTimeout(() => onExpireRef.current?.(), 0);
-        }
-        return next;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, [timerPaused]);
-
-  const hrs = Math.floor(seconds / 3600);
-  const mins = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
-  const secs = String(seconds % 60).padStart(2, "0");
-  const formatted = hrs > 0 ? `${String(hrs).padStart(2, "0")}:${mins}:${secs}` : `${mins}:${secs}`;
+  const timerPaused = clock.state === "paused" || clock.state === "locked";
   return (
     <div className="r1-timer-text-block">
-      <span className="r1-timer-label">{timerPaused ? "TIMER PAUSED:" : "TIME REMAINING:"}</span>
+      <span className="r1-timer-label">
+        {clock.isOver ? "TIME IS UP:" : timerPaused ? "TIMER PAUSED:" : "TIME REMAINING:"}
+      </span>
       <span className="r1-timer-digits" id="countdownDisplay">
-        {formatted}
+        {formatClock(clock.remainingSeconds)}
       </span>
     </div>
   );

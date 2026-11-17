@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { formatClock, useOfficialClock } from '@/features/competition/official-clock';
 import {
   FolderCheck,
   Clock,
@@ -39,7 +40,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSelectBorrowerTab,
   onJumpToDossierTab,
 }) => {
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
+  // The single competition clock (admin timer), shared with Rounds 1 and 3.
+  const clock = useOfficialClock();
   const [timerExpiredDismissed, setTimerExpiredDismissed] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [sheetNotice, setSheetNotice] = useState('');
@@ -71,17 +73,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
   const trayRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const serverOffset = Date.parse(serverNow) - Date.now();
-    const deadline = Date.parse(sessionEndsAt);
-    const updateTimer = () => {
-      const left = Math.max(0, Math.ceil((deadline - (Date.now() + serverOffset)) / 1000));
-      setRemainingSeconds(left);
-    };
-    updateTimer();
-    const interval = window.setInterval(updateTimer, 1000);
-    return () => window.clearInterval(interval);
-  }, [serverNow, sessionEndsAt]);
+  // sessionEndsAt / serverNow are kept for callers; the official clock is the source of time.
+  void sessionEndsAt;
+  void serverNow;
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -106,10 +100,8 @@ export const TopBar: React.FC<TopBarProps> = ({
     };
   }, [trayPopoverOpen]);
 
-  const minutes = Math.floor(remainingSeconds / 60);
-  const seconds = remainingSeconds % 60;
-  const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  const isTimeUp = remainingSeconds === 0;
+  const formattedTime = formatClock(clock.remainingSeconds);
+  const isTimeUp = clock.isOver;
 
   const activeBorrower = borrowers.find((b) => b.id === gameState.activeBorrowerId);
   const activeBorrowerState = gameState.borrowers[gameState.activeBorrowerId];
@@ -282,7 +274,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ? 'bg-[#6B2327]/30 border-[#D4AF37] text-[#F4EFE6] animate-pulse'
                 : 'bg-[#2A1D17] border-[#8C6D3F]/45 text-[#F4EFE6]'
             }`}
-            title="Official Council Session Timer"
+            title={clock.state === 'paused' ? 'Competition timer paused by the organizers' : 'Official competition timer'}
           >
             <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
             <span className="tracking-wider font-semibold">{formattedTime}</span>
@@ -366,7 +358,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 bg-[#2A1D17] border-2 border-[#D4AF37] rounded-md shadow-2xl px-4 py-2.5 flex items-center gap-3 text-xs text-[#F4EFE6]">
           <AlertTriangle className="w-4 h-4 text-[#D4AF37] shrink-0" />
           <span>
-            <strong>Round Timer Elapsed:</strong> The scheduled session time has reached 00:00. Server-saved work remains preserved, but new edits and finalization are no longer accepted.
+            <strong>Time is up:</strong> the competition clock reached 00:00. Your Round 2 decisions are submitted automatically: completed decisions as you sealed them, any unfinished borrower as not funded.
           </span>
           <button
             type="button"

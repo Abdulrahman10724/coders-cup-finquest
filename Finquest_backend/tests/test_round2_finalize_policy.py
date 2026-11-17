@@ -83,6 +83,9 @@ class FakeDatabase:
         self.session = {"id": uuid4(), "team_id": TEAM, "scenario_id": SCENARIO_ID,
                         "content_version_id": CONTENT_VERSION_ID, "started_at": now,
                         "ends_at": now + timedelta(hours=1), "status": "active"}
+        # The single competition clock: running, 10 minutes in.
+        self.clock_state = "open"
+        self.clock_started_at = now - timedelta(minutes=10)
         self.contracts: list[dict] = []
         self.lines: list[dict] = []
         self.baselines: list[dict] = []
@@ -131,8 +134,18 @@ class FakeDatabase:
         if q.startswith("select id from public.loan_contracts where team_id=%s and scenario_id=%s"):
             return Result({"id": self.contracts[0]["id"]} if self.contracts else None)
         if "from public.financial_decision_drafts" in q:
-            return Result(dict(self.draft))
+            return Result(dict(self.draft) if self.draft is not None else None)
         if q.startswith("select * from public.round2_team_sessions"):
+            return Result(dict(self.session))
+        if "join public.round_runtime_controls c on c.round_id = r.id" in q:
+            return Result(rows=[{
+                "round_id": uuid4(), "sequence": seq, "slug": f"round-{seq}", "title": f"Round {seq}",
+                "round_status": "open", "starts_at": self.clock_started_at, "ends_at": None,
+                "state": self.clock_state, "revision": 4, "started_at": self.clock_started_at, "paused_at": None,
+                "accumulated_pause_seconds": 0, "extension_seconds": 0, "updated_at": self.now,
+            } for seq in (1, 2, 3)])
+        if q.startswith("update public.round2_team_sessions set status=%s"):
+            self.session["status"] = params[0]
             return Result(dict(self.session))
         if "select now() server_now" in q:
             return Result({"server_now": self.now})
@@ -761,3 +774,70 @@ def test_custom_signature_is_kept_and_cannot_change_team_identity(authored):
     elara = next(line for line in db.lines if db.by_uuid[line["borrower_id"]]["key"] == "elara")
     assert elara["attestation"] == "Team Impostor"   # free text the team chose
     assert db.contracts[0]["team_id"] == TEAM         # identity comes from authentication only
+
+
+# --------------------------------------------------------------- time-up auto-submit
+def _time_up_db(authored, decisions):
+    db = FakeDatabase(authored, draft_decisions=decisions)
+    db.clock_state = "closed"
+    return db, FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None))
+
+
+def test_time_up_seals_completed_decisions_and_records_the_rest_as_not_funded(authored):
+    full = {item["borrower_id"]: item for item in decisions_for(authored, {"elara": 55, "mira": 59})}
+    unfinished = {**full["mira"], "saved": False}  # the team never sealed Mira's slip
+    db, repo = _time_up_db(authored, [full["elara"], unfinished])
+
+    receipt = repo.auto_finalize_at_time_up()
+
+    assert receipt is not None and len(db.contracts) == 1 and len(db.lines) == 6
+    persisted = {db.by_uuid[line["borrower_id"]]["key"]: line for line in db.lines}
+    assert persisted["elara"]["approved_amount"] == Decimal(55)
+    for key in ("mira", "rowan", "cassian", "lyra", "dorian"):
+        assert persisted[key]["approved_amount"] == Decimal(0)
+        assert persisted[key]["decision"] == "REJECTED"
+        assert persisted[key]["compliance_assessment"] == "Insufficient evidence for a definitive conclusion"
+    assert db.session["status"] == "finalized"
+
+
+def test_time_up_gives_no_credit_for_decisions_the_team_never_made(authored):
+    db, repo = _time_up_db(authored, [])
+    repo.auto_finalize_at_time_up()
+    _cid, compliance, scoring = db.private_evaluations[0]
+    lines = {line["borrower_id"]: line for line in scoring["benchmark_evaluation"]["borrowers"]}
+    # Even borrowers whose correct answer is 0 G (rejection) earn nothing when untouched.
+    assert all(Decimal(line["accuracy_points_unrounded"]) == 0 for line in lines.values())
+    assert {line["accuracy_rule"] for line in lines.values()} == {"no-decision-at-time-up"}
+    assert not any(item["assessment_correct"] for item in compliance["borrowers"])
+
+
+def test_time_up_is_idempotent_and_skips_teams_without_a_draft(authored):
+    db, repo = _time_up_db(authored, decisions_for(authored, BENCHMARK))
+    first = repo.auto_finalize_at_time_up()
+    assert first is not None and len(db.contracts) == 1
+    assert repo.auto_finalize_at_time_up() is None
+    assert len(db.contracts) == 1
+
+    empty = FakeDatabase(authored)
+    empty.clock_state = "closed"
+    empty.draft = None
+    assert FinanceRepository(empty, AuthenticatedUser(id=uuid4(), email=None)).auto_finalize_at_time_up() is None
+    assert empty.contracts == []
+
+
+def test_time_up_over_the_treasury_seals_an_empty_portfolio(authored):
+    over = {"elara": 110, "rowan": 120, "mira": 120, "cassian": 120}
+    db, repo = _time_up_db(authored, decisions_for(authored, over))
+    repo.auto_finalize_at_time_up()
+    assert len(db.contracts) == 1
+    assert all(line["approved_amount"] == 0 for line in db.lines)
+
+
+def test_manual_finalize_after_time_up_is_refused(authored):
+    db = FakeDatabase(authored, draft_decisions=decisions_for(authored, BENCHMARK))
+    db.clock_state = "closed"
+    repo = FinanceRepository(db, AuthenticatedUser(id=uuid4(), email=None))
+    with pytest.raises(HTTPException) as exc:
+        repo.finalize(Payload())
+    assert exc.value.detail["code"] == "ROUND_EXPIRED"
+    assert db.contracts == []

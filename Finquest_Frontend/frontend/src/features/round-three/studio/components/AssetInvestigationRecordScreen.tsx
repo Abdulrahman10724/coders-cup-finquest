@@ -1,9 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useRound3Countdown } from '../hooks/useRound3Countdown';
+import React, { useEffect, useState } from 'react';
 import { assetLiquidationApi } from '@/lib/api/client';
 import type { AssetDetail } from '../../asset-session';
 import {
-  ROUND3_DEADLINE_DURATION_MS,
-  ROUND3_DEADLINE_TIMESTAMP,
   type AssetRecord,
 } from '../constants';
 import { applyMarketplaceToLots, AUCTION_LOTS } from '../data/auctionLots';
@@ -17,24 +16,6 @@ import {
   readAuctionState,
   writeAuctionState,
 } from '../state/auctionStore';
-
-const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
-
-function readSharedDeadline(): number {
-  if (typeof window === 'undefined') return ROUND3_DEADLINE_TIMESTAMP;
-  try {
-    const saved = window.sessionStorage.getItem(DEADLINE_STORAGE_KEY);
-    if (saved) {
-      const parsed = Number(saved);
-      if (!Number.isNaN(parsed) && parsed > Date.now() - 86_400_000) return parsed;
-    }
-    const next = Date.now() + ROUND3_DEADLINE_DURATION_MS;
-    window.sessionStorage.setItem(DEADLINE_STORAGE_KEY, String(next));
-    return next;
-  } catch {
-    return ROUND3_DEADLINE_TIMESTAMP;
-  }
-}
 
 function g(value: number): string {
   return `${value} G`;
@@ -139,21 +120,8 @@ export default function AssetInvestigationRecordScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asset.slug]);
 
-  const deadlineRef = useRef(readSharedDeadline());
-  const [remainingSeconds, setRemainingSeconds] = useState(() =>
-    Math.max(0, Math.floor((deadlineRef.current - Date.now()) / 1000))
-  );
-  useEffect(() => {
-    const tick = () =>
-      setRemainingSeconds(Math.max(0, Math.floor((deadlineRef.current - Date.now()) / 1000)));
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const formattedTime = `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(
-    remainingSeconds % 60
-  ).padStart(2, '0')}`;
+  // The single competition clock (admin timer).
+  const { formatted: formattedTime } = useRound3Countdown();
 
   const [isLeaving, setIsLeaving] = useState(false);
   const [unlockBusy, setUnlockBusy] = useState(false);

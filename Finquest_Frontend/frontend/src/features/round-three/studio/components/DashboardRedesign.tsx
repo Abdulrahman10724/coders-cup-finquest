@@ -1,3 +1,5 @@
+import { useRound3Countdown } from '../hooks/useRound3Countdown';
+import { formatClock } from '@/features/competition/official-clock';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFitToViewport } from '../hooks/useFitToViewport';
 import {
@@ -6,7 +8,6 @@ import {
   REQUIRED_ASSET_SALES,
   REQUIRED_BORROWERS,
   ROUND3_DEADLINE_DURATION_MS,
-  ROUND3_DEADLINE_TIMESTAMP,
   ROUND3_MENU_BACKGROUNDS,
   ROUND3_OPENING_RESERVES,
   ROUND3_STATION_DESCRIPTIONS,
@@ -37,7 +38,6 @@ import {
   type FinalSubmissionRecord,
 } from '../state/finalSubmission';
 
-const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 
 type BackdropKey = 'hub' | 'borrowers' | 'auction' | 'vault';
 
@@ -429,50 +429,11 @@ export default function DashboardRedesignScreen({
     return () => window.cancelAnimationFrame(rafId);
   }, [targetReserves]);
 
-  // Timestamp-based countdown computed from single deadline constant (18:18 default)
-  const [deadlineTimestamp] = useState<number>(() => {
-    try {
-      const saved = window.sessionStorage.getItem(DEADLINE_STORAGE_KEY);
-      if (saved) {
-        const parsed = Number(saved);
-        if (!Number.isNaN(parsed) && parsed > Date.now()) {
-          return parsed;
-        }
-      }
-      const initial = Date.now() + ROUND3_DEADLINE_DURATION_MS;
-      window.sessionStorage.setItem(DEADLINE_STORAGE_KEY, String(initial));
-      return initial;
-    } catch {
-      return ROUND3_DEADLINE_TIMESTAMP;
-    }
-  });
-
-  const [remainingMs, setRemainingMs] = useState<number>(() =>
-    Math.max(0, deadlineTimestamp - Date.now())
-  );
-
-  useEffect(() => {
-    const updateRemaining = () => {
-      setRemainingMs(Math.max(0, deadlineTimestamp - Date.now()));
-    };
-    updateRemaining();
-    const intervalId = window.setInterval(updateRemaining, 250);
-    const handleVisibility = () => updateRemaining();
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [deadlineTimestamp]);
+  // The single competition clock (admin timer), shared with every round.
+  const { remainingMs } = useRound3Countdown();
 
   const effectiveRemainingMs = demoUrgentTimer ? 95 * 1000 : remainingMs;
-  const totalSecondsRemaining = Math.ceil(effectiveRemainingMs / 1000);
-  const countdownMinutes = Math.floor(totalSecondsRemaining / 60);
-  const countdownSeconds = totalSecondsRemaining % 60;
-  const formattedCountdown = `${String(countdownMinutes).padStart(
-    2,
-    '0'
-  )}:${String(countdownSeconds).padStart(2, '0')}`;
+  const formattedCountdown = formatClock(Math.ceil(effectiveRemainingMs / 1000));
 
   // Pressure effect: dark edge vignette slowly intensifies; last 2 minutes countdown turns crimson with subtle pulse
   const isLastTwoMinutes = effectiveRemainingMs <= 2 * 60 * 1000;

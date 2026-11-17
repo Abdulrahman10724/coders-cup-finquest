@@ -656,81 +656,25 @@ class AdminRepository:
         return started_at + timedelta(seconds=total_secs)
 
     def competition_timer(self, duration_minutes: int = 120) -> dict:
-        now = datetime.now(timezone.utc)
-        rows = self.connection.execute(
-            """select r.id as round_id, r.sequence, r.slug, r.title, r.status as round_status,
-                      r.starts_at, r.ends_at,
-                      c.state, c.revision, c.started_at, c.paused_at,
-                      c.accumulated_pause_seconds, c.extension_seconds, c.updated_at
-               from public.rounds r
-               join public.round_runtime_controls c on c.round_id = r.id
-               order by r.sequence"""
-        ).fetchall()
-        if not rows:
-            return {
-                "state": "locked",
-                "total_duration_minutes": duration_minutes,
-                "started_at": None,
-                "paused_at": None,
-                "accumulated_pause_seconds": 0,
-                "extension_seconds": 0,
-                "effective_deadline": None,
-                "remaining_seconds": duration_minutes * 60,
-                "active_round_sequence": 1,
-                "active_round_id": None,
-                "active_round_title": "Round 1",
-                "revision": 1,
-                "server_time": now,
-                "rounds": [],
-            }
+        from app.services.competition_clock import CLOCK_ROWS_SQL, clock_from_rows
 
-        open_row = next((r for r in rows if r["state"] == "open"), None)
-        paused_row = next((r for r in rows if r["state"] == "paused"), None)
-        locked_active = next((r for r in rows if r["state"] == "locked" and r["paused_at"] is not None), None)
-        started_any = next((r for r in rows if r["started_at"] is not None), None)
-
-        anchor = open_row or paused_row or locked_active or started_any or rows[0]
-        if open_row:
-            global_state = "open"
-        elif paused_row:
-            global_state = "paused"
-        elif all(r["state"] == "closed" for r in rows):
-            global_state = "closed"
-        else:
-            global_state = "locked"
-
-        started_at = anchor["started_at"]
-        paused_at = anchor["paused_at"]
-        accumulated = int(anchor["accumulated_pause_seconds"] or 0)
-        extension = int(anchor["extension_seconds"] or 0)
-        effective_deadline = self._compute_global_deadline(started_at, duration_minutes, accumulated, extension)
-
-        if started_at is None:
-            remaining_seconds = (duration_minutes * 60) + extension
-        elif global_state in {"paused", "locked"} and paused_at is not None and effective_deadline is not None:
-            remaining_seconds = max(0, int((effective_deadline - paused_at).total_seconds()))
-        elif effective_deadline is not None:
-            remaining_seconds = max(0, int((effective_deadline - now).total_seconds()))
-            if global_state == "open" and remaining_seconds == 0:
-                global_state = "closed"
-        else:
-            remaining_seconds = duration_minutes * 60
-
-        revision = max(int(r["revision"] or 1) for r in rows)
+        rows = [dict(row) for row in self.connection.execute(CLOCK_ROWS_SQL).fetchall()]
+        clock = clock_from_rows(rows, duration_minutes)
+        anchor = clock.anchor or {}
         return {
-            "state": global_state,
+            "state": clock.state,
             "total_duration_minutes": duration_minutes,
-            "started_at": started_at,
-            "paused_at": paused_at,
-            "accumulated_pause_seconds": accumulated,
-            "extension_seconds": extension,
-            "effective_deadline": effective_deadline,
-            "remaining_seconds": remaining_seconds,
-            "active_round_sequence": int(anchor["sequence"]),
-            "active_round_id": anchor["round_id"],
-            "active_round_title": anchor["title"],
-            "revision": revision,
-            "server_time": now,
+            "started_at": clock.started_at,
+            "paused_at": clock.paused_at,
+            "accumulated_pause_seconds": clock.accumulated_pause_seconds,
+            "extension_seconds": clock.extension_seconds,
+            "effective_deadline": clock.deadline,
+            "remaining_seconds": clock.remaining_seconds,
+            "active_round_sequence": int(anchor.get("sequence") or 1),
+            "active_round_id": anchor.get("round_id"),
+            "active_round_title": anchor.get("title") or "Round 1",
+            "revision": clock.revision,
+            "server_time": clock.server_time,
             "rounds": [
                 {
                     "round_id": r["round_id"],
@@ -738,9 +682,9 @@ class AdminRepository:
                     "slug": r["slug"],
                     "title": r["title"],
                     "state": r["state"],
-                    "is_active": r["round_id"] == anchor["round_id"] and global_state in {"open", "paused"},
+                    "is_active": r["round_id"] == anchor.get("round_id") and clock.state in {"open", "paused"},
                     "revision": r["revision"],
-                    "effective_deadline": effective_deadline if r["state"] in {"open", "paused"} else None,
+                    "effective_deadline": clock.deadline if r["state"] in {"open", "paused"} else None,
                 }
                 for r in rows
             ],
@@ -770,23 +714,9 @@ class AdminRepository:
         if not rows:
             raise HTTPException(404, "Competition rounds are not configured.")
 
+        # One duration for the whole competition (COMPETITION_TOTAL_MINUTES): per-round schedule
+        # minutes would give each round a different deadline.
         current = self.competition_timer(duration_minutes=duration_minutes)
-        if duration_minutes == 120 and current.get("active_round_id"):
-            try:
-                sched_row = self.connection.execute(
-                    """select sr.allocated_minutes
-                       from public.competition_schedule_rounds sr
-                       join public.competition_schedules s on s.id = sr.schedule_id
-                       where s.status = 'published' and sr.round_id = %s
-                       order by s.published_at desc nulls last, s.updated_at desc nulls last
-                       limit 1""",
-                    (current["active_round_id"],),
-                ).fetchone()
-                if sched_row and sched_row.get("allocated_minutes"):
-                    duration_minutes = int(sched_row["allocated_minutes"])
-                    current = self.competition_timer(duration_minutes=duration_minutes)
-            except Exception:
-                pass
         if expected_revision is not None and expected_revision > 0 and expected_revision != current["revision"]:
             raise HTTPException(409, "Competition timer changed in another admin session. Refresh and retry.")
 

@@ -18,7 +18,9 @@ function getVaultState(
   if (currentAllowedRound !== undefined) {
     if (vaultSeq < currentAllowedRound) return "completed";
     if (vaultSeq > currentAllowedRound) return "locked";
-    if (roundData && ["completed", "closed"].includes(roundData.state)) return "completed";
+    // The current round is always enterable, even when the clock has run out: the
+    // round page shows the time-up state. It is "completed" only once the server
+    // moves the team to the next round.
     return "active";
   }
   // Without the server's answer, fall back to local hints (never used when it is known).
@@ -91,7 +93,10 @@ export function VaultMission({
   const r1RoundData = ordered.find((r) => r.sequence === 1);
   const r1State = getVaultState(1, r1RoundData, activeRound, currentAllowedRound, r1CompletedLocal);
   const isR1Completed = r1State === "completed";
-  const isAwaiting = !activeRound || activeRound.state !== "active" || (roundNum === 1 && isR1Completed);
+  // Awaiting only when the organizers have not released the round. A round whose clock
+  // ran out stays enterable: the round page shows the time-up state.
+  const isAwaiting =
+    !activeRound || ["locked", "upcoming"].includes(activeRound.state) || (roundNum === 1 && isR1Completed);
   const missionTitle = (roundNum === 1 && isR1Completed)
     ? "ROUND 1 AUDIT COMPLETED & SEALED"
     : isAwaiting

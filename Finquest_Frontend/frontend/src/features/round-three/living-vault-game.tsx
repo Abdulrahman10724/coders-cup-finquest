@@ -19,6 +19,7 @@ import { Round3ScoreOverview } from "./score-overview";
 import { formatPoints } from "./score-session";
 import { useRound3Score } from "./use-round3-score";
 import { RoundThreeStudioHost } from "./round-three-studio-host";
+import { useOfficialClock } from "@/features/competition/official-clock";
 
 export type ScreenState =
   | { view: "alert" }
@@ -916,6 +917,7 @@ export function LivingVaultGame() {
     if (pathname !== path) router.push(path, { scroll: false });
   };
   const [historyOpen, setHistoryOpen] = useState(false);
+  const officialClock = useOfficialClock();
 
   // If chapter is finalized, direct to verdict
   useEffect(() => {
@@ -966,6 +968,13 @@ export function LivingVaultGame() {
       {game.isSandbox ? (
         <div role="status" className="r3-parchment-notice r3-alert-notice" data-testid="round3-sandbox-banner">
           <strong>Sandbox — not a live competition session.</strong> {game.notice}
+        </div>
+      ) : null}
+
+      {officialClock.isOver ? (
+        <div role="status" className="r3-parchment-notice r3-alert-notice" data-testid="round3-time-up-banner">
+          <strong>Time is up.</strong> The competition clock reached 00:00. Your Round 3 work has been submitted
+          automatically: settled borrowers and the assets already sold count; nothing else can be changed.
         </div>
       ) : null}
 

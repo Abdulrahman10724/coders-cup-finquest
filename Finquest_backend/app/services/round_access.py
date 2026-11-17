@@ -67,40 +67,10 @@ class RoundAccessService:
             and round_one["challenge_count"] > 0
             and round_one["completed_count"] == round_one["challenge_count"]
         )
-        if not round_one_complete and isinstance(self.connection, psycopg.Connection):
-            try:
-                from app.repositories.competition import is_round1_closed_cached
-                if is_round1_closed_cached():
-                    round_one_complete = True
-                else:
-                    r1_state = self.connection.execute(
-                        """select r.status as round_status,
-                                  coalesce(rc.state, case when r.status='open' then 'open' else r.status end) as runtime_state,
-                                  case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
-                                       else coalesce(
-                                         rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
-                                           + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0)),
-                                         r.ends_at
-                                       ) end as effective_deadline,
-                                  r.ends_at
-                           from public.rounds r
-                           left join public.round_runtime_controls rc on rc.round_id=r.id
-                           left join public.competition_schedules s on s.status='published'
-                           left join public.competition_schedule_rounds sr on sr.schedule_id=s.id and sr.round_id=r.id
-                           where r.sequence=1
-                           limit 1"""
-                    ).fetchone()
-                    if r1_state:
-                        eff = r1_state.get("effective_deadline") or r1_state.get("ends_at")
-                        from datetime import datetime, timezone
-                        if (
-                            r1_state.get("round_status") == "closed"
-                            or r1_state.get("runtime_state") == "closed"
-                            or (eff is not None and r1_state.get("runtime_state") not in {"paused", "locked", "scheduled"} and eff <= datetime.now(timezone.utc))
-                        ):
-                            round_one_complete = True
-            except Exception:
-                pass
+        # Progression comes only from this team's own records. When the competition clock
+        # runs out, the time-up sweep submits every team's saved Round 1 work, which then
+        # counts here. A team that never started Round 1 (for example one created later)
+        # is still in Round 1: the global deadline alone never pushes a team forward.
         round_two = self.connection.execute(
             "select exists(select 1 from public.loan_contracts where team_id=%s) as complete",
             (team_id,),

@@ -211,7 +211,13 @@ def get_competition_timer(
     repo: AdminRepository = Depends(admin_repository),
     settings: Settings = Depends(get_settings),
 ):
-    return repo.competition_timer(duration_minutes=settings.competition_total_minutes)
+    timer = repo.competition_timer(duration_minutes=settings.competition_total_minutes)
+    # The admin panel polls this too, so time-up auto-submit runs even if no team is online.
+    from app.services.competition_clock import read_clock
+    from app.services.time_up import trigger_if_time_up
+
+    trigger_if_time_up(read_clock(repo.connection), settings)
+    return timer
 
 
 @router.post("/competition-timer")
@@ -225,7 +231,8 @@ def control_competition_timer(
         reason=payload.reason,
         expected_revision=payload.expected_revision,
         extension_minutes=payload.extension_minutes,
-        duration_minutes=payload.duration_minutes or settings.competition_total_minutes,
+        # Always the single competition duration, so every round and the admin agree.
+        duration_minutes=settings.competition_total_minutes,
     )
 
 

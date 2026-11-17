@@ -40,6 +40,7 @@ import {
 } from "@/lib/api/client";
 import type { RoundAccessState } from "@/types/api";
 import { useOptionalCompetition } from "@/features/competition/competition-provider";
+import { useOfficialClock } from "@/features/competition/official-clock";
 
 /** A rejected loan is always recorded with the participant classification Restricted. */
 
@@ -195,6 +196,36 @@ export default function App() {
       });
     return () => controller.abort();
   }, []);
+
+  // Time-up: the server seals this team's Round 2 automatically (completed decisions as
+  // sealed, unfinished borrowers as not funded). Pick the sealed contract up without a refresh.
+  const officialClock = useOfficialClock();
+  useEffect(() => {
+    if (!officialClock.isOver || !bootstrap || bootstrap.contract) return;
+    let cancelled = false;
+    const check = () => {
+      freshBootstrap()
+        .then((data) => {
+          if (cancelled || !data.contract) return;
+          skipAutosaveRef.current = true;
+          revisionRef.current = data.draft.revision;
+          setBootstrap(data);
+          setGameState(
+            restoreServerState(
+              data.scenario.public_content.borrowers.map((item) => item.context),
+              data,
+            ),
+          );
+        })
+        .catch(() => undefined);
+    };
+    check();
+    const timer = window.setInterval(check, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [officialClock.isOver, bootstrap]);
 
   useEffect(() => {
     mountedRef.current = true;

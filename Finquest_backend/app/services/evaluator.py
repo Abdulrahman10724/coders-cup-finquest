@@ -41,7 +41,11 @@ def compute_round2_benchmark_evaluation(
         original_target = Decimal(str(organizer_benchmarks[key]["principal_galleons"]))
         prohibited = bool(organizer_truth.get(key, {}).get("prohibitedRouteExists"))
         effective_target = Decimal("0") if prohibited else original_target
-        if effective_target > 0:
+        if decision.get("auto_time_up"):
+            # Recorded by the time-up auto-submit: the team made no decision, so no credit.
+            ratio = Decimal("0")
+            rule = "no-decision-at-time-up"
+        elif effective_target > 0:
             ratio = max(Decimal("0"), Decimal("1") - abs(allocation - effective_target) / effective_target)
             rule = "positive-target-linear-proximity"
         else:

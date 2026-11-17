@@ -1,10 +1,9 @@
+import { useRound3Countdown } from '../hooks/useRound3Countdown';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   MAX_ASSET_SALES,
   REQUIRED_ASSET_SALES,
-  ROUND3_DEADLINE_DURATION_MS,
-  ROUND3_DEADLINE_TIMESTAMP,
   ROUND3_MENU_BACKGROUNDS,
 } from '../constants';
 import { assetLiquidationApi } from '@/lib/api/client';
@@ -23,7 +22,6 @@ import {
   useInvestigationState,
 } from '../state/investigationStore';
 
-const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 /** Display-only liquidity goal for the auction HUD — not an API sale cap. */
 const TARGET_RESERVES_GALLEONS = 800;
 /** Keyboard Up/Down step across the five-across auction pedestal layout. */
@@ -320,52 +318,8 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     };
   }, [lots]);
 
-  // Shared timestamp-based countdown (identical deadline key across all Round 3 screens)
-  const [deadlineTimestamp] = useState<number>(() => {
-    try {
-      const saved = window.sessionStorage.getItem(DEADLINE_STORAGE_KEY);
-      if (saved) {
-        const parsed = Number(saved);
-        if (!Number.isNaN(parsed) && parsed > Date.now()) {
-          return parsed;
-        }
-      }
-      const nextDeadline = Date.now() + ROUND3_DEADLINE_DURATION_MS;
-      window.sessionStorage.setItem(DEADLINE_STORAGE_KEY, String(nextDeadline));
-      return nextDeadline;
-    } catch {
-      return ROUND3_DEADLINE_TIMESTAMP;
-    }
-  });
-
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(() =>
-    Math.max(0, Math.floor((deadlineTimestamp - Date.now()) / 1000))
-  );
-
-  useEffect(() => {
-    const updateRemaining = () => {
-      const secs = Math.max(0, Math.floor((deadlineTimestamp - Date.now()) / 1000));
-      setRemainingSeconds(secs);
-    };
-    updateRemaining();
-    const interval = window.setInterval(updateRemaining, 250);
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        updateRemaining();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [deadlineTimestamp]);
-
-  const formattedCountdown = useMemo(() => {
-    const mins = Math.floor(remainingSeconds / 60);
-    const secs = remainingSeconds % 60;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }, [remainingSeconds]);
+  // The single competition clock (admin timer), shared with every round.
+  const { remainingSeconds, formatted: formattedCountdown } = useRound3Countdown();
 
   const isUrgentCountdown = remainingSeconds <= 120;
 

@@ -1,5 +1,6 @@
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+import logging
 import os
 import threading
 import time
@@ -10,6 +11,9 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from app.core.security import AuthenticatedUser
+from app.services.competition_clock import clock_minutes, with_clock_minutes
+
+logger = logging.getLogger(__name__)
 
 _timers_cache_lock = threading.Lock()
 _timers_cache_payload: dict | None = None
@@ -194,7 +198,7 @@ class CompetitionRepository:
             return
         try:
             r1 = self.connection.execute(
-                """select c.id challenge_id, c.title challenge_title, r.id round_id, r.status round_status,
+                with_clock_minutes("""select c.id challenge_id, c.title challenge_title, r.id round_id, r.status round_status,
                           r.ends_at, coalesce(rc.state, case when r.status='open' then 'open' else r.status end) runtime_state,
                           case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                                else coalesce(
@@ -208,7 +212,7 @@ class CompetitionRepository:
                    left join public.competition_schedules s on s.status='published'
                    left join public.competition_schedule_rounds sr on sr.schedule_id=s.id and sr.round_id=r.id
                    where r.sequence=1 and c.published_at<=now()
-                   order by c.created_at limit 1"""
+                   order by c.created_at limit 1""")
             ).fetchone()
             if not r1:
                 return
@@ -262,7 +266,7 @@ class CompetitionRepository:
                     cached_meta = [dict(item) for item in _rounds_meta_payload]
             if cached_meta is None:
                 cached_meta = self.connection.execute(
-                    """select r.*,
+                    with_clock_minutes("""select r.*,
                          rc.state as runtime_state,
                          case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                               else coalesce(
@@ -275,7 +279,7 @@ class CompetitionRepository:
                        left join public.round_runtime_controls rc on rc.round_id=r.id
                        left join public.competition_schedules sc on sc.status='published'
                        left join public.competition_schedule_rounds sr on sr.schedule_id=sc.id and sr.round_id=r.id
-                       order by r.sequence"""
+                       order by r.sequence""")
                 ).fetchall()
                 with _rounds_meta_lock:
                     _rounds_meta_payload = [dict(item) for item in cached_meta]
@@ -303,7 +307,7 @@ class CompetitionRepository:
             return rows
 
         rows = self.connection.execute(
-            """select r.*,
+            with_clock_minutes("""select r.*,
                  rc.state as runtime_state,
                  case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                       else coalesce(
@@ -318,7 +322,7 @@ class CompetitionRepository:
                left join public.round_runtime_controls rc on rc.round_id=r.id
                left join public.competition_schedules sc on sc.status='published'
                left join public.competition_schedule_rounds sr on sr.schedule_id=sc.id and sr.round_id=r.id
-               order by r.sequence""", (team_id,)
+               order by r.sequence"""), (team_id,)
         ).fetchall()
         for row in rows:
             complete = row["challenge_count"] > 0 and row["submitted_count"] >= row["challenge_count"]
@@ -331,7 +335,7 @@ class CompetitionRepository:
 
     def round_detail(self, round_id: UUID) -> dict:
         row = self.connection.execute(
-            """select r.*,
+            with_clock_minutes("""select r.*,
                       rc.state as runtime_state,
                       case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                            else coalesce(
@@ -343,7 +347,7 @@ class CompetitionRepository:
                left join public.round_runtime_controls rc on rc.round_id=r.id
                left join public.competition_schedules sc on sc.status='published'
                left join public.competition_schedule_rounds sr on sr.schedule_id=sc.id and sr.round_id=r.id
-               where r.id=%s""",
+               where r.id=%s"""),
             (round_id,),
         ).fetchone()
         if not row:
@@ -406,7 +410,7 @@ class CompetitionRepository:
 
     def _ensure_open_challenge(self, challenge_id: UUID, *, grace_seconds: int = 0) -> dict:
         challenge = self.connection.execute(
-            """select c.*, r.sequence round_sequence, r.status round_status, r.starts_at, r.ends_at,
+            with_clock_minutes("""select c.*, r.sequence round_sequence, r.status round_status, r.starts_at, r.ends_at,
                       coalesce(rc.state,case when r.status='open' then 'open' else r.status end) runtime_state,
                       case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                            else coalesce(
@@ -418,7 +422,7 @@ class CompetitionRepository:
                left join public.round_runtime_controls rc on rc.round_id=r.id
                left join public.competition_schedules s on s.status='published'
                left join public.competition_schedule_rounds sr on sr.schedule_id=s.id and sr.round_id=r.id
-               where c.id=%s and c.published_at<=now()""", (challenge_id,)
+               where c.id=%s and c.published_at<=now()"""), (challenge_id,)
         ).fetchone()
         if not challenge:
             raise HTTPException(404, "Challenge not found or not released.")
@@ -452,17 +456,23 @@ class CompetitionRepository:
                             )
                         cached_rounds.append(item)
                     active = next((r for r in cached_rounds if r["state"] in {"open", "paused"}), None)
+                    clock = dict(_timers_cache_payload.get("clock") or {})
+                    if clock.get("state") == "open" and isinstance(clock.get("deadline"), datetime):
+                        clock["remaining_seconds"] = max(0, int((clock["deadline"] - now_utc).total_seconds()))
+                        if clock["remaining_seconds"] == 0:
+                            clock["state"] = "closed"
                     return {
                         "server_time": now_utc,
                         "active_round_sequence": active["sequence"] if active else None,
                         "effective_deadline": active["effective_deadline"] if active else None,
                         "remaining_seconds": active["remaining_seconds"] if active else None,
                         "state": active["state"] if active else "locked",
+                        "clock": clock,
                         "rounds": cached_rounds,
                     }
 
         rows = self.connection.execute(
-            """select r.id round_id,r.sequence,r.title,r.ends_at,rc.state,rc.revision,rc.started_at,rc.paused_at,
+            with_clock_minutes("""select r.id round_id,r.sequence,r.title,r.ends_at,rc.state,rc.revision,rc.started_at,rc.paused_at,
                       sr.allocated_minutes,rc.extension_seconds,rc.accumulated_pause_seconds,
                       case when rc.started_at is null or rc.state in ('locked', 'paused', 'scheduled') then null
                            else coalesce(
@@ -483,21 +493,39 @@ class CompetitionRepository:
                from public.rounds r join public.round_runtime_controls rc on rc.round_id=r.id
                left join public.competition_schedules s on s.status='published'
                left join public.competition_schedule_rounds sr on sr.schedule_id=s.id and sr.round_id=r.id
-               order by r.sequence"""
+               order by r.sequence""")
         ).fetchall()
         active = next((r for r in rows if r["state"] in {"open", "paused"}), None)
+        from app.services.competition_clock import read_clock
+
+        official = read_clock(self.connection)
         result = {
             "server_time": datetime.now(timezone.utc),
             "active_round_sequence": active["sequence"] if active else None,
             "effective_deadline": active["effective_deadline"] if active else None,
             "remaining_seconds": active["remaining_seconds"] if active else None,
             "state": active["state"] if active else "locked",
+            # The one competition clock every round and the admin panel show.
+            "clock": {
+                "state": official.state,
+                "deadline": official.deadline,
+                "remaining_seconds": official.remaining_seconds,
+                "revision": official.revision,
+            },
             "rounds": rows,
         }
         if use_cache:
             with _timers_cache_lock:
                 _timers_cache_payload = result
                 _timers_cache_expires_at = time.monotonic() + 1.0
+            # Time-up auto-submit starts from here (at most once per second per process).
+            try:
+                from app.core.config import get_settings
+                from app.services.time_up import trigger_if_time_up
+
+                trigger_if_time_up(official, get_settings())
+            except Exception:
+                logger.exception("Time-up check failed")
         return result
 
     def competition_clock(self, round_sequence: int = 1) -> dict:
@@ -509,10 +537,10 @@ class CompetitionRepository:
             return {
                 "remaining_seconds": timers.get("remaining_seconds"),
                 "effective_deadline": timers.get("effective_deadline"),
-                "allocated_seconds": 7200.0,
+                "allocated_seconds": float(clock_minutes() * 60),
                 "state": timers.get("state", "open"),
             }
-        allocated_mins = target.get("allocated_minutes") or 120
+        allocated_mins = clock_minutes()
         ext_secs = max(0, int(target.get("extension_seconds") or 0))
         return {
             "remaining_seconds": target.get("remaining_seconds"),

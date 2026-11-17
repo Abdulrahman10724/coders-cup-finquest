@@ -156,6 +156,8 @@ export interface OfficialTimersResponse {
   effective_deadline?: string | null;
   remaining_seconds?: number | null;
   state?: string;
+  /** The single competition clock (admin timer) shared by all rounds. */
+  clock?: { state: "locked" | "open" | "paused" | "closed"; deadline: string | null; remaining_seconds: number; revision: number };
   rounds: Array<{
     round_id: string;
     sequence: number;
