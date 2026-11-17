@@ -13,12 +13,6 @@ function getVaultState(
   currentAllowedRound?: number,
   r1CompletedLocal = false,
 ): "locked" | "active" | "completed" {
-  if (vaultSeq === 1 && r1CompletedLocal) {
-    return "completed";
-  }
-  if (vaultSeq === 1 && roundData && roundData.ends_at && new Date(roundData.ends_at).getTime() <= Date.now()) {
-    return "completed";
-  }
   // A team plays only its current round: earlier rounds are completed and sealed,
   // later rounds stay locked. The server enforces the same rule on every route.
   if (currentAllowedRound !== undefined) {
@@ -27,6 +21,9 @@ function getVaultState(
     if (roundData && ["completed", "closed"].includes(roundData.state)) return "completed";
     return "active";
   }
+  // Without the server's answer, fall back to local hints (never used when it is known).
+  if (vaultSeq === 1 && r1CompletedLocal) return "completed";
+  if (vaultSeq === 1 && roundData?.ends_at && new Date(roundData.ends_at).getTime() <= Date.now()) return "completed";
   if (roundData) {
     if (["locked", "upcoming"].includes(roundData.state)) return "locked";
     if (["completed", "closed"].includes(roundData.state)) return "completed";

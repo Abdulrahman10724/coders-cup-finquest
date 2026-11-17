@@ -689,6 +689,8 @@ export function RoundOneAuditInterface({
             localStorage.removeItem(submittedAtStorageKey);
             localStorage.removeItem(`finquest_r1_submitted_${challengeId}`);
             localStorage.removeItem(`finquest_r1_submitted_at_${challengeId}`);
+            // The server says Round 1 is not submitted: drop any stale dashboard badge.
+            localStorage.removeItem("finquest_r1_completed_badge");
           } catch {
             // ignore
           }

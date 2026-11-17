@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useRouter } from "next/navigation";
 import { ApiError, ROUND_ACCESS_CHANGED_EVENT, authorityApi, competitionApi } from "@/lib/api/client";
 import { createClient } from "@/lib/supabase/client";
+import { claimBrowserStorageForTeam } from "@/lib/team-storage";
 import type { MeResponse, RoundAccessState, RoundSummary, StoryEvent } from "@/types/api";
 
 interface CompetitionContextValue {
@@ -35,7 +36,7 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let current = true;
     competitionApi.bootstrap()
-      .then((payload) => { if (current) { setMe(payload.me); setRounds(payload.rounds); setMessages(payload.story_events); setRoundAccess(payload.round_access); } })
+      .then((payload) => { if (current) { claimBrowserStorageForTeam(payload.me.team?.id); setMe(payload.me); setRounds(payload.rounds); setMessages(payload.story_events); setRoundAccess(payload.round_access); } })
       .catch(async (reason: unknown) => {
         if (!current) return;
         if (reason instanceof ApiError && reason.status === 401) { void signOut(); return; }
