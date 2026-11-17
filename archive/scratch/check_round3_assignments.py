@@ -1,8 +1,11 @@
+import os
+
 import psycopg
 from psycopg.rows import dict_row
 
+# Connection string comes from DATABASE_URL (root .env.local); never hard-code it.
 conn = psycopg.connect(
-    "postgresql://postgres.jnhudkegxawqgfzoovmz:coderscup123@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres",
+    os.environ["DATABASE_URL"],
     row_factory=dict_row,
 )
 TEAM = "e3532919-b088-4258-b9d6-2d5709fd8a7a"

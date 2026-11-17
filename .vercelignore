@@ -5,13 +5,11 @@ backend/tests
 backend/docs
 backend/sandbox
 **/__pycache__
-artifacts
 design
+archive
 docs
 e2e
 tests
-Refine Living Vault Redesign Plan
-round3-frontend
 *.md
 !README.md
 *.log

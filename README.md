@@ -14,7 +14,9 @@ deployed together as **one Vercel project**. Supabase provides Auth, Postgres an
 ├─ competition-content/ round content read by the API at runtime
 ├─ requirements.txt     Python runtime deps installed by Vercel for api/index.py
 ├─ vercel.json          routes /api/v1/* to the Python function
-└─ docs/                architecture and round documentation
+├─ docs/                architecture, round docs, docs/reports (implementation reports),
+│                        docs/screenshots
+└─ archive/             old prototypes and one-off scripts, kept for reference only
 ```
 
 Requests flow like this:
@@ -106,4 +108,5 @@ npm run build
 cd backend; ../.venv/Scripts/python.exe -m pytest -q
 ```
 
-See `backend/README.md`, `FRONTEND_README.md`, and `docs/` for details.
+See `backend/README.md`, `docs/FRONTEND.md`, and `docs/` (implementation reports live in
+`docs/reports/`).

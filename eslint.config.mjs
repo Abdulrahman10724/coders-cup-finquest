@@ -15,10 +15,8 @@ const eslintConfig = defineConfig([
     // Non-Next.js folders that share the repo root.
     "backend/**",
     "api/**",
-    "Refine Living Vault Redesign Plan/**",
-    "round3-frontend/**",
     "design/**",
-    "artifacts/**",
+    "archive/**",
     // Vendored in-browser Python runtime.
     "public/pyodide/**",
   ]),

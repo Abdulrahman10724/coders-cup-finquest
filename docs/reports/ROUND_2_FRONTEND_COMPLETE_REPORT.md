@@ -64,7 +64,7 @@ Finquest_Frontend/frontend/
 │     ├─ mapGeometry.ts                # graph rail/label geometry helpers
 │     └─ soundEffects.ts               # synthesized Web Audio cues
 ├─ tests/round-two-replacement.test.tsx
-└─ artifacts/round-two-replacement/   # browser screenshots and audit JSON
+└─ docs/screenshots/round-two-replacement/   # browser screenshots and audit JSON
 ```
 
 ### Source-to-destination migration map
@@ -419,7 +419,7 @@ The replacement was rendered inside the actual Next.js runtime through a tempora
 - all seven dossier tabs are visible;
 - route production build passes.
 
-Evidence is stored in `Finquest_Frontend/frontend/artifacts/round-two-replacement/`, including `browser-audit.json` and eight screenshots. An authenticated traversal of the protected route itself remains **NOT VERIFIED** because no participant account/session was used.
+Evidence is stored in `docs/screenshots/round-two-replacement/`, including `browser-audit.json` and eight screenshots. An authenticated traversal of the protected route itself remains **NOT VERIFIED** because no participant account/session was used.
 
 ### Start and open
 
