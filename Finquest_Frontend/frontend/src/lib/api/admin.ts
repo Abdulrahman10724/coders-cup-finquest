@@ -99,7 +99,7 @@ export const adminApi = {
   controls: () => apiRequest<RoundControl[]>("/admin/round-control"),
   competitionTimer: () => apiRequest<CompetitionTimerState>("/admin/competition-timer"),
   controlCompetitionTimer: (payload: {
-    action: "start" | "pause" | "resume" | "lock" | "unlock" | "close" | "extend";
+    action: "start" | "pause" | "resume" | "lock" | "unlock" | "close" | "extend" | "reset";
     expected_revision?: number;
     reason?: string;
     extension_minutes?: number;

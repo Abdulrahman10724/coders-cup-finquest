@@ -1,3 +1,4 @@
+import { useFitToViewport } from '../hooks/useFitToViewport';
 import { useRound3Countdown } from '../hooks/useRound3Countdown';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -208,6 +209,8 @@ function LotObjectVisual({
 }
 
 export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) {
+  // Exactly the height left under the Round 3 navigation bar: the page never scrolls.
+  const fitToViewport = useFitToViewport<HTMLDivElement>();
   // Cache-first paint; authoritative restore comes from Supabase-backed APIs below.
   const initialPersisted = useMemo(() => readAuctionState(), []);
   const { creditsRemaining } = useInvestigationState();
@@ -539,7 +542,8 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
 
   return (
     <div
-      className="r3-auction-scope relative w-screen h-screen overflow-hidden flex flex-col justify-between select-none"
+      ref={fitToViewport}
+      className="r3-auction-scope relative w-full overflow-hidden flex flex-col justify-between select-none"
     >
       {/* FULL-VIEWPORT BACKGROUND (/images/round3/auction.webp + warm dark vignette fallback) */}
       <div

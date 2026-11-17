@@ -127,7 +127,7 @@ class RoundControlCommand(BaseModel):
 
 
 class CompetitionTimerCommand(BaseModel):
-    action: Literal["start", "pause", "resume", "lock", "unlock", "close", "extend"]
+    action: Literal["start", "pause", "resume", "lock", "unlock", "close", "extend", "reset"]
     expected_revision: int | None = Field(default=None, ge=0)
     reason: str = Field(default="Authorized competition timer operation", min_length=3, max_length=500)
     extension_minutes: int | None = Field(default=None, gt=0, le=180)

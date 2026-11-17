@@ -1,10 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import {
-  Clipboard, Clock3, Download, Eraser, Eye, EyeOff, KeyRound, Lock, Maximize2, Minimize2, Pause, Play, Plus,
-  Printer, RefreshCw, Search, ShieldAlert, Square, Trash2, Unlock, UserRoundCheck,
-} from "lucide-react";
+import { Clipboard, Clock3, Download, Eraser, Eye, EyeOff, KeyRound, Lock, Maximize2, Minimize2, Pause, Play, Plus, Printer, RefreshCw, Search, ShieldAlert, Square, Trash2, Unlock, UserRoundCheck, RotateCcw } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
   adminApi, type AdminTeam, type CompetitionTimerState, type CredentialIssue,
@@ -661,10 +658,18 @@ export function RoundControlConsole({ timerOnly=false }: { timerOnly?: boolean }
   }, [timer]);
 
   async function executeTimerAction(
-    action: "start" | "pause" | "resume" | "lock" | "unlock" | "close" | "extend",
+    action: "start" | "pause" | "resume" | "lock" | "unlock" | "close" | "extend" | "reset",
     extensionMinutes?: number,
   ) {
     if (action === "close" && !confirm("Close the 2-hour competition timer? All submissions remain preserved.")) {
+      return;
+    }
+    if (
+      action === "reset" &&
+      !confirm(
+        "Reset the competition clock to NOT STARTED?\n\nEvery team goes back to the waiting page until you press Start. The full 2 hours become available again. Submissions and saved work are kept.",
+      )
+    ) {
       return;
     }
     setError("");
@@ -683,6 +688,8 @@ export function RoundControlConsole({ timerOnly=false }: { timerOnly?: boolean }
       setNotice(
         action === "extend"
           ? `Global 2-hour competition timer extended by +${extensionMinutes} minutes.`
+          : action === "reset"
+          ? "Clock reset to not started. Teams now see the waiting page until you press Start."
           : action === "start"
           ? "2-hour competition timer started across the venue."
           : `Competition timer is now ${updated.state.toUpperCase()}.`,
@@ -780,6 +787,19 @@ export function RoundControlConsole({ timerOnly=false }: { timerOnly?: boolean }
             >
               <Square size={14} />
               End 2-Hour Window
+            </button>
+          ) : null}
+
+          {timer?.started_at ? (
+            <button
+              type="button"
+              className="button button-ghost"
+              disabled={Boolean(pending)}
+              onClick={() => void executeTimerAction("reset")}
+              title="Back to not started: teams wait on the waiting page until you press Start"
+            >
+              <RotateCcw size={14} />
+              Reset Clock
             </button>
           ) : null}
         </div>

@@ -1,3 +1,4 @@
+import { useFitToViewport } from '../hooks/useFitToViewport';
 import { useRound3Countdown } from '../hooks/useRound3Countdown';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -112,6 +113,8 @@ export default function FinalTreasuryStatementScreen({
   requiredBorrowers,
   openingReserves,
 }: FinalTreasuryStatementScreenProps) {
+  // Exactly the height left under the Round 3 navigation bar: the page never scrolls.
+  const fitToViewport = useFitToViewport<HTMLDivElement>();
   // Never fall back to the static catalog; empty means no positively funded borrowers.
   const visibleBorrowers = borrowersProp ?? [];
   const openingCash =
@@ -385,7 +388,7 @@ export default function FinalTreasuryStatementScreen({
     ceremonyPhase === 'sealed-readonly';
 
   return (
-    <div className="r3-final-scope relative h-screen w-screen overflow-hidden flex flex-col justify-between select-none">
+    <div ref={fitToViewport} className="r3-final-scope relative w-full overflow-hidden flex flex-col justify-between select-none">
       {/* Dark warm background with optional /images/round3/vault.webp and heavy dark overlay */}
       <div
         className="pointer-events-none fixed inset-0 z-0"
@@ -461,7 +464,7 @@ export default function FinalTreasuryStatementScreen({
 
         {/* OPEN LEDGER BOOK VIEW (shown during 'open', 'confirming', and folding in 'closing-book') */}
         {!isClosedBookView ? (
-          <div className="relative flex flex-col items-center">
+          <div className="relative flex flex-col items-center justify-center flex-1 min-h-0 w-full pb-1">
             {/* Outer Leather Cover Edge around the Two Facing Cream Pages */}
             <div
               data-closing={ceremonyPhase === 'closing-book' ? 'true' : 'false'}
@@ -628,7 +631,7 @@ export default function FinalTreasuryStatementScreen({
             </div>
 
             {/* Gold Ribbon Bookmark Button ("SEAL & SUBMIT", hangs below center spine) */}
-            <div className="h-[44px] flex items-start justify-center">
+            <div className="h-[44px] shrink-0 flex items-start justify-center">
               <button
                 type="button"
                 disabled={ceremonyPhase !== 'open'}

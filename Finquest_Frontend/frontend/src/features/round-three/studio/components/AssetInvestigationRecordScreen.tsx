@@ -1,3 +1,4 @@
+import { useFitToViewport } from '../hooks/useFitToViewport';
 import { useRound3Countdown } from '../hooks/useRound3Countdown';
 import React, { useEffect, useState } from 'react';
 import { assetLiquidationApi } from '@/lib/api/client';
@@ -34,7 +35,7 @@ interface AssetInvestigationRecordScreenProps {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div
-      className="py-2.5 flex items-start justify-between gap-4"
+      className="py-1.5 flex items-start justify-between gap-3"
       style={{ borderBottom: '1px solid rgba(182, 146, 70, 0.45)' }}
     >
       <div
@@ -51,7 +52,7 @@ function Field({ label, value }: { label: string; value: string }) {
       </div>
       <div
         className="font-garamond text-right"
-        style={{ fontSize: 16, color: '#1d1610', width: '52%' }}
+        style={{ fontSize: 15, color: '#1d1610', width: '52%', lineHeight: 1.35 }}
       >
         {value}
       </div>
@@ -63,6 +64,8 @@ export default function AssetInvestigationRecordScreen({
   asset,
   navigate,
 }: AssetInvestigationRecordScreenProps) {
+  // Exactly the height left under the Round 3 navigation bar: the page never scrolls.
+  const fitToViewport = useFitToViewport<HTMLDivElement>();
   const [lot, setLot] = useState(
     () => AUCTION_LOTS.find((item) => item.slug === asset.slug) ?? AUCTION_LOTS[0],
   );
@@ -182,7 +185,7 @@ export default function AssetInvestigationRecordScreen({
   };
 
   return (
-    <div className="r3-record-scope h-screen w-screen overflow-hidden flex flex-col bg-[#0e0a08] select-none">
+    <div ref={fitToViewport} className="r3-record-scope w-full overflow-hidden flex flex-col bg-[#0e0a08] select-none">
       <header className="h-[44px] w-full shrink-0 px-6 border-b border-[#c9a45c]/30 flex items-center justify-between">
         <button
           type="button"
@@ -204,10 +207,10 @@ export default function AssetInvestigationRecordScreen({
         </div>
       </header>
 
-      <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
+      <main className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
         <div
           data-leaving={isLeaving ? 'true' : 'false'}
-          className="r3-cream-double-border mx-auto w-full max-w-[920px] px-6 py-5"
+          className="r3-cream-double-border mx-auto w-full max-w-[1180px] px-5 py-4"
           style={{
             // Bypass old .r3-dossier-sheet 3-row grid + overflow:hidden that clipped fields.
             display: 'block',
@@ -217,26 +220,28 @@ export default function AssetInvestigationRecordScreen({
             transition: 'opacity 200ms ease',
           }}
         >
-          <div className="flex gap-5 border-b border-[#b69246] pb-4 mb-4">
+          <div className="flex gap-4 border-b border-[#b69246] pb-3 mb-3">
             <img
               src={lot.image}
               alt={lot.name}
-              className="w-[120px] h-[120px] object-cover border border-[#b69246] shrink-0"
+              className="w-[88px] h-[88px] object-cover border border-[#b69246] shrink-0"
             />
             <div className="min-w-0 flex-1">
               <div className="font-cinzel text-[10px] tracking-[0.2em] uppercase text-[#6e5d4b]">
                 {lot.code} · {lot.category}
               </div>
-              <h1 className="font-cinzel text-[22px] font-bold tracking-[0.08em] uppercase text-[#1d1610] leading-tight mt-1">
+              <h1 className="font-cinzel text-[20px] font-bold tracking-[0.08em] uppercase text-[#1d1610] leading-tight mt-1">
                 {lot.name}
               </h1>
-              <p className="font-garamond text-[15px] leading-relaxed text-[#1d1610] mt-2">
+              <p className="font-garamond text-[15px] leading-snug text-[#1d1610] mt-1.5">
                 {lot.description}
               </p>
             </div>
           </div>
 
-          <h2 className="font-cinzel text-[12px] tracking-[0.2em] uppercase text-[#1d1610] mb-2">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,1fr)] items-start">
+          <section>
+          <h2 className="font-cinzel text-[12px] tracking-[0.2em] uppercase text-[#1d1610] mb-1">
             Public information
           </h2>
           {loadError ? (
@@ -244,7 +249,7 @@ export default function AssetInvestigationRecordScreen({
               {loadError}
             </p>
           ) : null}
-          <div className="mb-5">
+          <div className="grid gap-x-6 sm:grid-cols-2">
             <Field label={lot.acquiredLabel} value={String(lot.acquiredYear)} />
             <Field label="Gringotts ownership" value={`${lot.ownershipPct}%`} />
             <Field
@@ -271,8 +276,10 @@ export default function AssetInvestigationRecordScreen({
               <Field label="Sale status" value="SOLD (server)" />
             ) : null}
           </div>
+          </section>
 
-          <div className="border border-[#b69246] bg-[#eee2ca] p-4 mb-4">
+          <aside className="flex flex-col gap-3">
+          <div className="border border-[#b69246] bg-[#eee2ca] p-4">
             <div className="flex items-center justify-between gap-3 mb-2">
               <h2 className="font-cinzel text-[12px] tracking-[0.18em] uppercase text-[#1d1610]">
                 Confidential hint
@@ -316,6 +323,8 @@ export default function AssetInvestigationRecordScreen({
           >
             {isMarkedForSale ? 'REMOVE FROM SALE' : 'MARK FOR SALE'}
           </button>
+          </aside>
+          </div>
         </div>
       </main>
     </div>

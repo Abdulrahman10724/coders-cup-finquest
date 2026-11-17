@@ -728,6 +728,9 @@ class AdminRepository:
         extension = int(current["extension_seconds"] or 0)
         current_state = current["state"]
 
+        if action == "reset":
+            return self._reset_competition_timer(rows, reason, duration_minutes)
+
         if action == "start":
             deadline = self._compute_global_deadline(started_at, duration_minutes, accumulated, extension)
             is_expired = bool(deadline and deadline <= now)
@@ -878,6 +881,40 @@ class AdminRepository:
                 "effective_deadline": effective_deadline.isoformat() if effective_deadline else None,
             },
         )
+        return self.competition_timer(duration_minutes=duration_minutes)
+
+    def _reset_competition_timer(self, rows: list[dict], reason: str, duration_minutes: int) -> dict:
+        """Back to "not started": every team sees the waiting room until the next Start.
+
+        Only the clock is reset. Submissions, drafts, contracts and scores are untouched.
+        The event is stored as 'scheduled' with reset=true (the event-type list has no
+        'reset', and this avoids a database migration).
+        """
+        for row in rows:
+            updated = self.connection.execute(
+                """update public.round_runtime_controls
+                   set state = 'locked', started_at = null, paused_at = null,
+                       accumulated_pause_seconds = 0, extension_seconds = 0,
+                       revision = revision + 1, updated_by = %s, updated_at = now()
+                   where round_id = %s
+                   returning revision""",
+                (self.user.id, row["round_id"]),
+            ).fetchone()
+            self.connection.execute(
+                "update public.rounds set status = 'locked', starts_at = null, ends_at = null where id = %s",
+                (row["round_id"],),
+            )
+            if row is rows[0]:
+                self.connection.execute(
+                    """insert into public.round_timer_events
+                       (round_id, event_type, previous_revision, new_revision, extension_seconds, actor_user_id, reason, metadata)
+                       values (%s, 'scheduled', %s, %s, null, %s, %s, %s)""",
+                    (row["round_id"], row["revision"], updated["revision"], self.user.id, reason,
+                     Jsonb({"global_timer": True, "reset": True, "duration_minutes": duration_minutes})),
+                )
+        from app.repositories.competition import invalidate_timers_cache
+        invalidate_timers_cache()
+        self.audit("admin.competition_timer.reset", "competition_timer", rows[0]["round_id"], {"reason": reason})
         return self.competition_timer(duration_minutes=duration_minutes)
 
     def switch_active_round(
