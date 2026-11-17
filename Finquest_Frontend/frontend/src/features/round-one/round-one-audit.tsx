@@ -33,6 +33,7 @@ import type { Challenge, RoundSummary, WorkbenchExportedFile } from "@/types/api
 import { ForensicCheatSheet } from "./forensic-cheat-sheet";
 import { browserPython, runWorkbenchPython } from "./browser-python";
 import { formatClock, useOfficialClock } from "@/features/competition/official-clock";
+import { ROUND_SEALED_EVENT } from "@/features/competition/time-up-guard";
 
 interface ExecutionOutput {
   stdout: string;
@@ -1119,6 +1120,7 @@ export function RoundOneAuditInterface({
       setSaveStatus("✓ Official audit sealed and certified in Gringotts vaults.");
       onRoundCompleted?.();
       if (isAutoDeadline) {
+        window.dispatchEvent(new Event(ROUND_SEALED_EVENT));
         router.replace("/dashboard");
       } else {
         setIsCompletionOpen(true);
@@ -1151,6 +1153,7 @@ export function RoundOneAuditInterface({
         setSaveStatus("Notice: Audit has been officially submitted and sealed.");
         onRoundCompleted?.();
         if (isAutoDeadline) {
+          window.dispatchEvent(new Event(ROUND_SEALED_EVENT));
           router.replace("/dashboard");
         } else {
           setIsCompletionOpen(true);
