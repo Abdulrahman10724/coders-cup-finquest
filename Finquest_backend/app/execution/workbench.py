@@ -22,6 +22,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from app.core.config import Settings
+from app.execution.forkserver import FORK_SERVER, ForkServerUnavailable, auto_concurrency
 from app.execution.limits import ExecutionLimits
 from app.execution.sandbox import DockerSandbox, SandboxResult, SandboxUnavailable, _BoundedOutput
 
@@ -942,6 +943,73 @@ class LocalPythonSandbox:
         )
 
 
+def _run_with_fork_server(settings: Settings, code_dir: Path, datasets_dir: Path, outputs_dir: Path) -> SandboxResult | None:
+    """Run in a child forked from the pandas-preloaded zygote; None means "use the fallback"."""
+    if not FORK_SERVER.supported():
+        return None
+    limits = ExecutionLimits.from_settings(settings)
+    work_dir = (code_dir.parent / "work").resolve()
+    tmp_dir = (code_dir.parent / "tmp").resolve()
+    work_dir.mkdir(parents=True, exist_ok=True, mode=0o755)
+    tmp_dir.mkdir(parents=True, exist_ok=True, mode=0o755)
+    job_env = {
+        "HOME": str(tmp_dir),
+        "TMPDIR": str(tmp_dir),
+        "TEMP": str(tmp_dir),
+        "TMP": str(tmp_dir),
+        "MPLCONFIGDIR": str(tmp_dir / "matplotlib"),
+        "FINQUEST_WORKDIR": str(work_dir),
+        "FINQUEST_DATASETS_DIR": str(datasets_dir.resolve()),
+        "FINQUEST_ARTIFACT_SINK": str(outputs_dir.resolve()),
+        "FINQUEST_USER_SCRIPT": str((code_dir / "user_pipeline.py").resolve()),
+    }
+    try:
+        outcome = FORK_SERVER.run(
+            _HARNESS_SCRIPT,
+            base_env=_WARM_POOL._base_env(),
+            job_env=job_env,
+            cwd=work_dir,
+            stdout_path=tmp_dir / "stdout.log",
+            stderr_path=tmp_dir / "stderr.log",
+            wall_seconds=float(limits.wall_seconds),
+            memory_mb=limits.memory_mb,
+            output_limit=limits.output_bytes,
+            # Room for the cleaned CSV and other exports (5 MB in total).
+            file_bytes=8 * 1024 * 1024,
+        )
+    except ForkServerUnavailable:
+        return None
+
+    output = _BoundedOutput(limits.output_bytes)
+    output.parts["stdout"].append(outcome.stdout_bytes)
+    output.parts["stderr"].append(outcome.stderr_bytes)
+    stdout, stderr = output.text("stdout"), output.text("stderr")
+    exit_code = outcome.exit_code
+    if outcome.forced_status == "timed_out":
+        status, category = "timed_out", "timeout"
+    elif outcome.forced_status == "output_limit":
+        status, category = "failed", "output_limit"
+    elif exit_code == 0:
+        status, category = "succeeded", None
+    else:
+        status = "failed"
+        category = "syntax_error" if "SyntaxError" in stderr else "runtime_error"
+    return SandboxResult(
+        status=status,
+        error_category=category,
+        stdout=stdout,
+        stderr=stderr,
+        exit_code=exit_code,
+        duration_ms=outcome.duration_ms,
+        output_truncated=outcome.truncated,
+        resource_usage={
+            "wall_ms": outcome.duration_ms,
+            "engine": f"forkserver-cpython-{sys.version_info.major}.{sys.version_info.minor}",
+            "limits": {"memory_mb": limits.memory_mb, "wall_seconds": limits.wall_seconds},
+        },
+    )
+
+
 def collect_inline_exports(outputs_dir: Path, max_files: int = 5, max_bytes: int = 5 * 1024 * 1024) -> list[dict]:
     if not outputs_dir.is_dir():
         return []
@@ -1062,7 +1130,8 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
                     }
                 _result_cache.pop(cache_key, None)
 
-    max_concurrency = getattr(settings, "workbench_max_concurrency", 32)
+    # 0 = sized from the container's real CPU quota (CPU-bound work).
+    max_concurrency = getattr(settings, "workbench_max_concurrency", 0) or auto_concurrency()
     semaphore = _get_workbench_semaphore(max_concurrency)
     if not semaphore.acquire(timeout=25.0):
         raise HTTPException(
@@ -1115,6 +1184,8 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
                 result = None
 
         if result is None:
+            result = _run_with_fork_server(settings, code_dir, datasets_dir, outputs_dir)
+        if result is None:
             local_sandbox = LocalPythonSandbox(settings)
             result = local_sandbox.run(execution_id, code_dir, datasets_dir, outputs_dir)
 
@@ -1143,11 +1214,5 @@ def execute_workbench_code(settings: Settings, source_code: str, extra_datasets:
         _cleanup_workspace_async(temp_root)
 
 
-# Pre-warm initial worker pool in background at module import
-try:
-    from app.core.config import get_settings as _get_wb_settings
-    _wb_settings = _get_wb_settings()
-    _initial_warm = _wb_settings.workbench_warm_pool_size if _wb_settings.app_env != "test" else 2
-    _WARM_POOL.trigger_replenish(_initial_warm)
-except Exception:
-    pass
+# No pre-warming at import: the old 16 idle interpreters cost ~1 GB per server process
+# before any team ran code. The fork server starts lazily on the first server-side run.

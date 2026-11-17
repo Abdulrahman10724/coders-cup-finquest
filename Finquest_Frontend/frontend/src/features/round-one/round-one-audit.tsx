@@ -31,6 +31,7 @@ import { useExecutionSession } from "@/features/execution/use-execution-session"
 import { ApiError, apiRequest, competitionApi, executionApi } from "@/lib/api/client";
 import type { Challenge, RoundSummary, WorkbenchExportedFile } from "@/types/api";
 import { ForensicCheatSheet } from "./forensic-cheat-sheet";
+import { browserPython, runWorkbenchPython } from "./browser-python";
 
 interface ExecutionOutput {
   stdout: string;
@@ -400,6 +401,15 @@ export function RoundOneAuditInterface({
   // Prefetch Monaco editor in idle time so Python Workbench opens instantaneously
   useEffect(() => {
     prefetchPythonEditor();
+  }, []);
+
+  // Boot the in-browser Python engine in the background (one-time ~23 MB download, then
+  // cached), so the team's first "Run" is already instant.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void browserPython.warm().catch(() => undefined);
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Team-scoped storage keys so multiple teams never bleed answers or status on the same browser
@@ -1289,14 +1299,20 @@ export function RoundOneAuditInterface({
     }
 
     setWorkbenchIsRunning(true);
-    setWorkbenchNotice("");
+    setWorkbenchNotice(
+      browserPython.supported() && !browserPython.isReady()
+        ? "Starting the Python engine in your browser (first run only, a few seconds)…"
+        : "",
+    );
     playSound("validate");
     try {
-      const inline = await executionApi.workbenchRun({
-        challenge_id: challengeId,
-        source_code: workbenchCode,
-        dataset_ids: challenge?.dataset_id ? [challenge.dataset_id] : [],
-      });
+      const inline = await runWorkbenchPython(workbenchCode, () =>
+        executionApi.workbenchRun({
+          challenge_id: challengeId,
+          source_code: workbenchCode,
+          dataset_ids: challenge?.dataset_id ? [challenge.dataset_id] : [],
+        }),
+      );
       const outStdout = inline.stdout || (inline.exit_code === 0 ? "(Script executed with exit code 0 and no stdout output)" : "");
       const outExit = inline.exit_code ?? (inline.status === "succeeded" ? 0 : 1);
       setWorkbenchOutput({
@@ -1307,6 +1323,7 @@ export function RoundOneAuditInterface({
         linesPrinted: inline.stdout ? inline.stdout.split("\n").length : 0,
       });
       setWorkbenchTab("console");
+      setWorkbenchNotice((notice) => (notice.startsWith("Starting the Python engine") ? "" : notice));
       const csvExports = (inline.exported_files ?? []).filter(
         (f) => f.filename.toLowerCase().endsWith(".csv") || f.media_type === "text/csv",
       );

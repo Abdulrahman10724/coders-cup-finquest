@@ -6,5 +6,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  // Static Python runtime (/pyodide) and images skip the Supabase session refresh.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|pyodide/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 };

@@ -75,8 +75,10 @@ class Settings(BaseSettings):
     round_access_test_mode: bool = False
     auth_token_cache_ttl_seconds: int = Field(default=180, ge=0, le=300)
     db_pool_max_size: int = Field(default=64, ge=2, le=200)
-    workbench_max_concurrency: int = Field(default=32, ge=1, le=64)
-    workbench_warm_pool_size: int = Field(default=16, ge=0, le=16)
+    # 0 = automatic: twice the container's CPU quota (runs are CPU-bound).
+    workbench_max_concurrency: int = Field(default=0, ge=0, le=64)
+    # Idle pre-started interpreters for the non-fork fallback (Windows). Each costs ~65 MB.
+    workbench_warm_pool_size: int = Field(default=0, ge=0, le=16)
     workbench_rate_limit_per_minute: int = Field(default=30, ge=5, le=300)
 
     @field_validator("allowed_origins")
