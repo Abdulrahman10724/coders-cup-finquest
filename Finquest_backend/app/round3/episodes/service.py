@@ -117,17 +117,19 @@ class EpisodeService:
                 capacity=capacity,
                 capacity_version=CAPACITY_VERSION,
                 route=contract.route_status,
+                default=contract.default_reason,
             )
             self.store.save(run)
             return self._view(run)
 
     def _migrate(self, run: EpisodeRun, save: bool = True) -> None:
         """Explicit migration of an unsettled episode before any action (MIGRATION_POLICY)."""
-        if not needs_migration(run):
-            return
         contract = self.store.funded_contract(run.borrower_id)
+        default = contract.default_reason if contract is not None else None
+        if not needs_migration(run, default):
+            return
         route = contract.route_status if contract is not None else "unknown"
-        if migrate_unsettled_run(run, route) and save:
+        if migrate_unsettled_run(run, route, default) and save:
             self.store.save(run)
 
     def _mutate(self, borrower_id: str, action, settle: bool = False) -> dict:
@@ -165,6 +167,7 @@ def contract_from_mapping(row: dict) -> "FundedContract":
         duration_months=row.get("duration_months"),
         payments_received=paid,
         route_status=row.get("route_status") or "unknown",
+        default_reason=row.get("default_reason"),
     )
 
 
@@ -178,9 +181,12 @@ class FundedContract:
         duration_months: int | None,
         payments_received: Decimal,
         route_status: str = "unknown",
+        default_reason: str | None = None,
     ) -> None:
         if route_status not in {"restricted", "clear", "unknown"}:
             raise ValueError(f"Unknown route status {route_status!r}.")
+        if default_reason not in (None, "restricted_route", "not_creditworthy"):
+            raise ValueError(f"Unknown default reason {default_reason!r}.")
         self.borrower_id = borrower_id
         self.contract_id = contract_id
         self.principal = money(principal)
@@ -189,3 +195,5 @@ class FundedContract:
         self.payments_received = money(payments_received)
         # Server-only Round 2 organizer truth. "unknown" is never treated as clear.
         self.route_status = route_status
+        # Server-only: Round 2 organizer data says this loan should never have been made.
+        self.default_reason = default_reason

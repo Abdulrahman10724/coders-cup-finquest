@@ -26,6 +26,7 @@ export const COUNCIL_RULE_GROUPS: CouncilRuleGroup[] = [
     title: "Penalties",
     rules: [
       "−10 points for every policy-restricted borrower you fund (any amount above 0 G), whatever classification you gave them.",
+      "A loan that should not have been made does not come back: in Round 3, a funded borrower on a restricted route, or one who cannot afford any loan, defaults and repays 0 G.",
       "Rejecting a loan does not decide compliance: classify every borrower yourself (Eligible or Restricted), including rejected ones.",
     ],
   },

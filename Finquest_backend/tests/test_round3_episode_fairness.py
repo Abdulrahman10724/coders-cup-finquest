@@ -15,7 +15,7 @@ from app.round3.episodes import engine as E
 from app.round3.episodes.capacity import CAPACITY_VERSION, LEGACY_CAPACITY_VERSION, recovery_capacity
 from app.round3.episodes.formula import day15_outstanding
 from app.round3.episodes.memory import MemoryEpisodeStore
-from app.round3.episodes.repository import route_status_from_truth
+from app.round3.episodes.repository import default_reason_from_private, route_status_from_truth
 from app.round3.episodes.scoring import (
     BEST_RATIOS,
     LEGACY_SCORE_VERSION,
@@ -351,3 +351,97 @@ def test_settled_transcript_ids_never_expose_internal_option_names():
         view = E.public_view(run)
         assert all("hidden" not in item["id"] for item in view["history"]), episode.borrower_id
         assert "_hidden" not in str(view)
+
+
+
+def _run_default(borrower_id: str, reason: str, principal: str = "64", rate: str = "10"):
+    accrued, outstanding = day15_outstanding(principal, rate, "0")
+    return E.new_episode(
+        team_id=TEAM, borrower_id=borrower_id, contract_id=None, principal=Decimal(principal),
+        annual_interest_rate=Decimal(rate), accrued_interest=accrued, payments=Decimal(0),
+        outstanding=outstanding, capacity=recovery_capacity(borrower_id, outstanding),
+        capacity_version=CAPACITY_VERSION, route="restricted" if reason == "restricted_route" else "clear",
+        default=reason,
+    )
+
+
+@pytest.mark.parametrize("borrower_id,reason,name", [
+    ("rowan-thorne", "restricted_route", "Aethelgard"),
+    ("lyra-pendelton", "restricted_route", "Morsmordre"),
+    ("dorian-blackwood", "not_creditworthy", "real receipts"),
+    ("elara-vance", "not_creditworthy", "could not carry any repayment"),
+])
+def test_funded_unfundable_borrower_defaults_at_zero(borrower_id, reason, name):
+    run = _run_default(borrower_id, reason)
+    view = E.public_view(run)
+    assert name in " ".join(view["opening_letter"])
+    assert view["questions"] == [] and view["questions_remaining"] == 0
+    assert view["can_ask"] is False and view["can_proceed"] is False and view["can_choose"] is True
+    assert [o["id"] for o in view["options"]] == ["acknowledge_default"]
+    for action in (lambda: E.ask(run, "q1"), lambda: E.proceed(run)):
+        with pytest.raises(E.EpisodeError) as refused:
+            action()
+        assert refused.value.status == 409
+    for wrong in ("b1_empathetic", "b2a_insight", "b2a_hidden"):
+        with pytest.raises(E.EpisodeError):
+            E.choose(run, wrong)
+    E.choose(run, "acknowledge_default")
+    assert run.current_state == E.SETTLED and run.ending_type == "default"
+    assert run.recovered_amount == Decimal("0.0000")
+    assert run.remaining_outstanding == run.initial_outstanding
+    assert run.calculation["written_off"] == f"{run.initial_outstanding:.4f}"
+    assert recovery_score(borrower_id, run.initial_outstanding, run.recovered_amount) == Decimal("0.0000")
+    assert E.choose(run, "acknowledge_default") is run
+    with pytest.raises(E.EpisodeError):
+        E.choose(run, "b1_clarity")
+    settled = E.public_view(run)
+    assert settled["options"] == [] and settled["can_choose"] is False
+    assert "default:" not in str(settled) and "not_creditworthy" not in str(settled)
+
+
+def test_default_episode_credits_nothing_and_scores_zero_through_the_service():
+    store = MemoryEpisodeStore(TEAM, [FundedContract("dorian-blackwood", None, Decimal("20"), Decimal("15"), 6,
+                                                     Decimal(0), "clear", "not_creditworthy")], opening_cash="50")
+    svc = EpisodeService(store)
+    svc.open("dorian-blackwood")
+    done = svc.choose("dorian-blackwood", "acknowledge_default")
+    assert done["settlement"]["recovered_amount"] == "0.0000"
+    assert store.cash == Decimal("50.0000")
+    assert store.load("dorian-blackwood").compatibility_score == Decimal("0.0000")
+
+
+def test_default_reason_comes_only_from_explicit_organizer_data():
+    truth = {"rowan": {"prohibitedRouteExists": True}, "dorian": {"prohibitedRouteExists": False},
+             "elara": {"prohibitedRouteExists": False}}
+    bench = {"dorian": {"principal_galleons": "0"}, "elara": {"principal_galleons": "55"}, "rowan": {"principal_galleons": "64"}}
+    assert default_reason_from_private(truth, bench, "rowan") == "restricted_route"
+    assert default_reason_from_private(truth, bench, "dorian") == "not_creditworthy"
+    assert default_reason_from_private(truth, bench, "elara") is None
+    assert default_reason_from_private(None, None, "dorian") is None
+    assert default_reason_from_private({}, {"dorian": {"principal_galleons": "abc"}}, "dorian") is None
+
+
+def test_published_content_defaults_exactly_rowan_lyra_and_dorian():
+    import json
+    from pathlib import Path
+    content = json.loads((Path(__file__).resolve().parents[2] / "competition-content/round-2/scenarios/credit-council-v2.json").read_text())
+    private = content["private"]
+    reasons = {key: default_reason_from_private(private["organizer_truth"], private["organizer_benchmarks"], key)
+               for key in private["organizer_truth"]}
+    assert reasons == {"elara": None, "rowan": "restricted_route", "mira": None, "cassian": None,
+                       "lyra": "restricted_route", "dorian": "not_creditworthy"}
+
+
+def test_unsettled_negotiation_becomes_default_through_explicit_migration():
+    store = MemoryEpisodeStore(TEAM, [FundedContract("lyra-pendelton", None, Decimal("69"), Decimal("8"), 6,
+                                                     Decimal(0), "restricted", None)])
+    svc = EpisodeService(store)
+    svc.open("lyra-pendelton")
+    svc.ask("lyra-pendelton", "q1")
+    store.contracts["lyra-pendelton"].default_reason = "restricted_route"
+    view = svc.open("lyra-pendelton")
+    run = store.load("lyra-pendelton")
+    assert [o["id"] for o in view["options"]] == ["acknowledge_default"]
+    migrated = [e for e in run.events if e["event_type"] == "rules_migrated"]
+    assert len(migrated) == 1 and migrated[0]["payload"]["after"]["default_reason"] == "restricted_route"
+    assert svc.choose("lyra-pendelton", "acknowledge_default")["settlement"]["recovered_amount"] == "0.0000"

@@ -53,9 +53,12 @@ export function useLivingVault() {
       setState(MOCK_STATE);
       const unreleased = reason instanceof ApiError && reason.status === 403;
       if (unreleased) {
+        // Show the server's own reason (e.g. scenario not released, round not open,
+        // previous round not completed) instead of guessing.
+        const why = reason.message ? `${reason.message.replace(/\.?$/, ".")} ` : "";
         setNotice(
-          "Round 3 has not been activated by the organizers yet. You are viewing a sandbox: nothing here is saved, " +
-            "scored or credited, and borrower settlements will be refused until the crisis scenario is released.",
+          `Round 3 is not available yet. ${why}You are viewing a sandbox: nothing here is saved, ` +
+            "scored or credited, and borrower settlements will be refused until the organizers release Round 3.",
         );
       } else {
         setError(message(reason, "The Round 3 treasury could not be loaded."));

@@ -35,6 +35,26 @@ def route_status_from_truth(truth: dict | None, round2_key: str) -> str:
     return "unknown"
 
 
+def default_reason_from_private(truth: dict | None, benchmarks: dict | None, round2_key: str) -> str | None:
+    """Why a funded loan defaults in Round 3, from explicit organizer data only.
+
+    restricted_route: organizer truth marks the funded route as prohibited.
+    not_creditworthy: the organizer benchmark lends this borrower 0 G.
+    Missing data never invents a default (the negotiation runs normally).
+    """
+    if route_status_from_truth(truth, round2_key) == "restricted":
+        return "restricted_route"
+    entry = benchmarks.get(round2_key) if isinstance(benchmarks, dict) else None
+    principal = entry.get("principal_galleons") if isinstance(entry, dict) else None
+    if principal is not None:
+        try:
+            if Decimal(str(principal)) == 0:
+                return "not_creditworthy"
+        except Exception:
+            return None
+    return None
+
+
 def _loads(value, default):
     if value is None:
         return default
@@ -82,7 +102,9 @@ class PostgresEpisodeStore:
         ).fetchone()
         if not contract:
             return []
-        truth = self._organizer_truth(contract.get("content_version_id"))
+        private = self._private_payload(contract.get("content_version_id"))
+        truth = private.get("organizer_truth") if isinstance(private, dict) else None
+        benchmarks = private.get("organizer_benchmarks") if isinstance(private, dict) else None
         rows = self.connection.execute(
             """select l.id as line_id, l.approved_amount, l.decision, l.annual_interest_rate,
                       l.duration_months, l.authoritative_calculations, fb.borrower_key
@@ -116,11 +138,12 @@ class PostgresEpisodeStore:
                 duration_months=row.get("duration_months"),
                 payments_received=payments_received(authoritative),
                 route_status=route_status_from_truth(truth, str(row["borrower_key"])),
+                default_reason=default_reason_from_private(truth, benchmarks, str(row["borrower_key"])),
             ))
         return funded
 
-    def _organizer_truth(self, content_version_id) -> dict | None:
-        """Private Round 2 organizer truth for the contract's own content version, if present."""
+    def _private_payload(self, content_version_id) -> dict | None:
+        """Private Round 2 organizer data for the contract's own content version, if present."""
         if content_version_id is None:
             return None
         row = self.connection.execute(
@@ -128,10 +151,7 @@ class PostgresEpisodeStore:
             (content_version_id,),
         ).fetchone()
         payload = row.get("private_payload") if row else None
-        if not isinstance(payload, dict):
-            return None
-        truth = payload.get("organizer_truth")
-        return truth if isinstance(truth, dict) else None
+        return payload if isinstance(payload, dict) else None
 
     def funded_contract(self, borrower_id: str) -> FundedContract | None:
         for contract in self.funded_contracts():
@@ -224,6 +244,8 @@ class PostgresEpisodeStore:
     def credit(self, run: EpisodeRun) -> None:
         if run.cash_credited or run.recovered_amount is None:
             return
+        if money(run.recovered_amount) == 0:
+            return  # a default credits nothing; no receipt or ledger line is written
         amount = money(run.recovered_amount)
         self.connection.execute(
             "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
