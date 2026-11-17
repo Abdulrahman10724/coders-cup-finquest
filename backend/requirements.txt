@@ -1,0 +1,4 @@
+# Runtime dependencies live in the repo-root requirements.txt (used by Vercel).
+-r ../requirements.txt
+# Local development server only; Vercel runs the ASGI app directly.
+uvicorn[standard]>=0.34,<1.0

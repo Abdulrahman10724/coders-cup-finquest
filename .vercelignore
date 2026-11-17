@@ -1,0 +1,17 @@
+# Not needed to build or run the deployment.
+.venv
+backend/.venv
+backend/tests
+backend/docs
+backend/sandbox
+**/__pycache__
+artifacts
+design
+docs
+e2e
+tests
+Refine Living Vault Redesign Plan
+round3-frontend
+*.md
+!README.md
+*.log

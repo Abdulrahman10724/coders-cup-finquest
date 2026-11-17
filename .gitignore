@@ -1,25 +1,53 @@
+# Tooling / agents
 .agents/
-.aider-desk/ 
-.claude/ 
-round2_frontend/ 
+.aider-desk/
+.claude/
+round2_frontend/
+
+# Node / Next.js
 node_modules/
-.env*
-!.env.example
-!.env.*.example
+.pnp
+.pnp.*
+.yarn/*
+.next/
+out/
+build/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+.npm-cache/
+
+# Python
 .venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .pytest-*/
 .pytest-cache-*/
-.npm-cache/
 .ruff_cache/
 .coverage
+.execution-work/
+
+# Env files (examples are tracked)
+.env*
+!.env.example
+!.env.*.example
+
+# Vercel
+.vercel
+
+# Tests / logs / misc
 test-results/
 playwright-report/
 *.log
 *.zip
-.execution-work/
+*.pem
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Legacy local folders
 Gringotts Chronicles Landing Page/
 finquest-coderscup/
 visualized frontend/

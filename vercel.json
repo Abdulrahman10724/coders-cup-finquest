@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "rewrites": [
+    { "source": "/api/v1/:path*", "destination": "/api/index" }
+  ],
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 60,
+      "memory": 1024,
+      "includeFiles": "{backend/app/**,competition-content/**}",
+      "excludeFiles": "{node_modules/**,.next/**,public/**,src/**,e2e/**,tests/**,docs/**,design/**,artifacts/**,backend/tests/**,backend/supabase/**,backend/sandbox/**,backend/docs/**,backend/.venv/**,**/__pycache__/**}"
+    }
+  }
+}
