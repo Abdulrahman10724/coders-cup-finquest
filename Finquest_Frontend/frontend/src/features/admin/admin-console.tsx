@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  Clipboard, Clock3, Download, Eraser, KeyRound, Lock, Pause, Play, Plus,
+  Clipboard, Clock3, Download, Eraser, Eye, EyeOff, KeyRound, Lock, Maximize2, Minimize2, Pause, Play, Plus,
   Printer, RefreshCw, Search, ShieldAlert, Square, Trash2, Unlock, UserRoundCheck,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import {
   adminApi, type AdminTeam, type CompetitionTimerState, type CredentialIssue,
   type LeaderboardEntry, type RoundControl,
@@ -73,6 +74,16 @@ export function TeamsConsole() {
   const [teams,setTeams]=useState<AdminTeam[]>([]); const [search,setSearch]=useState(""); const [query,setQuery]=useState("");
   const [error,setError]=useState(""); const [notice,setNotice]=useState(""); const [issue,setIssue]=useState<CredentialIssue|null>(null);
   const [detail,setDetail]=useState<Record<string,unknown>|null>(null); const [busy,setBusy]=useState("");
+  const [showDetailPassword, setShowDetailPassword] = useState(false);
+  const [copiedPassword, setCopiedPassword] = useState(false);
+  const [revealedTeamIds, setRevealedTeamIds] = useState<Record<string, boolean>>({});
+  const [showAllPasswords, setShowAllPasswords] = useState(false);
+  const [copiedTeamId, setCopiedTeamId] = useState("");
+  const [resetTarget, setResetTarget] = useState<AdminTeam | null>(null);
+  const [resetPasswordInput, setResetPasswordInput] = useState("");
+  const [resetShowPassword, setResetShowPassword] = useState(true);
+  const detailPanelRef = useRef<HTMLElement | null>(null);
+  const resetPanelRef = useRef<HTMLElement | null>(null);
   const [newTeamName, setNewTeamName] = useState("");
   const [newLoginId, setNewLoginId] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -90,7 +101,7 @@ export function TeamsConsole() {
       setNewLoginId(slug);
     }
     if (!isManualPassword) {
-      setNewPassword(slug);
+      setNewPassword(slug ? `${slug}@2026` : "");
     }
   }
 
@@ -99,7 +110,7 @@ export function TeamsConsole() {
     setNewLoginId(cleaned);
     setIsManualLoginId(true);
     if (!isManualPassword) {
-      setNewPassword(cleaned);
+      setNewPassword(cleaned ? `${cleaned}@2026` : "");
     }
   }
 
@@ -135,7 +146,7 @@ export function TeamsConsole() {
     const f=new FormData(event.currentTarget);
     const name = newTeamName.trim();
     const login_id = (newLoginId || name.toLowerCase().replace(/[^a-z0-9_-]+/g, "_")).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
-    const password = newPassword.trim() || login_id;
+    const password = newPassword.trim() || `${login_id}@2026`;
     try {
       const created=await adminApi.createTeam({
         name,
@@ -155,8 +166,53 @@ export function TeamsConsole() {
       setError(e instanceof Error?e.message:"Could not create team.");
     }
   }
-  async function reset(team:AdminTeam){if(!confirm(`Rotate ${team.name}'s login password? Existing issued credentials will stop working.`))return;try{setIssue(await adminApi.resetCredentials(team.id));}catch(e){setError(e instanceof Error?e.message:"Reset failed.");}}
-  async function inspect(team:AdminTeam){setBusy(team.id);try{setDetail(await adminApi.team(team.id));}catch(e){setError(e instanceof Error?e.message:"Team details could not be loaded.");}finally{setBusy("");}}
+  function reset(team: AdminTeam) {
+    setError("");
+    setResetTarget(team);
+    setResetPasswordInput(team.login_id ? `${team.login_id}@2026` : "");
+    setResetShowPassword(true);
+    setTimeout(() => resetPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  }
+
+  async function submitResetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetTarget) return;
+    const nextPassword = resetPasswordInput.trim();
+    if (nextPassword.length < 6) {
+      setError("New password must be at least 6 characters long.");
+      return;
+    }
+    setError("");
+    setBusy(resetTarget.id);
+    try {
+      const rotated = await adminApi.resetCredentials(resetTarget.id, nextPassword);
+      setIssue(rotated);
+      setNotice(`Updated password for ${resetTarget.name}.`);
+      setRevealedTeamIds(prev => ({ ...prev, [resetTarget.id]: true }));
+      setDetail(prev => prev && prev.id === resetTarget.id ? { ...prev, team_password: rotated.temporary_password, rotated_at: new Date().toISOString() } : prev);
+      setResetTarget(null);
+      setResetPasswordInput("");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Reset failed.");
+    } finally {
+      setBusy("");
+    }
+  }
+  async function inspect(team:AdminTeam){
+    setBusy(team.id);
+    setShowDetailPassword(false);
+    setCopiedPassword(false);
+    try{
+      const loaded = await adminApi.team(team.id);
+      setDetail(loaded);
+      setTimeout(() => detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+    }catch(e){
+      setError(e instanceof Error?e.message:"Team details could not be loaded.");
+    }finally{
+      setBusy("");
+    }
+  }
   async function toggle(team:AdminTeam){const next=team.status==="active"?"suspended":"active";if(!confirm(`${next==="suspended"?"Suspend":"Reactivate"} ${team.name}? This changes participant access but preserves all evidence.`))return;setBusy(team.id);try{await adminApi.setTeamStatus(team.id,next,`Administrator ${next} team access`);setNotice(`${team.name} is now ${next}.`);await load();}catch(e){setError(e instanceof Error?e.message:"Team status could not be changed.");}finally{setBusy("");}}
 
   async function removeTeam(team: AdminTeam) {
@@ -251,7 +307,7 @@ export function TeamsConsole() {
         />
       </label>
       <label>
-        Password (defaults to Login ID)
+        Password (defaults to Login ID@2026)
         <input
           name="password"
           value={newPassword}
@@ -259,18 +315,175 @@ export function TeamsConsole() {
             setNewPassword(e.target.value);
             setIsManualPassword(true);
           }}
-          placeholder="e.g. code_warriors"
+          placeholder="e.g. code_warriors@2026"
         />
       </label>
       <label>Captain name<input name="captain" required placeholder="Captain Name"/></label>
       <label>Contact email (optional)<input name="contact_email" type="email" placeholder="captain@example.com"/></label>
       <button className="button button-gold">Create & issue credentials</button>
     </form>
+    {resetTarget ? (
+      <section className="admin-panel" ref={resetPanelRef}>
+        <div className="admin-toolbar">
+          <h2>Set new password for {resetTarget.name}</h2>
+          <button type="button" onClick={() => { setResetTarget(null); setResetPasswordInput(""); }}>Cancel</button>
+        </div>
+        <form onSubmit={submitResetPassword} style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "end" }}>
+          <label style={{ flex: "1 1 320px" }}>
+            New password (min 6 characters · Login ID: {resetTarget.login_id ?? "—"})
+            <div className="detail-password-row" style={{ width: "100%" }}>
+              <input
+                name="new_password"
+                type={resetShowPassword ? "text" : "password"}
+                required
+                minLength={6}
+                maxLength={128}
+                value={resetPasswordInput}
+                onChange={(e) => setResetPasswordInput(e.target.value)}
+                placeholder="Enter new password"
+                style={{ flex: "1 1 220px" }}
+              />
+              <button
+                type="button"
+                onClick={() => setResetShowPassword(prev => !prev)}
+                aria-label={resetShowPassword ? "Hide password" : "Show password"}
+              >
+                {resetShowPassword ? <EyeOff size={13}/> : <Eye size={13}/>}
+                {resetShowPassword ? "Hide" : "Show"}
+              </button>
+              {resetTarget.login_id ? (
+                <button
+                  type="button"
+                  onClick={() => setResetPasswordInput(`${resetTarget.login_id}@2026`)}
+                >
+                  Use {resetTarget.login_id}@2026
+                </button>
+              ) : null}
+            </div>
+          </label>
+          <button className="button button-gold" disabled={busy === resetTarget.id}>
+            <KeyRound size={14}/>{busy === resetTarget.id ? "Saving..." : "Save new password"}
+          </button>
+        </form>
+      </section>
+    ) : null}
+    {detail?(
+      <section className="admin-panel" ref={detailPanelRef}>
+        <div className="admin-toolbar">
+          <h2>{text(detail.name)} details</h2>
+          <div style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+            <button
+              type="button"
+              onClick={() => {
+                const teamObj = teams.find(t => t.id === detail.id) || { id: String(detail.id), name: String(detail.name) } as AdminTeam;
+                void flushTeam(teamObj);
+              }}
+              style={{ color: "#f59e0b", borderColor: "rgba(245, 158, 11, 0.4)" }}
+            >
+              <Eraser size={13}/>Flush Submissions
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const teamObj = teams.find(t => t.id === detail.id) || { id: String(detail.id), name: String(detail.name) } as AdminTeam;
+                void removeTeam(teamObj);
+              }}
+              style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.4)" }}
+            >
+              <Trash2 size={13}/>Delete Team
+            </button>
+            <button onClick={()=>{setDetail(null);setShowDetailPassword(false);}}>Close</button>
+          </div>
+        </div>
+        <dl className="admin-summary-grid">
+          <div><dt>Status</dt><dd>{text(detail.status)}</dd></div>
+          <div><dt>Login ID</dt><dd>{text(detail.login_id,"Legacy account")}</dd></div>
+          <div>
+            <dt>Password</dt>
+            <dd>
+              {detail.team_password ? (
+                <div className="detail-password-row">
+                  <code className="secret-value">
+                    {showDetailPassword ? text(detail.team_password) : "••••••••••••"}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => setShowDetailPassword(prev => !prev)}
+                    aria-label={showDetailPassword ? "Hide password" : "Show password"}
+                  >
+                    {showDetailPassword ? <EyeOff size={13}/> : <Eye size={13}/>}
+                    {showDetailPassword ? "Hide" : "Show"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(text(detail.team_password, ""));
+                      setCopiedPassword(true);
+                      setTimeout(() => setCopiedPassword(false), 1800);
+                    }}
+                  >
+                    <Clipboard size={13}/>
+                    {copiedPassword ? "Copied" : "Copy"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const teamObj = teams.find(t => t.id === detail.id) || {
+                        id: String(detail.id),
+                        name: String(detail.name),
+                        login_id: detail.login_id ? String(detail.login_id) : null,
+                      } as AdminTeam;
+                      reset(teamObj);
+                    }}
+                  >
+                    <KeyRound size={13}/>Change
+                  </button>
+                </div>
+              ) : (
+                <div className="detail-password-row">
+                  <span style={{ color: "#9c9487" }}>Not recorded</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const teamObj = teams.find(t => t.id === detail.id) || {
+                        id: String(detail.id),
+                        name: String(detail.name),
+                        login_id: detail.login_id ? String(detail.login_id) : null,
+                      } as AdminTeam;
+                      reset(teamObj);
+                    }}
+                  >
+                    <KeyRound size={13}/>Set Password
+                  </button>
+                </div>
+              )}
+            </dd>
+          </div>
+          <div><dt>Issued</dt><dd>{date(detail.issued_at)}</dd></div>
+          <div><dt>Rotated</dt><dd>{date(detail.rotated_at)}</dd></div>
+        </dl>
+        <h3>Roster</h3>
+        <div className="admin-table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Role</th><th>Contact</th></tr></thead>
+            <tbody>{rows(detail.members).map(member=><tr key={text(member.id)}><td>{text(member.display_name)}</td><td>{text(member.designation)}</td><td>{text(member.contact_email)}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </section>
+    ):null}
     <section className="admin-panel">
       <form className="admin-toolbar" onSubmit={e=>{e.preventDefault();setQuery(search.trim());}}>
         <label><Search/>Search teams<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filter by name or login ID..."/></label>
         <button><Search/>Search</button>
         <button type="button" onClick={()=>void load()}><RefreshCw/>Refresh</button>
+        <button
+          type="button"
+          onClick={() => setShowAllPasswords(prev => !prev)}
+          title={showAllPasswords ? "Mask all team passwords" : "Reveal all stored team passwords"}
+        >
+          {showAllPasswords ? <EyeOff size={14}/> : <Eye size={14}/>}
+          {showAllPasswords ? "Hide All Passwords" : "Show All Passwords"}
+        </button>
         {teams.length > 0 ? (
           <button
             type="button"
@@ -296,7 +509,8 @@ export function TeamsConsole() {
             <tr>
               <th>Team</th>
               <th>Status</th>
-              <th>Login</th>
+              <th>Login ID</th>
+              <th>Password</th>
               <th>Captain</th>
               <th>Members</th>
               <th>R1</th>
@@ -306,11 +520,50 @@ export function TeamsConsole() {
             </tr>
           </thead>
           <tbody>
-            {teams.map(team=>(
+            {teams.map(team=>{
+              const isRevealed = showAllPasswords || Boolean(revealedTeamIds[team.id]);
+              return (
               <tr key={team.id}>
                 <td><strong>{team.name}</strong><small>Registered {date(team.created_at)}</small></td>
                 <td>{team.status}</td>
-                <td>{team.login_id??"Legacy account"}<small>{team.login_status}</small></td>
+                <td><strong>{team.login_id??"Legacy account"}</strong><small>{team.login_status}</small></td>
+                <td>
+                  {team.team_password ? (
+                    <div className="table-password-inline" style={{ marginTop: 0 }}>
+                      <code>{isRevealed ? team.team_password : "••••••••"}</code>
+                      <button
+                        type="button"
+                        onClick={() => setRevealedTeamIds(prev => ({ ...prev, [team.id]: !isRevealed }))}
+                        title={isRevealed ? "Hide password" : "Show password"}
+                      >
+                        {isRevealed ? <EyeOff size={11}/> : <Eye size={11}/>}
+                        {isRevealed ? "Hide" : "Show"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(team.team_password || "");
+                          setCopiedTeamId(team.id);
+                          setTimeout(() => setCopiedTeamId(""), 1600);
+                        }}
+                        title="Copy password"
+                      >
+                        <Clipboard size={11}/>
+                        {copiedTeamId === team.id ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => reset(team)}
+                      disabled={!team.login_id || busy === team.id}
+                      style={{ minHeight: 26, padding: "3px 8px", fontSize: 11 }}
+                      title="Set a new password so it can be viewed and copied"
+                    >
+                      <KeyRound size={11}/>Set password
+                    </button>
+                  )}
+                </td>
                 <td>{team.captain??"—"}<small>{team.captain_email}</small></td>
                 <td>{team.member_count}</td>
                 <td>{team.round_1_status}</td>
@@ -321,7 +574,7 @@ export function TeamsConsole() {
                     <button onClick={()=>void inspect(team)} disabled={busy===team.id} title="View team details and members">
                       <UserRoundCheck size={12}/>Details
                     </button>
-                    <button onClick={()=>void reset(team)} disabled={!team.login_id||busy===team.id} title="Rotate team password">
+                    <button onClick={()=>reset(team)} disabled={!team.login_id||busy===team.id} title="Set a new password for this team">
                       <KeyRound size={12}/>Reset
                     </button>
                     <button onClick={()=>void toggle(team)} disabled={busy===team.id} title="Suspend or reactivate team access">
@@ -346,55 +599,13 @@ export function TeamsConsole() {
                   </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
         {!teams.length&&!error?<p className="admin-empty">No teams match this search.</p>:null}
       </div>
     </section>
-    {detail?(
-      <section className="admin-panel">
-        <div className="admin-toolbar">
-          <h2>{text(detail.name)} details</h2>
-          <div style={{ marginLeft: "auto", display: "flex", gap: "0.5rem" }}>
-            <button
-              type="button"
-              onClick={() => {
-                const teamObj = teams.find(t => t.id === detail.id) || { id: String(detail.id), name: String(detail.name) } as AdminTeam;
-                void flushTeam(teamObj);
-              }}
-              style={{ color: "#f59e0b", borderColor: "rgba(245, 158, 11, 0.4)" }}
-            >
-              <Eraser size={13}/>Flush Submissions
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const teamObj = teams.find(t => t.id === detail.id) || { id: String(detail.id), name: String(detail.name) } as AdminTeam;
-                void removeTeam(teamObj);
-              }}
-              style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.4)" }}
-            >
-              <Trash2 size={13}/>Delete Team
-            </button>
-            <button onClick={()=>setDetail(null)}>Close</button>
-          </div>
-        </div>
-        <dl className="admin-summary-grid">
-          <div><dt>Status</dt><dd>{text(detail.status)}</dd></div>
-          <div><dt>Login ID</dt><dd>{text(detail.login_id,"Legacy account")}</dd></div>
-          <div><dt>Issued</dt><dd>{date(detail.issued_at)}</dd></div>
-          <div><dt>Rotated</dt><dd>{date(detail.rotated_at)}</dd></div>
-        </dl>
-        <h3>Roster</h3>
-        <div className="admin-table-wrap">
-          <table>
-            <thead><tr><th>Name</th><th>Role</th><th>Contact</th></tr></thead>
-            <tbody>{rows(detail.members).map(member=><tr key={text(member.id)}><td>{text(member.display_name)}</td><td>{text(member.designation)}</td><td>{text(member.contact_email)}</td></tr>)}</tbody>
-          </table>
-        </div>
-      </section>
-    ):null}
   </>;
 }
 
@@ -1043,34 +1254,222 @@ export function JudgingConsole() {
   return <><Header eyebrow="Authorized scoring" title="Judging" copy="Judging records scores without changing original submissions, contracts or action receipts."/><ErrorNotice value={error}/>{notice?<p className="admin-success">{notice}</p>:null}<section className="admin-panel"><div className="admin-toolbar"><label>Team<select value={team} onChange={e=>setTeam(e.target.value)}><option value="">Select team</option>{teams.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Round<select value={round} onChange={e=>setRound(e.target.value)}><option value="">Select round</option>{rounds.map(item=><option key={item.round_id} value={item.round_id}>Round {item.sequence}</option>)}</select></label><button onClick={()=>void load()} disabled={!team||!round}>Load review</button></div>{context&&!rubric.id?<p className="admin-empty">No published rubric exists for this round. Scores cannot be invented; publish an approved rubric through the governed database workflow.</p>:null}{rubric.id&&!assignment.id?<p className="admin-empty">No judge assignment exists for this team and rubric.</p>:null}{assignment.id?<form className="judging-form" onSubmit={save}><h2>{text(rubric.title)}</h2>{categories.map(category=>{const key=text(category.key??category.id);return <label key={key}>{text(category.label??category.title,key)} <span>Maximum {text(category.max_score)}</span><input name={`score:${key}`} type="number" min="0" max={text(category.max_score)} step="0.01" defaultValue={text(record(evaluation.scores)[key],"0")} required/></label>;})}<label>Comments<textarea name="comments" rows={6} defaultValue={text(evaluation.comments,"")}/></label><label><input type="checkbox" name="submit"/> Submit evaluation (otherwise save draft)</label><button className="button button-gold">Save judging decision</button></form>:null}</section></>;
 }
 
+function SovereignShieldCrest() {
+  return (
+    <svg className="sovereign-shield-svg" viewBox="0 0 110 124" aria-hidden="true">
+      <defs>
+        <radialGradient id="sovShieldFill" cx="50%" cy="35%" r="65%">
+          <stop offset="0%" stopColor="#352a16" />
+          <stop offset="58%" stopColor="#1b1409" />
+          <stop offset="100%" stopColor="#0e0a05" />
+        </radialGradient>
+        <linearGradient id="sovGoldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#fff0b5" />
+          <stop offset="32%" stopColor="#d9b252" />
+          <stop offset="72%" stopColor="#946818" />
+          <stop offset="100%" stopColor="#ffe18c" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M55 6 C73 6 91 12 100 19 C102 36 102 58 97 76 C91 96 75 111 55 120 C35 111 19 96 13 76 C8 58 8 36 10 19 C19 12 37 6 55 6 Z"
+        fill="url(#sovShieldFill)"
+        stroke="url(#sovGoldRim)"
+        strokeWidth="4.5"
+      />
+      <path
+        d="M55 13 C70 13 85 18 93 24 C94 38 94 57 90 73 C85 90 71 103 55 111 C39 103 25 90 20 73 C16 57 16 38 17 24 C25 18 40 13 55 13 Z"
+        fill="none"
+        stroke="#caa146"
+        strokeWidth="1.2"
+        strokeOpacity="0.65"
+      />
+      <path
+        d="M31 35 C22 49 24 72 37 86 M79 35 C88 49 86 72 73 86 M27 54 L22 50 M27 65 L22 63 M32 76 L27 76 M83 54 L88 50 M83 65 L88 63 M78 76 L83 76"
+        fill="none"
+        stroke="url(#sovGoldRim)"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+      <text
+        x="55"
+        y="76"
+        textAnchor="middle"
+        fill="url(#sovGoldRim)"
+        style={{ fontFamily: '"Cinzel Decorative", "Cinzel", Georgia, serif', fontSize: "48px", fontWeight: 900 }}
+      >
+        G
+      </text>
+    </svg>
+  );
+}
+
+function SovereignCornerFiligree({ pos }: { pos: "tl" | "tr" | "bl" | "br" }) {
+  return (
+    <svg className={`sovereign-corner sovereign-corner-${pos}`} viewBox="0 0 80 80" aria-hidden="true">
+      <defs>
+        <linearGradient id={`filigree-${pos}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#f6df97" />
+          <stop offset="50%" stopColor="#b88832" />
+          <stop offset="100%" stopColor="#6f4d14" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M6 74 L6 12 C6 8 8 6 12 6 L74 6 M13 62 C13 38 22 18 48 13 M16 42 C24 38 30 30 30 22 C30 16 24 14 20 18 C17 21 19 26 24 25 M42 16 C38 24 30 30 22 30 M11 26 C18 26 24 20 26 11"
+        fill="none"
+        stroke={`url(#filigree-${pos})`}
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="14" cy="14" r="3.5" fill="#f7e2a0" />
+    </svg>
+  );
+}
+
+function SovereignCrestDivider({ position }: { position: "top" | "bottom" }) {
+  return (
+    <svg className={`sovereign-crest-divider sovereign-crest-${position}`} viewBox="0 0 220 34" aria-hidden="true">
+      <path
+        d="M6 17 H74 C82 17 88 9 96 9 C102 9 106 14 110 5 C114 14 118 9 124 9 C132 9 138 17 146 17 H214"
+        fill="none"
+        stroke="#d8b056"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M78 21 C88 28 100 28 110 22 C120 28 132 28 142 21"
+        fill="none"
+        stroke="#b48532"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <circle cx="110" cy="15" r="4.5" fill="#f8e3a2" stroke="#6c4b13" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
 function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }) {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [lastRefreshed, setLastRefreshed] = useState("");
   const [loading, setLoading] = useState(true);
-  const [sortMode, setSortMode] = useState<"score" | "number" | "r1" | "r2" | "r3">("score");
+  const [sortMode, setSortMode] = useState<"r1" | "r2" | "r3" | "number">("r1");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [updatedIds, setUpdatedIds] = useState<Record<string, boolean>>({});
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const inFlightRef = useRef(false);
+  const prevScoresRef = useRef<Record<string, string>>({});
 
   const fetchBoard = useCallback(() => {
     if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     adminApi
       .leaderboard()
       .then((res) => {
-        setEntries(res.leaderboard ?? []);
+        const nextEntries = res.leaderboard ?? [];
+        const changed: Record<string, boolean> = {};
+        const nextMap: Record<string, string> = {};
+        for (const row of nextEntries) {
+          const sig = `${row.round_1_score ?? ""}|${row.round_2_score ?? ""}|${row.round_3_score ?? ""}`;
+          nextMap[row.team_id] = sig;
+          if (prevScoresRef.current[row.team_id] !== undefined && prevScoresRef.current[row.team_id] !== sig) {
+            changed[row.team_id] = true;
+          }
+        }
+        prevScoresRef.current = nextMap;
+        if (Object.keys(changed).length > 0) {
+          setUpdatedIds(changed);
+          window.setTimeout(() => setUpdatedIds({}), 1800);
+        }
+        setEntries(nextEntries);
         setLastRefreshed(new Date(res.server_time || Date.now()).toLocaleTimeString());
         setError("");
       })
       .catch((e) => {
         setError(e instanceof Error ? e.message : "Scoreboard could not be loaded.");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        inFlightRef.current = false;
+        setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
     fetchBoard();
-    const interval = window.setInterval(fetchBoard, 10_000);
-    return () => window.clearInterval(interval);
+    const interval = window.setInterval(fetchBoard, 2_000);
+    const onVisibleOrFocus = () => fetchBoard();
+    window.addEventListener("focus", onVisibleOrFocus);
+    document.addEventListener("visibilitychange", onVisibleOrFocus);
+
+    let channel: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
+    let supabase: ReturnType<typeof createClient> | null = null;
+    try {
+      supabase = createClient();
+      const ch = supabase.channel("sovereign-live-leaderboard");
+      for (const table of ["scores", "evaluation_results", "submissions", "loan_contracts", "round3_game_sessions"]) {
+        ch.on("postgres_changes", { event: "*", schema: "public", table }, () => {
+          fetchBoard();
+        });
+      }
+      ch.subscribe();
+      channel = ch;
+    } catch {
+      // Realtime optional fallback; 2s polling remains active
+    }
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onVisibleOrFocus);
+      document.removeEventListener("visibilitychange", onVisibleOrFocus);
+      if (supabase && channel) {
+        void supabase.removeChannel(channel);
+      }
+    };
   }, [fetchBoard]);
+
+  const exitFullscreen = useCallback(() => {
+    setIsFullscreen(false);
+    if (typeof document !== "undefined" && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    if (isFullscreen || (typeof document !== "undefined" && document.fullscreenElement)) {
+      exitFullscreen();
+      return;
+    }
+    setIsFullscreen(true);
+    const target = stageRef.current;
+    if (target && typeof target.requestFullscreen === "function") {
+      try {
+        await target.requestFullscreen();
+      } catch {
+        // Fallback CSS .is-fullscreen handles environments without native fullscreen
+      }
+    }
+  }, [exitFullscreen, isFullscreen]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        exitFullscreen();
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [exitFullscreen]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1090,69 +1489,53 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
     };
 
     return [...list].sort((a, b) => {
-      const scoreA = Number(a.total_score ?? 0);
-      const scoreB = Number(b.total_score ?? 0);
-      const roundsA = Number(a.completed_rounds ?? 0);
-      const roundsB = Number(b.completed_rounds ?? 0);
+      const r1A = a.round_1_score != null ? Number(a.round_1_score) : -1;
+      const r1B = b.round_1_score != null ? Number(b.round_1_score) : -1;
+      const r2A = a.round_2_score != null ? Number(a.round_2_score) : -1;
+      const r2B = b.round_2_score != null ? Number(b.round_2_score) : -1;
+      const r3A = a.round_3_score != null ? Number(a.round_3_score) : -1;
+      const r3B = b.round_3_score != null ? Number(b.round_3_score) : -1;
       const numA = parseNum(a.team_name, a.login_id);
       const numB = parseNum(b.team_name, b.login_id);
 
       if (sortMode === "number") {
         if (numA !== numB) return numA - numB;
-        if (scoreB !== scoreA) return scoreB - scoreA;
-        return a.team_name.localeCompare(b.team_name);
-      }
-      if (sortMode === "r1") {
-        const r1A = a.round_1_score != null ? Number(a.round_1_score) : -1;
-        const r1B = b.round_1_score != null ? Number(b.round_1_score) : -1;
         if (r1B !== r1A) return r1B - r1A;
-        if (scoreB !== scoreA) return scoreB - scoreA;
-        if (numA !== numB) return numA - numB;
         return a.team_name.localeCompare(b.team_name);
       }
       if (sortMode === "r2") {
-        const r2A = a.round_2_score != null ? Number(a.round_2_score) : -1;
-        const r2B = b.round_2_score != null ? Number(b.round_2_score) : -1;
         if (r2B !== r2A) return r2B - r2A;
-        if (scoreB !== scoreA) return scoreB - scoreA;
+        if (r1B !== r1A) return r1B - r1A;
+        if (r3B !== r3A) return r3B - r3A;
         if (numA !== numB) return numA - numB;
         return a.team_name.localeCompare(b.team_name);
       }
       if (sortMode === "r3") {
-        const r3A = a.round_3_score != null ? Number(a.round_3_score) : -1;
-        const r3B = b.round_3_score != null ? Number(b.round_3_score) : -1;
         if (r3B !== r3A) return r3B - r3A;
-        if (scoreB !== scoreA) return scoreB - scoreA;
+        if (r2B !== r2A) return r2B - r2A;
+        if (r1B !== r1A) return r1B - r1A;
         if (numA !== numB) return numA - numB;
         return a.team_name.localeCompare(b.team_name);
       }
 
-      // Default: sortMode === "score" (Highest Total Marks First)
-      if (scoreB !== scoreA) return scoreB - scoreA;
-      if (roundsB !== roundsA) return roundsB - roundsA;
-      const r3A = a.round_3_score != null ? Number(a.round_3_score) : -1;
-      const r3B = b.round_3_score != null ? Number(b.round_3_score) : -1;
-      if (r3B !== r3A) return r3B - r3A;
-      const r2A = a.round_2_score != null ? Number(a.round_2_score) : -1;
-      const r2B = b.round_2_score != null ? Number(b.round_2_score) : -1;
-      if (r2B !== r2A) return r2B - r2A;
-      const r1A = a.round_1_score != null ? Number(a.round_1_score) : -1;
-      const r1B = b.round_1_score != null ? Number(b.round_1_score) : -1;
+      // Default: sortMode === "r1" (Round 1 Score Highest First, tie-broken by R2, R3, Team #)
       if (r1B !== r1A) return r1B - r1A;
+      if (r2B !== r2A) return r2B - r2A;
+      if (r3B !== r3A) return r3B - r3A;
       if (numA !== numB) return numA - numB;
       return a.team_name.localeCompare(b.team_name);
     });
   }, [entries, search, sortMode]);
 
   function exportCsv() {
-    const header = ["Rank", "Investigator Team", "Total Marks", "Round 1 Score", "Round 2 Score", "Round 3 Score"];
+    const header = ["Rank", "Investigator Team", "Login ID", "Round 1 Score", "Round 2 Score", "Round 3 Score"];
     const csvRows = [
       header.join(","),
       ...filtered.map((item, idx) =>
         [
           idx + 1,
           `"${item.team_name.replace(/"/g, '""')}"`,
-          Number(item.total_score || 0).toFixed(2),
+          item.login_id ?? "",
           item.round_1_score ?? "",
           item.round_2_score ?? "",
           item.round_3_score ?? "",
@@ -1173,15 +1556,7 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
   const allComplete = entries.length > 0 && entries.every((item) => item.completed_rounds === 3);
 
   return (
-    <section className="sovereign-scoreboard-shell" aria-label="The Sovereign Scoreboard">
-      {!embedded ? (
-        <div className="sovereign-title-banner">
-          <p className="sovereign-kicker">FINQUEST: THE GRINGOTTS CHRONICLES</p>
-          <h1>THE SOVEREIGN SCOREBOARD</h1>
-          <span>INVESTIGATION TEAM ROUND AUDIT · UNIFIED POINTS LEDGER</span>
-        </div>
-      ) : null}
-
+    <section className="sovereign-scoreboard-shell" aria-label="The Sovereign Leaderboard">
       <div className="sovereign-toolbar">
         <label className="sovereign-search">
           <Search size={14} />
@@ -1191,170 +1566,233 @@ function SovereignScoreboardSection({ embedded = false }: { embedded?: boolean }
             placeholder="Filter investigator team…"
           />
         </label>
-        <div style={{ display: "flex", gap: "0.45rem", alignItems: "center" }}>
-          <span style={{ fontSize: "0.72rem", color: "#8a6d3b", fontWeight: 700, letterSpacing: "0.05em" }}>
-            ARRANGE:
-          </span>
+        <div className="sovereign-arrange-group" role="group" aria-label="Arrange scoreboard">
+          <span className="sovereign-arrange-label">ARRANGE</span>
           <button
             type="button"
-            onClick={() => setSortMode("score")}
-            style={{
-              padding: "4px 9px",
-              borderRadius: "4px",
-              fontSize: "0.75rem",
-              cursor: "pointer",
-              background: sortMode === "score" ? "rgba(212, 175, 55, 0.25)" : "rgba(255, 255, 255, 0.04)",
-              border: sortMode === "score" ? "1px solid #d4af37" : "1px solid rgba(255, 255, 255, 0.15)",
-              color: sortMode === "score" ? "#fef08a" : "#94a3b8",
-              fontWeight: sortMode === "score" ? 700 : 500,
-            }}
-            title="Arrange by total marks (highest first, ties broken by team #)"
+            className={`sovereign-arrange-btn ${sortMode === "r1" ? "is-active" : ""}`}
+            onClick={() => setSortMode("r1")}
+            title="Arrange by Round 01 Score (highest first)"
           >
-            🏆 Total Marks (Highest First)
+            Round 01
           </button>
           <button
             type="button"
+            className={`sovereign-arrange-btn ${sortMode === "r2" ? "is-active" : ""}`}
+            onClick={() => setSortMode("r2")}
+            title="Arrange by Round 02 Score (highest first)"
+          >
+            Round 02
+          </button>
+          <button
+            type="button"
+            className={`sovereign-arrange-btn ${sortMode === "r3" ? "is-active" : ""}`}
+            onClick={() => setSortMode("r3")}
+            title="Arrange by Round 03 Score (highest first)"
+          >
+            Round 03
+          </button>
+          <button
+            type="button"
+            className={`sovereign-arrange-btn ${sortMode === "number" ? "is-active" : ""}`}
             onClick={() => setSortMode("number")}
-            style={{
-              padding: "4px 9px",
-              borderRadius: "4px",
-              fontSize: "0.75rem",
-              cursor: "pointer",
-              background: sortMode === "number" ? "rgba(212, 175, 55, 0.25)" : "rgba(255, 255, 255, 0.04)",
-              border: sortMode === "number" ? "1px solid #d4af37" : "1px solid rgba(255, 255, 255, 0.15)",
-              color: sortMode === "number" ? "#fef08a" : "#94a3b8",
-              fontWeight: sortMode === "number" ? 700 : 500,
-            }}
             title="Arrange sequentially by Team Numbers (1 to N)"
           >
-            🔢 Team Numbers (1 → N)
+            Team # (1→N)
           </button>
         </div>
         <div className="sovereign-toolbar-actions">
-          {lastRefreshed ? <span className="sovereign-sync-time">Synced {lastRefreshed}</span> : null}
+          <span className="sovereign-live-badge" aria-live="polite">
+            <span className="sovereign-live-dot" />
+            {lastRefreshed ? `LIVE · ${lastRefreshed}` : "SYNCING"}
+          </span>
           <button type="button" onClick={fetchBoard}><RefreshCw size={13} /> Refresh</button>
           <button type="button" onClick={exportCsv} disabled={!filtered.length}><Download size={13} /> Export CSV</button>
+          <button
+            type="button"
+            className="sovereign-fullscreen-btn"
+            onClick={() => void toggleFullscreen()}
+            title="Expand only the leaderboard to full screen (press Esc to exit)"
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {isFullscreen ? "Exit Full Screen" : "Full Screen"}
+          </button>
         </div>
       </div>
 
       <ErrorNotice value={error} />
 
-      <div className="sovereign-parchment-frame">
-        <div className="sovereign-table-scroll">
-          <table className="sovereign-table">
-            <thead>
-              <tr>
-                <th
-                  className="sovereign-col-team"
-                  onClick={() => setSortMode((prev) => prev === "number" ? "score" : "number")}
-                  style={{ cursor: "pointer" }}
-                  title="Click to toggle Team Number or Marks arrangement"
-                >
-                  <div className="sovereign-brass-header">
-                    INVESTIGATOR TEAM {sortMode === "number" ? "▲ (#1→N)" : ""}
-                  </div>
-                </th>
-                <th
-                  className="sovereign-col-total"
-                  onClick={() => setSortMode("score")}
-                  style={{ cursor: "pointer" }}
-                  title="Click to arrange by Total Marks (Highest First)"
-                >
-                  <div
-                    className="sovereign-brass-header"
-                    style={{
-                      background: "linear-gradient(180deg, #e6c677 0%, #b8860b 52%, #8b6508 100%)",
-                      color: "#180f03",
-                    }}
-                  >
-                    TOTAL MARKS {sortMode === "score" ? "▼" : ""}
-                    <small>CUMULATIVE AUDIT</small>
-                  </div>
-                </th>
-                <th
-                  className="sovereign-col-score"
-                  onClick={() => setSortMode("r1")}
-                  style={{ cursor: "pointer" }}
-                  title="Click to arrange by Round 1 Score"
-                >
-                  <div className="sovereign-brass-header">
-                    ROUND 1 SCORE {sortMode === "r1" ? "▼" : ""} //
-                    <small>THE CURSED LEDGER</small>
-                  </div>
-                </th>
-                <th
-                  className="sovereign-col-score"
-                  onClick={() => setSortMode("r2")}
-                  style={{ cursor: "pointer" }}
-                  title="Click to arrange by Round 2 Score"
-                >
-                  <div className="sovereign-brass-header">
-                    ROUND 2 SCORE {sortMode === "r2" ? "▼" : ""} //
-                    <small>LENDING CHALLENGE</small>
-                  </div>
-                </th>
-                <th
-                  className="sovereign-col-score"
-                  onClick={() => setSortMode("r3")}
-                  style={{ cursor: "pointer" }}
-                  title="Click to arrange by Round 3 Score"
-                >
-                  <div className="sovereign-brass-header">
-                    ROUND 3 SCORE {sortMode === "r3" ? "▼" : ""} //
-                    <small>THE LIVING VAULT</small>
-                  </div>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((item, idx) => (
-                <tr key={item.team_id}>
-                  <td className="sovereign-team-cell">
-                    <div className="sovereign-team-plaque">
-                      <span className="sovereign-rank-diamond">#{String(idx + 1).padStart(2, "0")}</span>
-                      <span className="sovereign-team-name">{item.team_name.toUpperCase()}</span>
-                      {item.login_id ? (
-                        <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.72rem", color: "#8a7550", marginLeft: "4px" }}>
-                          ({item.login_id})
-                        </span>
-                      ) : null}
-                    </div>
-                  </td>
-                  <td className="sovereign-score-cell sovereign-total-cell">
-                    <span className="is-total-scored">
-                      {formatScoreCell(item.total_score)} PTS
-                    </span>
-                  </td>
-                  <td className="sovereign-score-cell">
-                    <span className={item.round_1_score !== null ? "is-scored" : "is-pending"}>
-                      {formatScoreCell(item.round_1_score)}
-                    </span>
-                  </td>
-                  <td className="sovereign-score-cell">
-                    <span className={item.round_2_score !== null ? "is-scored" : "is-pending"}>
-                      {formatScoreCell(item.round_2_score)}
-                    </span>
-                  </td>
-                  <td className="sovereign-score-cell">
-                    <span className={item.round_3_score !== null ? "is-scored" : "is-pending"}>
-                      {formatScoreCell(item.round_3_score)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-              {!loading && filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="sovereign-empty-row">
-                    No registered investigator teams match this filter.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+      <div
+        ref={stageRef}
+        className={`sovereign-board-stage ${isFullscreen ? "is-fullscreen" : ""} ${embedded ? "is-embedded" : ""}`}
+      >
+        {isFullscreen ? (
+          <div className="sovereign-fullscreen-controls">
+            <span className="sovereign-live-badge" aria-live="polite">
+              <span className="sovereign-live-dot" />
+              {lastRefreshed ? `LIVE SYNC · ${lastRefreshed}` : "SYNCING"}
+            </span>
+            <button
+              type="button"
+              className="sovereign-fullscreen-exit"
+              onClick={exitFullscreen}
+            >
+              <Minimize2 size={14} /> Exit Full Screen (Esc)
+            </button>
+          </div>
+        ) : null}
+
+        <header className="sovereign-hero-header">
+          <p className="sovereign-kicker">FINQUEST: THE GRINGOTTS CHRONICLES</p>
+          <div className="sovereign-banner-row">
+            <SovereignShieldCrest />
+            <div className="sovereign-title-plaque">
+              <h1>THE SOVEREIGN LEADERBOARD</h1>
+            </div>
+          </div>
+          <div className="sovereign-subribbon">
+            <span>OFFICIAL TOURNAMENT STANDINGS · {filtered.length} INVESTIGATOR TEAMS</span>
+          </div>
+        </header>
+
+        <div className="sovereign-ornate-frame">
+          <SovereignCornerFiligree pos="tl" />
+          <SovereignCornerFiligree pos="tr" />
+          <SovereignCornerFiligree pos="bl" />
+          <SovereignCornerFiligree pos="br" />
+          <SovereignCrestDivider position="top" />
+
+          <div className="sovereign-ledger-well">
+            <div className="sovereign-table-scroll">
+              <table className="sovereign-table">
+                <thead>
+                  <tr>
+                    <th
+                      className="sovereign-col-rank"
+                      onClick={() => setSortMode((prev) => prev === "number" ? "r1" : "number")}
+                      title="Click to arrange by Team # or Round 01"
+                    >
+                      <div className="sovereign-col-head">RANK</div>
+                    </th>
+                    <th
+                      className="sovereign-col-team"
+                      onClick={() => setSortMode((prev) => prev === "number" ? "r1" : "number")}
+                      title="Click to toggle Team # or Round 01 order"
+                    >
+                      <div className={`sovereign-col-head ${sortMode === "number" ? "is-active-col" : ""}`}>
+                        INVESTIGATOR TEAM {sortMode === "number" ? "▲" : ""}
+                      </div>
+                    </th>
+                    <th
+                      className="sovereign-col-score"
+                      onClick={() => setSortMode("r1")}
+                      title="Sort by Round 01 Score"
+                    >
+                      <div className={`sovereign-col-head ${sortMode === "r1" ? "is-active-col" : ""}`}>
+                        ROUND 01 SCORE // {sortMode === "r1" ? "▼" : ""}
+                        <small>THE CURSED LEDGER</small>
+                      </div>
+                    </th>
+                    <th
+                      className="sovereign-col-score"
+                      onClick={() => setSortMode("r2")}
+                      title="Sort by Round 02 Score"
+                    >
+                      <div className={`sovereign-col-head ${sortMode === "r2" ? "is-active-col" : ""}`}>
+                        ROUND 02 SCORE // {sortMode === "r2" ? "▼" : ""}
+                        <small>LENDING CHALLENGE</small>
+                      </div>
+                    </th>
+                    <th
+                      className="sovereign-col-score"
+                      onClick={() => setSortMode("r3")}
+                      title="Sort by Round 03 Score"
+                    >
+                      <div className={`sovereign-col-head ${sortMode === "r3" ? "is-active-col" : ""}`}>
+                        ROUND 03 SCORE // {sortMode === "r3" ? "▼" : ""}
+                        <small>THE LIVING VAULT</small>
+                      </div>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((item, idx) => {
+                    const rankClass = idx === 0 ? "is-rank-1" : idx === 1 ? "is-rank-2" : idx === 2 ? "is-rank-3" : "";
+                    const flashClass = updatedIds[item.team_id] ? "is-flash-updated" : "";
+                    return (
+                      <tr
+                        key={item.team_id}
+                        className={`sovereign-row ${rankClass} ${flashClass}`}
+                        style={{ animationDelay: `${Math.min(idx, 16) * 24}ms` }}
+                      >
+                        <td className="sovereign-rank-cell">
+                          <span className="sovereign-rank-num">{String(idx + 1).padStart(2, "0")}</span>
+                        </td>
+                        <td className="sovereign-team-cell">
+                          <div className="sovereign-team-box">
+                            <span className="sovereign-team-name">{item.team_name}</span>
+                            {item.login_id ? (
+                              <span className="sovereign-team-login">{item.login_id}</span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="sovereign-score-cell">
+                          <div className="sovereign-bracket-score">
+                            <span className="sovereign-bracket">[</span>
+                            <span className={item.round_1_score !== null ? "sovereign-val is-scored" : "sovereign-val is-pending"}>
+                              {formatScoreCell(item.round_1_score)}
+                            </span>
+                            <span className="sovereign-bracket">]</span>
+                            <span className="sovereign-pts">Pts</span>
+                          </div>
+                        </td>
+                        <td className="sovereign-score-cell">
+                          <div className="sovereign-bracket-score">
+                            <span className="sovereign-bracket">[</span>
+                            <span className={item.round_2_score !== null ? "sovereign-val is-scored" : "sovereign-val is-pending"}>
+                              {formatScoreCell(item.round_2_score)}
+                            </span>
+                            <span className="sovereign-bracket">]</span>
+                            <span className="sovereign-pts">Pts</span>
+                          </div>
+                        </td>
+                        <td className="sovereign-score-cell">
+                          <div className="sovereign-bracket-score">
+                            <span className="sovereign-bracket">[</span>
+                            <span className={item.round_3_score !== null ? "sovereign-val is-scored" : "sovereign-val is-pending"}>
+                              {formatScoreCell(item.round_3_score)}
+                            </span>
+                            <span className="sovereign-bracket">]</span>
+                            <span className="sovereign-pts">Pts</span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!loading && filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="sovereign-empty-row">
+                        No registered investigator teams match this filter.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <SovereignCrestDivider position="bottom" />
         </div>
-        <footer className="sovereign-frame-footer">
-          <span>GRINGOTTS SPECIAL INVESTIGATIONS</span>
-          <span>FINAL STATUS: {allComplete ? "COMPLETE" : "IN PROGRESS"}</span>
+
+        <footer className="sovereign-stage-footer">
+          <div className="sovereign-iron-plaque">
+            <span className="sovereign-rivet" />
+            <span>GRINGOTTS SPECIAL INVESTIGATIONS</span>
+            <span className="sovereign-rivet" />
+          </div>
+          <div className="sovereign-status-readout">
+            STATUS: {allComplete ? "COMPLETE / OFFICIAL STANDINGS" : "INCOMPLETE / TRACKING ACTIVE"}
+          </div>
         </footer>
       </div>
     </section>

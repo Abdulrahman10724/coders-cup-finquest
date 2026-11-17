@@ -1,19 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react';
 import {
-  Settings,
-  Volume2,
-  VolumeX,
-  Sparkles,
-  RotateCcw,
-  BookOpen,
-  Landmark,
   FolderCheck,
   Clock,
-  ChevronRight,
   ArrowLeft,
+  ChevronRight,
   X,
   AlertTriangle,
-  MoreHorizontal,
+  FileDown,
+  ScrollText,
 } from 'lucide-react';
 import {
   BorrowerScenario,
@@ -22,6 +16,7 @@ import {
 } from '../data/contracts';
 import { BorrowerTab, GameState } from '../types/gameState';
 import { playDocumentMove } from '../lib/soundEffects';
+import { COUNCIL_RULE_GROUPS, downloadFormulaSheet } from '../lib/councilRules';
 
 interface TopBarProps {
   gameState: GameState;
@@ -31,10 +26,6 @@ interface TopBarProps {
   serverNow: string;
   onBackToCouncil: () => void;
   onSelectBorrowerTab: (tab: BorrowerTab) => void;
-  onOpenTreasury: () => void;
-  onToggleSound: () => void;
-  onToggleReducedMotion: () => void;
-  onResetDemo: () => void;
   onJumpToDossierTab?: (tab: DossierTabName) => void;
 }
 
@@ -46,21 +37,38 @@ export const TopBar: React.FC<TopBarProps> = ({
   serverNow,
   onBackToCouncil,
   onSelectBorrowerTab,
-  onOpenTreasury,
-  onToggleSound,
-  onToggleReducedMotion,
-  onResetDemo,
   onJumpToDossierTab,
 }) => {
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [timerExpiredDismissed, setTimerExpiredDismissed] = useState(false);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [settingsExpanded, setSettingsExpanded] = useState(false);
-  const [policyDrawerOpen, setPolicyDrawerOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [sheetNotice, setSheetNotice] = useState('');
+  const [sheetBusy, setSheetBusy] = useState(false);
   const [trayPopoverOpen, setTrayPopoverOpen] = useState(false);
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
-  const moreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!rulesOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRulesOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rulesOpen]);
+
+  useEffect(() => {
+    if (!sheetNotice) return;
+    const timer = window.setTimeout(() => setSheetNotice(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [sheetNotice]);
+
+  const handleFormulaSheet = async () => {
+    if (sheetBusy) return;
+    setSheetBusy(true);
+    const result = await downloadFormulaSheet();
+    setSheetBusy(false);
+    setSheetNotice(result === 'downloaded' ? 'Formula sheet downloaded.' : 'The formula sheet will be available soon.');
+  };
   const trayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,10 +85,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
-        setMoreMenuOpen(false);
-        setSettingsExpanded(false);
-      }
       if (trayRef.current && !trayRef.current.contains(e.target as Node)) {
         setTrayPopoverOpen(false);
       }
@@ -88,10 +92,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (moreMenuOpen) {
-          setMoreMenuOpen(false);
-          setSettingsExpanded(false);
-        }
         if (trayPopoverOpen) {
           setTrayPopoverOpen(false);
         }
@@ -104,7 +104,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [moreMenuOpen, trayPopoverOpen]);
+  }, [trayPopoverOpen]);
 
   const minutes = Math.floor(remainingSeconds / 60);
   const seconds = remainingSeconds % 60;
@@ -113,6 +113,8 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const activeBorrower = borrowers.find((b) => b.id === gameState.activeBorrowerId);
   const activeBorrowerState = gameState.borrowers[gameState.activeBorrowerId];
+  // Inside a borrower the tabs need the room: rule/sheet buttons go icon-only below 1440px.
+  const toolLabelClass = gameState.screen === 'borrower_workspace' ? 'hidden min-[1440px]:inline whitespace-nowrap' : 'whitespace-nowrap';
   const pinnedDocs =
     activeBorrower && activeBorrowerState
       ? activeBorrower.documents.filter((doc) => activeBorrowerState.pinnedDocIds.includes(doc.id))
@@ -209,7 +211,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {(
                   [
                     { id: 'dossier', label: 'Dossier' },
-                    { id: 'investigation', label: 'Questions' },
                     { id: 'map', label: 'Map' },
                     { id: 'decision_slip', label: 'Decision Slip' },
                   ] as { id: BorrowerTab; label: string }[]
@@ -238,8 +239,42 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* RIGHT: Timer, Evidence Tray (inside borrower workspace), and "⋯" Menu (Treasury & Settings) */}
+        {/* RIGHT: Council Rules, Formula Sheet, Timer and Evidence Tray (inside borrower workspace) */}
         <div className="flex items-center gap-2 justify-end shrink-0">
+          {/* Council Rules (popup) and Formula Sheet (PDF download): always visible */}
+          <button
+            type="button"
+            onClick={() => {
+              if (gameState.soundEnabled) playDocumentMove();
+              setRulesOpen(true);
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#2A1D17] hover:bg-[#38271F] border border-[#D4AF37]/55 text-xs text-[#F4EFE6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+            aria-haspopup="dialog"
+            aria-label="Council Rules"
+            title="Council Rules"
+          >
+            <ScrollText className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
+            <span className={toolLabelClass}>Council Rules</span>
+          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => void handleFormulaSheet()}
+              disabled={sheetBusy}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#2A1D17] hover:bg-[#38271F] border border-[#D4AF37]/55 text-xs text-[#F4EFE6] cursor-pointer disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+              aria-label="Formula Sheet"
+              title="Download the Round 2 formula sheet (PDF)"
+            >
+              <FileDown className="w-3.5 h-3.5 text-[#D4AF37]" aria-hidden="true" />
+              <span className={toolLabelClass}>Formula Sheet</span>
+            </button>
+            {sheetNotice ? (
+              <div role="status" className="absolute right-0 mt-2 w-60 rounded border border-[#D4AF37]/60 bg-[#2A1D17] px-3 py-2 text-xs text-[#F4EFE6] shadow-2xl z-50">
+                {sheetNotice}
+              </div>
+            ) : null}
+          </div>
+
           {/* 45:00 Countdown Timer */}
           <div
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-mono text-xs ${
@@ -323,151 +358,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           )}
 
-          {/* Single "⋯" Menu Button on the right containing Treasury and Settings */}
-          <div className="relative" ref={moreMenuRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setMoreMenuOpen((prev) => {
-                  const next = !prev;
-                  if (!next) setSettingsExpanded(false);
-                  return next;
-                });
-              }}
-              className="px-2.5 py-1 rounded bg-[#2A1D17] hover:bg-[#38271F] border border-[#8C6D3F]/50 text-[#D7C9B1] hover:text-[#D4AF37] transition-opacity duration-150 flex items-center justify-center font-mono text-sm leading-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
-              aria-label="More options: Treasury and Settings"
-              aria-haspopup="menu"
-              aria-expanded={moreMenuOpen}
-              title="Treasury & Settings (⋯)"
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
-
-            {moreMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Treasury and Settings menu"
-                className="absolute right-0 mt-2 w-60 rounded-md bg-[#2A1D17] border border-[#D4AF37]/60 shadow-2xl py-1.5 z-50 text-xs text-[#F4EFE6]"
-              >
-                {/* Item 1: Treasury */}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    if (gameState.soundEnabled) playDocumentMove();
-                    setMoreMenuOpen(false);
-                    setSettingsExpanded(false);
-                    onOpenTreasury();
-                  }}
-                  className={`w-full px-3.5 py-2 text-left flex items-center justify-between hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer ${
-                    gameState.screen === 'treasury' ? 'text-[#D4AF37] font-semibold' : 'text-[#F4EFE6]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Landmark className="w-4 h-4 text-[#D4AF37]" />
-                    <span>Treasury</span>
-                  </span>
-                  <ChevronRight className="w-3.5 h-3.5 text-[#8C6D3F]" />
-                </button>
-
-                <div className="my-1 border-t border-[#8C6D3F]/30" />
-
-                {/* Item 2: Settings */}
-                <button
-                  type="button"
-                  role="menuitem"
-                  aria-expanded={settingsExpanded}
-                  onClick={() => setSettingsExpanded((prev) => !prev)}
-                  className="w-full px-3.5 py-2 text-left flex items-center justify-between hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer text-[#F4EFE6]"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Settings className="w-4 h-4 text-[#D4AF37]" />
-                    <span>Settings</span>
-                  </span>
-                  <ChevronRight
-                    className={`w-3.5 h-3.5 text-[#8C6D3F] transition-transform duration-150 ${
-                      settingsExpanded ? 'rotate-90' : ''
-                    }`}
-                  />
-                </button>
-
-                {settingsExpanded && (
-                  <div className="mt-1 pt-1 border-t border-[#8C6D3F]/25 bg-[#1C130E]/60">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setSettingsExpanded(false);
-                        setPolicyDrawerOpen(true);
-                      }}
-                      className="w-full px-4 py-2 text-left flex items-center gap-2.5 hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      <div>
-                        <div className="font-semibold text-[#F4EFE6]">Lending Policy</div>
-                        <div className="text-[11px] text-[#D7C9B1]/75">Published Council Charter</div>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onToggleSound();
-                      }}
-                      className="w-full px-4 py-2 text-left flex items-center justify-between hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        {gameState.soundEnabled ? (
-                          <Volume2 className="w-3.5 h-3.5 text-[#D4AF37]" />
-                        ) : (
-                          <VolumeX className="w-3.5 h-3.5 text-[#D7C9B1]/70" />
-                        )}
-                        <span>Sound Effects</span>
-                      </span>
-                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#1C130E] border border-[#8C6D3F]/40 text-[#D4AF37]">
-                        {gameState.soundEnabled ? 'ON' : 'OFF'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onToggleReducedMotion();
-                      }}
-                      className="w-full px-4 py-2 text-left flex items-center justify-between hover:bg-[#38271F] transition-opacity duration-150 cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
-                        <span>Reduce Motion</span>
-                      </span>
-                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#1C130E] border border-[#8C6D3F]/40 text-[#D4AF37]">
-                        {gameState.reducedMotion ? 'ON' : 'OFF'}
-                      </span>
-                    </button>
-
-                    <div className="my-1 border-t border-[#8C6D3F]/25" />
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setSettingsExpanded(false);
-                        setResetConfirmOpen(true);
-                      }}
-                      className="w-full px-4 py-2 text-left flex items-center gap-2.5 text-[#E5A9A9] hover:bg-[#6B2327]/30 transition-opacity duration-150 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Reset Demo…</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
         </div>
       </header>
 
@@ -488,99 +378,81 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       )}
 
-      {/* Published Lending Policy Side Drawer */}
-      {policyDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[1px]">
-          <div className="w-full max-w-md bg-[#F3E7C9] text-[#231915] h-full shadow-2xl border-l border-[#8C6D3F] flex flex-col justify-between p-6 overflow-y-auto">
-            <div>
-              <div className="flex items-start justify-between pb-4 border-b border-[#8C6D3F]/40">
-                <div>
-                  <span className="font-mono text-xs uppercase tracking-widest text-[#6B2327] block">
-                    Gringotts Wizarding Bank · Charter Extract
-                  </span>
-                  <h2 className="font-display text-lg font-bold text-[#1C130E] mt-0.5">
-                    Published Lending Policy
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPolicyDrawerOpen(false)}
-                  className="p-1.5 rounded bg-[#E6D3A7] hover:bg-[#D6BF8C] text-[#231915] border border-[#8C6D3F]/50"
-                  aria-label="Close Lending Policy"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+      {/* Council Rules popup: short participant rules, then the published charter clauses */}
+      {rulesOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+          onClick={() => setRulesOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="council-rules-title"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-2xl max-h-[86vh] overflow-y-auto rounded-md bg-[#F3E7C9] text-[#231915] border-2 border-[#8C6D3F] shadow-2xl p-6"
+          >
+            <div className="flex items-start justify-between pb-3 border-b border-[#8C6D3F]/40">
+              <div>
+                <span className="font-mono text-xs uppercase tracking-widest text-[#6B2327] block">
+                  Gringotts Credit Council
+                </span>
+                <h2 id="council-rules-title" className="font-display text-lg font-bold text-[#1C130E] mt-0.5">
+                  Council Rules
+                </h2>
               </div>
-
-              <div className="mt-4 space-y-4">
-                {publishedPolicy.map((clause) => (
-                  <div
-                    key={clause.id}
-                    className="p-3.5 rounded bg-[#FAF3E1] border border-[#8C6D3F]/40 shadow-sm"
-                  >
-                    <div className="font-mono text-xs font-bold text-[#6B2327] uppercase tracking-wider">
-                      {clause.clauseNumber}
-                    </div>
-                    <h3 className="font-display text-sm font-bold text-[#1C130E] mt-0.5">
-                      {clause.title}
-                    </h3>
-                    <p className="text-xs text-[#231915] leading-relaxed mt-1.5">
-                      {clause.body}
-                    </p>
-                  </div>
-                ))}
-              </div>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setRulesOpen(false)}
+                className="p-1.5 rounded bg-[#E6D3A7] hover:bg-[#D6BF8C] text-[#231915] border border-[#8C6D3F]/50"
+                aria-label="Close Council Rules"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div className="pt-4 mt-6 border-t border-[#8C6D3F]/40 flex items-center justify-between text-xs text-[#594133]">
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {COUNCIL_RULE_GROUPS.map((group) => (
+                <section key={group.title} className="p-3.5 rounded bg-[#FAF3E1] border border-[#8C6D3F]/40 shadow-sm">
+                  <h3 className="font-display text-sm font-bold text-[#1C130E]">{group.title}</h3>
+                  <ul className="mt-1.5 space-y-1.5 list-disc pl-4 text-xs leading-relaxed text-[#231915]">
+                    {group.rules.map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+
+            <h3 className="mt-5 font-mono text-xs font-bold uppercase tracking-wider text-[#6B2327]">
+              Published charter clauses
+            </h3>
+            <div className="mt-2 space-y-3">
+              {publishedPolicy.map((clause) => (
+                <div key={clause.id} className="p-3.5 rounded bg-[#FAF3E1] border border-[#8C6D3F]/40 shadow-sm">
+                  <div className="font-mono text-xs font-bold text-[#6B2327] uppercase tracking-wider">
+                    {clause.clauseNumber}
+                  </div>
+                  <h4 className="font-display text-sm font-bold text-[#1C130E] mt-0.5">{clause.title}</h4>
+                  <p className="text-xs text-[#231915] leading-relaxed mt-1.5">{clause.body}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-4 mt-5 border-t border-[#8C6D3F]/40 flex items-center justify-between text-xs text-[#594133]">
               <span className="font-mono">Ref: POL-GR-2026-R2</span>
               <button
                 type="button"
-                onClick={() => setPolicyDrawerOpen(false)}
+                onClick={() => setRulesOpen(false)}
                 className="px-4 py-1.5 rounded bg-[#2A1D17] text-[#F4EFE6] font-display text-xs tracking-wider uppercase hover:bg-[#38271F]"
               >
-                Close Charter
+                Close Rules
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Reset Demo Confirmation Modal */}
-      {resetConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-md bg-[#2A1D17] border-2 border-[#D4AF37] p-5 text-[#F4EFE6] shadow-2xl">
-            <div className="flex items-center gap-2.5 text-[#D4AF37] pb-3 border-b border-[#8C6D3F]/40">
-              <AlertTriangle className="w-5 h-5 shrink-0" />
-              <h2 className="font-display text-base uppercase tracking-wider">
-                Reset Credit Council Demo?
-              </h2>
-            </div>
-            <p className="text-xs text-[#D7C9B1] leading-relaxed mt-3">
-              This reloads the latest authoritative Round 2 state from the server. Saved work remains preserved.
-            </p>
-            <div className="mt-5 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setResetConfirmOpen(false)}
-                className="px-3.5 py-1.5 rounded bg-[#1C130E] hover:bg-[#38271F] border border-[#8C6D3F]/60 text-xs text-[#D7C9B1]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetConfirmOpen(false);
-                  onResetDemo();
-                }}
-                className="px-4 py-1.5 rounded bg-[#6B2327] hover:bg-[#822B30] border border-[#D4AF37]/60 text-xs font-display uppercase tracking-wider text-[#F4EFE6] font-semibold"
-              >
-                Confirm Reset
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
     </>
   );

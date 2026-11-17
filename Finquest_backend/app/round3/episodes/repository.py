@@ -20,6 +20,21 @@ from app.round3.episodes.service import FundedContract
 RECOVERY_NAMESPACE = UUID("c2a4d6e8-1b30-4f57-9a68-0d1e2f3a4b5c")
 
 
+def route_status_from_truth(truth: dict | None, round2_key: str) -> str:
+    """restricted / clear only when organizer truth says so explicitly; otherwise unknown."""
+    if not isinstance(truth, dict):
+        return "unknown"
+    entry = truth.get(round2_key)
+    if not isinstance(entry, dict):
+        return "unknown"
+    value = entry.get("prohibitedRouteExists")
+    if value is True:
+        return "restricted"
+    if value is False:
+        return "clear"
+    return "unknown"
+
+
 def _loads(value, default):
     if value is None:
         return default
@@ -59,7 +74,7 @@ class PostgresEpisodeStore:
 
     def funded_contracts(self) -> list[FundedContract]:
         contract = self.connection.execute(
-            """select id from public.loan_contracts
+            """select id, content_version_id from public.loan_contracts
                where team_id = %s
                order by finalized_at desc
                limit 1""",
@@ -67,13 +82,15 @@ class PostgresEpisodeStore:
         ).fetchone()
         if not contract:
             return []
+        truth = self._organizer_truth(contract.get("content_version_id"))
         rows = self.connection.execute(
             """select l.id as line_id, l.approved_amount, l.decision, l.annual_interest_rate,
                       l.duration_months, l.authoritative_calculations, fb.borrower_key
                from public.loan_contract_lines l
                join public.financial_borrowers fb
                  on fb.id = l.borrower_id and fb.scenario_id = l.scenario_id
-               where l.contract_id = %s""",
+               where l.contract_id = %s
+               order by fb.sort_order, fb.borrower_key""",
             (contract["id"],),
         ).fetchall()
         funded: list[FundedContract] = []
@@ -98,8 +115,23 @@ class PostgresEpisodeStore:
                 annual_interest_rate=Decimal(str(row.get("annual_interest_rate") or 0)),
                 duration_months=row.get("duration_months"),
                 payments_received=payments_received(authoritative),
+                route_status=route_status_from_truth(truth, str(row["borrower_key"])),
             ))
         return funded
+
+    def _organizer_truth(self, content_version_id) -> dict | None:
+        """Private Round 2 organizer truth for the contract's own content version, if present."""
+        if content_version_id is None:
+            return None
+        row = self.connection.execute(
+            "select private_payload from private.competition_content_private where content_version_id = %s",
+            (content_version_id,),
+        ).fetchone()
+        payload = row.get("private_payload") if row else None
+        if not isinstance(payload, dict):
+            return None
+        truth = payload.get("organizer_truth")
+        return truth if isinstance(truth, dict) else None
 
     def funded_contract(self, borrower_id: str) -> FundedContract | None:
         for contract in self.funded_contracts():
@@ -207,7 +239,11 @@ class PostgresEpisodeStore:
             (run.team_id,),
         ).fetchone()
         if row is None:
-            raise HTTPException(409, "Round 3 treasury session has not been initialized.")
+            raise HTTPException(409, {
+                "code": "TREASURY_SESSION_MISSING",
+                "message": "The Round 3 treasury session has not been activated for your team. "
+                           "Open the Round 3 dashboard once the organizers have released the crisis scenario, then settle again.",
+            })
         before = money(row["unrestricted_cash"])
         after = money(before + amount)
         receipt_id = uuid4()

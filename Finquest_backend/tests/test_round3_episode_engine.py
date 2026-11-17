@@ -19,6 +19,7 @@ from app.round3.episodes.engine import (
     choose,
     new_episode,
     proceed,
+    public_option_id,
     public_view,
 )
 from app.round3.episodes.formula import actual_recovery, day15_outstanding, ending_position, recovery_ratio
@@ -126,7 +127,7 @@ def test_hidden_choice_locked_until_flag_and_rejected_when_forged():
     svc.proceed("elara-vance")
     svc.choose("elara-vance", "b1_empathetic")
     view = public_view(store.load("elara-vance"))
-    assert all(option["id"] != "b2a_hidden" for option in view["options"])
+    assert all(option["id"] not in {"b2a_hidden", "b2a_insight"} for option in view["options"])
     with pytest.raises(HTTPException) as forged:
         svc.choose("elara-vance", "b2a_hidden")
     assert forged.value.status_code == 422
@@ -136,8 +137,8 @@ def test_hidden_choice_locked_until_flag_and_rejected_when_forged():
     fresh.ask("elara-vance", "q1")
     fresh.proceed("elara-vance")
     offered = fresh.choose("elara-vance", "b1_empathetic")
-    assert any(option["id"] == "b2a_hidden" for option in offered["options"])
-    assert "hidden" not in offered["options"][2]
+    assert any(option["id"] == "b2a_insight" for option in offered["options"])
+    assert all("hidden" not in option["id"] for option in offered["options"])
     settled = fresh.choose("elara-vance", "b2a_hidden")
     run = fresh_store.load("elara-vance")
     assert run.hidden_choice_used is True
@@ -323,7 +324,7 @@ def test_exhaustive_paths_respect_ranges_and_report_optima():
                 for hidden_id in hidden_ids:
                     flags = store.load(episode.borrower_id).flags
                     required = next(option.requires_flag for option in episode.branches[b1.branch_id].options if option.option_id == hidden_id)
-                    assert (hidden_id in option_ids) is (required in flags)
+                    assert (public_option_id(hidden_id) in option_ids) is (required in flags)
                 for option_id in option_ids:
                     path_svc, path_store = service_for(contract(episode.borrower_id, "100", "8"))
                     path_svc.open(episode.borrower_id)

@@ -45,12 +45,24 @@ export function useLivingVault() {
       await loadHistory(released.id, signal);
     } catch (reason) {
       if (signal?.aborted) return;
-      // In development or when the backend scenario has not been released yet (HTTP 403 / network issue),
-      // seamlessly hydrate the Emergency Sandbox so all 8 screens and decisions are testable and reviewable.
+      // The sandbox keeps the screens reviewable, but it is never presented as a real
+      // competition session: no treasury session exists, so borrower settlements cannot
+      // be credited until the organizers release the Round 3 crisis scenario.
       setIsSandbox(true);
       setScenario(MOCK_SCENARIO);
       setState(MOCK_STATE);
-      setNotice("Gringotts Emergency Sandbox active (backend round unreleased). All stations are fully interactive.");
+      const unreleased = reason instanceof ApiError && reason.status === 403;
+      if (unreleased) {
+        setNotice(
+          "Round 3 has not been activated by the organizers yet. You are viewing a sandbox: nothing here is saved, " +
+            "scored or credited, and borrower settlements will be refused until the crisis scenario is released.",
+        );
+      } else {
+        setError(message(reason, "The Round 3 treasury could not be loaded."));
+        setNotice(
+          "The Round 3 treasury could not be loaded, so a sandbox is shown. Nothing here is saved, scored or credited. Reload to try again.",
+        );
+      }
     } finally { if (!signal?.aborted) setLoading(false); }
   }, [loadHistory]);
 

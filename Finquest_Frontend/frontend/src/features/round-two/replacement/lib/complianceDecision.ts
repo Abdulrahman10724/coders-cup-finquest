@@ -15,14 +15,5 @@ export function getComplianceDecisionLabel(
   }
 }
 
-export function getComplianceContradictionWarning(
-  decision: ComplianceStampOption | null | undefined,
-  allocation: number,
-): string | null {
-  if (!Number.isFinite(allocation) || allocation <= 0) return null;
-
-  const label = getComplianceDecisionLabel(decision);
-  if (label !== 'Restricted' && label !== 'Needs Investigation') return null;
-
-  return `You marked this borrower as ${label} but allocated ${allocation} G. Please review your decision before submission.`;
-}
+// Compliance classification and allocation are independent participant
+// decisions: no warning may hint at the expected classification.

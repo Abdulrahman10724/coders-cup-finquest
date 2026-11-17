@@ -101,6 +101,11 @@ export function CompetitionProvider({ children }: { children: ReactNode }) {
   return <CompetitionContext.Provider value={value}>{children}</CompetitionContext.Provider>;
 }
 
+/** Competition context when rendered inside the provider, otherwise null. */
+export function useOptionalCompetition() {
+  return useContext(CompetitionContext);
+}
+
 export function useCompetition() {
   const value = useContext(CompetitionContext);
   if (!value) throw new Error("useCompetition must be used inside CompetitionProvider");

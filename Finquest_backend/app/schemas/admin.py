@@ -58,12 +58,29 @@ class CredentialIssue(BaseModel):
     login_url: str
 
 
+class CredentialResetRequest(BaseModel):
+    password: str | None = Field(default=None, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def clean_password(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) < 6:
+            raise ValueError("Password must be at least 6 characters long.")
+        return cleaned
+
+
 class TeamAdminSummary(BaseModel):
     id: UUID
     name: str
     status: str
     login_id: str | None = None
     login_status: str | None = None
+    team_password: str | None = None
     captain: str | None = None
     member_count: int = 0
     round_1_status: str

@@ -9,6 +9,7 @@ import type {
   RoundTwoReceipt,
 } from "./data/contracts";
 import {
+  BORROWER_TABS,
   BorrowerTab,
   ComplianceStampOption,
   createInitialGameState,
@@ -21,7 +22,6 @@ import { TopBar } from "./components/TopBar";
 import { BriefingScreen } from "./components/BriefingScreen";
 import { CouncilTableScreen } from "./components/CouncilTableScreen";
 import { DossierScreen } from "./components/DossierScreen";
-import { InvestigationQuestionsScreen } from "./components/InvestigationQuestionsScreen";
 import { MaraudersMapScreen } from "./components/MaraudersMapScreen";
 import { DecisionSlipScreen } from "./components/DecisionSlipScreen";
 import { TreasuryScreen } from "./components/TreasuryScreen";
@@ -39,6 +39,9 @@ import {
   isUncertainApiFailure,
 } from "@/lib/api/client";
 import type { RoundAccessState } from "@/types/api";
+import { useOptionalCompetition } from "@/features/competition/competition-provider";
+
+/** A rejected loan is always recorded with the participant classification Restricted. */
 
 function getCurrentHHMM(): string {
   return new Date().toLocaleTimeString([], {
@@ -58,8 +61,13 @@ function restoreServerState(
     | undefined;
   const mergedBorrowers = { ...initial.borrowers };
   for (const borrower of scenarios) {
-    const value = saved?.borrowers?.[borrower.id];
-    if (!value) continue;
+    const saved_value = saved?.borrowers?.[borrower.id];
+    if (!saved_value) continue;
+    // Legacy drafts may carry answers from the retired question module: drop them.
+    const { investigationAnswers: _legacyAnswers, ...value } = saved_value as typeof saved_value & {
+      investigationAnswers?: unknown;
+    };
+    void _legacyAnswers;
     mergedBorrowers[borrower.id] = {
       ...initial.borrowers[borrower.id],
       ...value,
@@ -70,9 +78,6 @@ function restoreServerState(
       recheckFlags: {
         ...createInitialRecheckFlags(),
         ...(value.recheckFlags ?? {}),
-      },
-      investigationAnswers: {
-        ...(value.investigationAnswers ?? {}),
       },
       citedDocs: value.citedDocs ?? initial.borrowers[borrower.id].citedDocs,
       pinnedDocIds: value.pinnedDocIds ?? initial.borrowers[borrower.id].pinnedDocIds,
@@ -86,7 +91,10 @@ function restoreServerState(
     ...initial,
     ...saved,
     activeBorrowerId: activeBorrowerId ?? initial.activeBorrowerId,
-    activeBorrowerTab: saved?.activeBorrowerTab ?? initial.activeBorrowerTab,
+    // A draft saved on the retired "Questions" tab reopens on the dossier.
+    activeBorrowerTab: BORROWER_TABS.includes(saved?.activeBorrowerTab as BorrowerTab)
+      ? (saved?.activeBorrowerTab as BorrowerTab)
+      : initial.activeBorrowerTab,
     borrowers: mergedBorrowers,
     roundStartTimestamp: Date.parse(bootstrap.session.started_at),
     hasPlayedFullSlipSealInSession: false,
@@ -106,6 +114,8 @@ function freshBootstrap() {
 
 export default function App() {
   const [bootstrap, setBootstrap] = useState<RoundTwoBootstrap | null>(null);
+  // Authoritative team identity for the default signature (never typed by hand).
+  const teamName = useOptionalCompetition()?.me.team?.name?.trim() ?? "";
   const [gameState, setGameState] = useState<GameState>(
     null as unknown as GameState,
   );
@@ -270,15 +280,20 @@ export default function App() {
               : sealed
                 ? sealed.durationMonths
                 : value.durationMonths;
+            // Rejected loans carry the team's own classification as well.
             const compliance = sealed?.complianceStamp ?? value.complianceStamp;
             const rateConfirmed = rejected
               ? false
               : Boolean(
                   value.savedSlipRecord?.rateConfirmed ?? value.rateLocked,
                 );
-            const attestation = String(
-              value.savedSlipRecord?.signature ?? value.signature ?? "",
-            ).trim();
+            // Custom signature if the team typed one, otherwise the team name.
+            // Empty only when no team name is known; the server then signs with
+            // the authenticated team's own name.
+            const attestation =
+              String(
+                value.savedSlipRecord?.signature ?? value.signature ?? "",
+              ).trim() || teamName;
             return {
               borrower_id: borrower.id,
               rejected,
@@ -298,6 +313,9 @@ export default function App() {
                 })),
               evidence_pins: value.pinnedDocIds,
               attestation,
+              justification: String(
+                value.savedSlipRecord?.justification ?? value.justification ?? "",
+              ).trim(),
               saved: value.slipSaved,
             };
           });
@@ -333,7 +351,7 @@ export default function App() {
           if (mountedRef.current) setSaveError("");
           return saved;
     },
-    [borrowers, bootstrap?.scenario.content_version],
+    [borrowers, bootstrap?.scenario.content_version, teamName],
   );
 
   /**
@@ -852,6 +870,27 @@ export default function App() {
           [bId]: {
             ...bState,
             isRejected: rejected,
+            complianceBeforeReject: null,
+            lastDraftSavedAt: nowHHMM,
+            hasUnsavedChanges: bState.slipSaved ? true : false,
+          },
+        },
+      };
+    });
+  };
+
+  const handleUpdateJustification = (text: string) => {
+    const nowHHMM = getCurrentHHMM();
+    setGameState((prev) => {
+      const bId = prev.activeBorrowerId;
+      const bState = prev.borrowers[bId];
+      return {
+        ...prev,
+        borrowers: {
+          ...prev.borrowers,
+          [bId]: {
+            ...bState,
+            justification: text,
             lastDraftSavedAt: nowHHMM,
             hasUnsavedChanges: bState.slipSaved ? true : false,
           },
@@ -932,7 +971,8 @@ export default function App() {
               duration: bState.isRejected ? null : bState.durationMonths,
               allocation: allocNum,
               rejected: bState.isRejected,
-              signature: bState.signature,
+              signature: bState.signature.trim() || teamName,
+              justification: (bState.justification ?? "").trim(),
               savedAt: nowHHMM,
             },
           },
@@ -966,30 +1006,6 @@ export default function App() {
     }));
   };
 
-  const handleInvestigationAnswer = (
-    borrowerId: string,
-    questionId: string,
-    value: string,
-  ) => {
-    setGameState((prev) => {
-      const borrowerState = prev.borrowers[borrowerId];
-      if (!borrowerState) return prev;
-      return {
-        ...prev,
-        borrowers: {
-          ...prev.borrowers,
-          [borrowerId]: {
-            ...borrowerState,
-            investigationAnswers: {
-              ...(borrowerState.investigationAnswers ?? {}),
-              [questionId]: value,
-            },
-          },
-        },
-      };
-    });
-  };
-
   const handleSealPortfolio = async () => {
     if (sealingRef.current || gameState.portfolioSealed) return false;
     sealingRef.current = true;
@@ -1012,19 +1028,13 @@ export default function App() {
         }
         const rejected = sealed.status === "Rejected";
         const compliance = sealed.complianceStamp ?? value.complianceStamp;
-        const attestation = String(
-          value.savedSlipRecord?.signature ?? value.signature ?? "",
-        ).trim();
         const rateConfirmed = rejected
           ? true
           : Boolean(value.savedSlipRecord?.rateConfirmed ?? value.rateLocked);
-        if (!compliance) {
+        if (!rejected && !compliance) {
           preflight.push(
             `${borrower.fullName}: compliance assessment is required.`,
           );
-        }
-        if (!attestation) {
-          preflight.push(`${borrower.fullName}: team attestation is required.`);
         }
         if (!rejected && !rateConfirmed) {
           preflight.push(
@@ -1232,10 +1242,6 @@ export default function App() {
     }
   };
 
-  const handleResetDemo = () => {
-    window.location.reload();
-  };
-
   return (
     <div
       className={`round-two-replacement h-[100svh] w-full min-w-0 overflow-hidden flex flex-col bg-[#1C130E] text-[#F4EFE6] ${
@@ -1251,22 +1257,6 @@ export default function App() {
         serverNow={bootstrap.session.server_now}
         onBackToCouncil={handleBackToCouncil}
         onSelectBorrowerTab={handleSelectBorrowerTab}
-        onOpenTreasury={() =>
-          setGameState((prev) => ({ ...prev, screen: "treasury" }))
-        }
-        onToggleSound={() =>
-          setGameState((prev) => ({
-            ...prev,
-            soundEnabled: !prev.soundEnabled,
-          }))
-        }
-        onToggleReducedMotion={() =>
-          setGameState((prev) => ({
-            ...prev,
-            reducedMotion: !prev.reducedMotion,
-          }))
-        }
-        onResetDemo={handleResetDemo}
         onJumpToDossierTab={handleSelectDossierTab}
       />
 
@@ -1318,23 +1308,6 @@ export default function App() {
             />
           )}
         {gameState.screen === "borrower_workspace" &&
-          gameState.activeBorrowerTab === "investigation" && (
-            <InvestigationQuestionsScreen
-              key={activeBorrower.id}
-              borrower={activeBorrower}
-              questions={(
-                bootstrap.scenario.public_content.investigation_question_bank ??
-                []
-              ).filter((question) => question.borrower_id === activeBorrower.id)}
-              answers={activeBorrowerState.investigationAnswers ?? {}}
-              onChangeAnswer={handleInvestigationAnswer}
-              onOpenDossier={() => handleSelectBorrowerTab("dossier")}
-              onOpenDecisionSlip={() =>
-                handleSelectBorrowerTab("decision_slip")
-              }
-            />
-          )}
-        {gameState.screen === "borrower_workspace" &&
           gameState.activeBorrowerTab === "map" && (
             <MaraudersMapScreen
               key={activeBorrower.id}
@@ -1354,6 +1327,7 @@ export default function App() {
         {gameState.screen === "borrower_workspace" &&
           gameState.activeBorrowerTab === "decision_slip" && (
             <DecisionSlipScreen
+              defaultSignature={teamName}
               key={activeBorrower.id}
               borrower={activeBorrower}
               borrowers={borrowers}
@@ -1376,6 +1350,7 @@ export default function App() {
               onUpdateAllocation={handleUpdateAllocation}
               onToggleReject={handleToggleReject}
               onUpdateSignature={handleUpdateSignature}
+              onUpdateJustification={handleUpdateJustification}
               onSaveSlip={handleSaveSlip}
               onBackToCouncil={handleBackToCouncil}
               soundEnabled={gameState.soundEnabled}

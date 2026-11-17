@@ -6,7 +6,10 @@ export type ScreenMode =
   | 'borrower_workspace'
   | 'treasury';
 
-export type BorrowerTab = 'dossier' | 'investigation' | 'map' | 'decision_slip';
+export type BorrowerTab = 'dossier' | 'map' | 'decision_slip';
+
+/** The only borrower views in Round 2 (the investigation-questions module was retired). */
+export const BORROWER_TABS: readonly BorrowerTab[] = ['dossier', 'map', 'decision_slip'];
 
 export type ComplianceStampOption =
   | 'Eligible under the published policy'
@@ -55,6 +58,8 @@ export interface SavedSlipRecord {
   allocation: number;
   rejected: boolean;
   signature: string;
+  /** Written basis for the decision, as sealed. */
+  justification?: string;
   savedAt: string;
 }
 
@@ -81,8 +86,6 @@ export interface BorrowerWorkspaceState {
   citedDocs: Record<string, CitedDocumentEntry>;
   /** Revealed node IDs on the Marauder's Map (starts with only the borrower node) */
   revealedMapNodeIds: string[];
-  /** Team-authored investigation responses persisted in the official draft. */
-  investigationAnswers: Record<string, string>;
   /** Left Page: 8 manual calculation fields (string so empty is distinct from 0) */
   calculations: ManualCalculations;
   /** Left Page: Per-line "Recheck later" flags toggled by the team */
@@ -99,6 +102,10 @@ export interface BorrowerWorkspaceState {
   allocationInput: string;
   /** Whether "Reject this loan" is confirmed */
   isRejected: boolean;
+  /** Legacy: compliance choice restored on Undo Reject. Compliance is now chosen freely when rejecting. */
+  complianceBeforeReject?: ComplianceStampOption | null;
+  /** Required written justification: the evidence behind the amount (or the rejection). */
+  justification: string;
   /** Team investigator signature on the Decision Slip */
   signature: string;
   /** HH:MM timestamp of the most recent draft autosave for this borrower */
@@ -176,7 +183,6 @@ export function createInitialBorrowerState(
     pinnedDocIds: [],
     citedDocs: {},
     revealedMapNodeIds: [firstNodeId],
-    investigationAnswers: {},
     calculations: createInitialCalculations(),
     recheckFlags: createInitialRecheckFlags(),
     complianceStamp: null,
@@ -185,6 +191,7 @@ export function createInitialBorrowerState(
     durationMonths: null,
     allocationInput: '',
     isRejected: false,
+    justification: '',
     signature: '',
     lastDraftSavedAt: null,
     hasUnsavedChanges: false,
@@ -237,7 +244,6 @@ export function getBorrowerReviewStatus(bState: BorrowerWorkspaceState): Treasur
     hasCalc ||
     hasFlag ||
     bState.pinnedDocIds.length > 0 ||
-    Object.values(bState.investigationAnswers ?? {}).some((value) => value.trim() !== '') ||
     bState.complianceStamp !== null ||
     bState.ratePercent !== null ||
     bState.durationMonths !== null ||

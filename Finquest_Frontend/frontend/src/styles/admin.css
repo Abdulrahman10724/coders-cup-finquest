@@ -28,36 +28,343 @@
 .unified-reason-inline input{min-width:210px;padding:5px 9px;background:#0f1319;border:1px solid rgba(212,175,55,.24);color:#f5f1e8;border-radius:4px}
 .quick-round-card.is-current{border-color:#d4af37!important;box-shadow:0 0 0 1px rgba(212,175,55,.35),0 10px 28px rgba(0,0,0,.4)}
 
-.sovereign-scoreboard-shell{display:grid;gap:16px}
-.sovereign-title-banner{text-align:center;padding:8px 0 4px}
-.sovereign-kicker{color:#d4af37;font-family:var(--font-display),Georgia,serif;letter-spacing:.2em;font-size:12px;margin:0}
-.sovereign-title-banner h1{font-family:var(--font-display),Georgia,serif;font-size:clamp(1.5rem,2.6vw,2.15rem);letter-spacing:.12em;color:#f6e7c1;margin:6px 0 4px}
-.sovereign-title-banner span{font-size:10px;letter-spacing:.18em;color:#b8aa8e;text-transform:uppercase}
-.sovereign-toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-.sovereign-search{display:inline-flex;align-items:center;gap:8px;background:#12161d;border:1px solid rgba(212,175,55,.28);padding:6px 12px;border-radius:5px;min-width:260px}
-.sovereign-search input{background:transparent;border:none;color:#f5f1e8;outline:none;width:100%;font-size:12px}
-.sovereign-toolbar-actions{display:inline-flex;align-items:center;gap:8px}
-.sovereign-sync-time{font-size:11px;color:#9ca3af;margin-right:4px}
-.sovereign-toolbar-actions button{border:1px solid rgba(212,175,55,.32);background:#161a22;color:#efe3c6;padding:6px 12px;border-radius:4px;display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer}
+@keyframes sovereignRowReveal{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes livePulseDot{0%,100%{transform:scale(1);opacity:1;box-shadow:0 0 0 0 rgba(85,197,122,.55)}60%{transform:scale(1.15);opacity:.85;box-shadow:0 0 0 6px rgba(85,197,122,0)}}
+@keyframes scoreFlashPulse{0%{box-shadow:inset 0 0 24px rgba(255,220,115,.55);background:rgba(212,175,55,.24)}100%{box-shadow:none;background:transparent}}
 
-.sovereign-parchment-frame{background:linear-gradient(180deg,#e4d5b7 0%,#d8c49e 50%,#cbb389 100%);border:3px solid #8c6b32;box-shadow:inset 0 0 0 2px #4c3716,0 18px 42px rgba(0,0,0,.55);border-radius:8px;padding:18px 20px 14px;color:#24190b}
+.sovereign-scoreboard-shell{display:grid;gap:14px;position:relative}
+.sovereign-toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 16px;background:linear-gradient(135deg,#0d131d,#080c13);border:1px solid rgba(212,175,55,.32);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.sovereign-search{display:inline-flex;align-items:center;gap:9px;background:#06090f;border:1px solid rgba(212,175,55,.32);padding:7px 12px;border-radius:6px;min-width:240px}
+.sovereign-search svg{color:#d4af37;flex-shrink:0}
+.sovereign-search input{background:transparent;border:none;color:#f5f1e8;outline:none;width:100%;font-size:12.5px}
+.sovereign-arrange-group{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px}
+.sovereign-arrange-label{font-family:"Cinzel",Georgia,serif;font-size:10.5px;color:#b89b5e;letter-spacing:.14em;margin-right:4px}
+.sovereign-arrange-btn{padding:6px 11px;border-radius:5px;font-family:"Marcellus SC",Georgia,serif;font-size:12px;letter-spacing:.06em;cursor:pointer;background:#101724;border:1px solid rgba(212,175,55,.22);color:#9fb0c7;transition:all 150ms ease}
+.sovereign-arrange-btn:hover{border-color:#e5be64;color:#fff0c2}
+.sovereign-arrange-btn.is-active{background:linear-gradient(180deg,#2b483d 0%,#182d26 100%);border-color:#e5be64;color:#ffefb8;font-weight:700;box-shadow:0 0 12px rgba(212,175,55,.25)}
+.sovereign-toolbar-actions{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;margin-left:auto}
+.sovereign-live-badge{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:rgba(16,185,129,.14);border:1px solid rgba(52,211,153,.35);color:#86efac;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:10.5px;letter-spacing:.08em}
+.sovereign-live-dot{width:7px;height:7px;border-radius:999px;background:#34d399;animation:livePulseDot 1.8s ease-in-out infinite}
+.sovereign-toolbar-actions button{border:1px solid rgba(212,175,55,.35);background:#121a26;color:#f3e5c0;padding:7px 12px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;transition:all 150ms ease}
+.sovereign-toolbar-actions button:hover:not(:disabled){border-color:#ffe49c;background:#1b2638;transform:translateY(-1px)}
+.sovereign-fullscreen-btn{background:linear-gradient(180deg,#c89c3d 0%,#8c651c 100%)!important;border-color:#ffe49c!important;color:#140d03!important;font-weight:700!important}
+
+/* Main Stage — Exact Dungeon Stone & Lanterns Artwork Background (ZERO BLUR) */
+.sovereign-board-stage{
+  position:relative;
+  background-color:#0b1017;
+  background-image:url('/assets/sovereign-leaderboard-bg.jpg');
+  background-position:center top;
+  background-size:cover;
+  background-repeat:no-repeat;
+  border:1px solid rgba(212,175,55,.38);
+  border-radius:10px;
+  padding:22px clamp(18px,3.5vw,54px) 22px;
+  box-shadow:0 24px 64px rgba(0,0,0,.78);
+  backdrop-filter:none;
+  filter:none;
+}
+.sovereign-board-stage:fullscreen,
+.sovereign-board-stage.is-fullscreen{
+  position:fixed;
+  inset:0;
+  z-index:9999;
+  width:100vw;
+  height:100vh;
+  max-width:none;
+  border-radius:0;
+  border:none;
+  overflow-y:auto;
+  background-attachment:scroll;
+  padding:24px clamp(24px,4.5vw,76px) 28px;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-start;
+}
+.sovereign-fullscreen-controls{
+  display:flex;
+  justify-content:flex-end;
+  align-items:center;
+  gap:10px;
+  margin-bottom:6px;
+}
+.sovereign-fullscreen-exit{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:7px 14px;
+  border-radius:6px;
+  background:rgba(10,15,22,.9);
+  border:1px solid #d9b252;
+  color:#f9e6ac;
+  font-family:"Cinzel",Georgia,serif;
+  font-size:11.5px;
+  font-weight:700;
+  letter-spacing:.08em;
+  cursor:pointer;
+}
+.sovereign-fullscreen-exit:hover{background:#231b0e;color:#fff}
+
+/* Top Crest + Verdigris & Gold Leaderboard Title Banner */
+.sovereign-hero-header{text-align:center;display:grid;justify-items:center;gap:6px;margin-bottom:16px}
+.sovereign-kicker{
+  margin:0;
+  font-family:"Cinzel",Georgia,serif;
+  font-weight:700;
+  font-size:clamp(.78rem,1.15vw,1rem);
+  letter-spacing:.18em;
+  color:#ecc76e;
+  text-shadow:0 2px 6px rgba(0,0,0,.95);
+}
+.sovereign-banner-row{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  position:relative;
+  max-width:100%;
+}
+.sovereign-shield-svg{
+  width:clamp(54px,5.2vw,76px);
+  height:auto;
+  margin-right:-16px;
+  z-index:3;
+  filter:drop-shadow(0 6px 14px rgba(0,0,0,.9));
+}
+.sovereign-title-plaque{
+  position:relative;
+  z-index:2;
+  padding:9px clamp(20px,3vw,42px) 9px clamp(28px,3.2vw,46px);
+  background:linear-gradient(180deg,#406558 0%,#2b4a40 52%,#1d342c 100%);
+  border:2.5px solid #d9b155;
+  box-shadow:inset 0 1px 0 rgba(255,244,205,.4),inset 0 -2px 6px rgba(0,0,0,.55),0 10px 26px rgba(0,0,0,.85);
+  border-radius:8px 34px 34px 8px;
+}
+.sovereign-title-plaque h1{
+  margin:0;
+  font-family:"Cinzel Decorative","Cinzel",Georgia,serif;
+  font-weight:900;
+  font-size:clamp(1.25rem,2.45vw,2.1rem);
+  letter-spacing:.08em;
+  color:#f7df94;
+  text-shadow:0 2px 3px rgba(0,0,0,.9),0 0 18px rgba(212,175,55,.28);
+  white-space:nowrap;
+}
+.sovereign-subribbon{
+  margin-top:-2px;
+  padding:4px 26px;
+  background:linear-gradient(180deg,#1f262d 0%,#12161b 100%);
+  border:1.5px solid #9e7e3c;
+  border-radius:3px;
+  box-shadow:0 6px 14px rgba(0,0,0,.8);
+}
+.sovereign-subribbon span{
+  font-family:"Cinzel",Georgia,serif;
+  font-weight:700;
+  font-size:10.5px;
+  letter-spacing:.18em;
+  color:#e9cd83;
+}
+
+/* Ornate Baroque Gold Filigree Frame */
+.sovereign-ornate-frame{
+  position:relative;
+  padding:14px;
+  background:linear-gradient(145deg,#8a6623 0%,#d7b058 18%,#6a4d16 42%,#caa148 68%,#4a350f 100%);
+  border:2px solid #2b1d07;
+  border-radius:8px;
+  box-shadow:inset 0 0 0 2px #f2d586,inset 0 0 14px rgba(0,0,0,.65),0 22px 52px rgba(0,0,0,.88);
+}
+.sovereign-corner{position:absolute;width:46px;height:46px;z-index:4;pointer-events:none;filter:drop-shadow(0 2px 4px rgba(0,0,0,.8))}
+.sovereign-corner-tl{top:-4px;left:-4px}
+.sovereign-corner-tr{top:-4px;right:-4px;transform:scaleX(-1)}
+.sovereign-corner-bl{bottom:-4px;left:-4px;transform:scaleY(-1)}
+.sovereign-corner-br{bottom:-4px;right:-4px;transform:scale(-1,-1)}
+.sovereign-crest-divider{display:block;width:190px;height:26px;margin:-18px auto 2px;position:relative;z-index:4;pointer-events:none}
+.sovereign-crest-bottom{margin:2px auto -18px;transform:scaleY(-1)}
+
+/* Crisp Unblurred Dark Obsidian-Navy Table Well */
+.sovereign-ledger-well{
+  background:linear-gradient(180deg,#0c131d 0%,#080d14 50%,#070b10 100%);
+  border:2px solid #96722b;
+  box-shadow:inset 0 0 24px rgba(0,0,0,.85);
+}
 .sovereign-table-scroll{overflow-x:auto}
-.sovereign-table{width:100%;border-collapse:separate;border-spacing:10px 8px}
-.sovereign-table thead th{padding:0;border:none;vertical-align:bottom}
-.sovereign-brass-header{background:linear-gradient(180deg,#cbb07a 0%,#9e7c40 52%,#7a5c28 100%);border:2px solid #4a3514;border-radius:18px;padding:10px 14px;text-align:center;color:#1b1206;font-family:var(--font-display),Georgia,serif;font-weight:800;font-size:12px;letter-spacing:.08em;box-shadow:inset 0 1px 0 rgba(255,244,214,.65),0 3px 6px rgba(0,0,0,.22)}
-.sovereign-brass-header small{display:block;font-size:10px;letter-spacing:.09em;color:#2a1c09;margin-top:2px;font-weight:700}
-.sovereign-col-team{width:32%;min-width:220px}
-.sovereign-col-total{width:20%;min-width:130px}
-.sovereign-col-score{width:16%;min-width:120px}
-.sovereign-total-cell{background:rgba(212,175,55,.18);border-bottom:1.5px solid #d4af37}
-.sovereign-total-cell .is-total-scored{color:#3a2705;font-size:16px;font-weight:900;letter-spacing:.04em}
-.sovereign-team-cell{padding:0;border:none}
-.sovereign-team-plaque{display:flex;align-items:center;gap:10px;background:linear-gradient(90deg,#251d13 0%,#3a2c1b 85%,#2a1f12 100%);border:1.5px solid #8e6d35;border-radius:4px 18px 18px 4px;padding:9px 14px;color:#f6e7c1;box-shadow:0 2px 5px rgba(0,0,0,.25)}
-.sovereign-rank-diamond{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#d4af37;font-weight:700}
-.sovereign-team-name{font-family:var(--font-display),Georgia,serif;font-weight:700;font-size:12.5px;letter-spacing:.07em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sovereign-team-total{margin-left:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#e6c677;font-weight:700;white-space:nowrap}
-.sovereign-score-cell{padding:8px 16px;text-align:right;border-bottom:1.5px solid rgba(92,66,28,.42);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;font-weight:800;color:#231709;background:rgba(255,248,231,.32);border-radius:4px}
-.sovereign-score-cell .is-pending{color:#6e5837;letter-spacing:.12em;font-weight:700}
-.sovereign-score-cell .is-scored{color:#1c1206;font-size:16px}
-.sovereign-empty-row{text-align:center;padding:24px;color:#4f3b1d;font-weight:600}
-.sovereign-frame-footer{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:8px;border-top:1.5px solid rgba(92,66,28,.45);font-size:10.5px;font-weight:800;letter-spacing:.12em;color:#3a2810}
+.sovereign-table{width:100%;border-collapse:collapse}
+.sovereign-table thead th{
+  background:linear-gradient(180deg,#16202e 0%,#0d141e 100%);
+  border-bottom:2px solid #b68c38;
+  border-right:1.5px solid rgba(190,149,64,.65);
+  padding:11px 10px;
+  text-align:center;
+  vertical-align:middle;
+  cursor:pointer;
+}
+.sovereign-table thead th:last-child{border-right:none}
+.sovereign-col-head{
+  font-family:"Cinzel Decorative","Cinzel",Georgia,serif;
+  font-weight:700;
+  font-size:12.5px;
+  letter-spacing:.1em;
+  color:#f2d484;
+  text-shadow:0 1px 2px rgba(0,0,0,.95);
+}
+.sovereign-col-head.is-active-col{color:#fff0be}
+.sovereign-col-head small{
+  display:block;
+  margin-top:3px;
+  font-family:"Cinzel",Georgia,serif;
+  font-weight:600;
+  font-size:10px;
+  letter-spacing:.11em;
+  color:#dbc07a;
+}
+.sovereign-col-rank{width:76px;min-width:68px}
+.sovereign-col-team{width:34%;min-width:220px}
+.sovereign-col-score{width:20%;min-width:165px}
+
+.sovereign-row{
+  border-bottom:1px solid rgba(182,140,56,.34);
+  animation:sovereignRowReveal 260ms ease both;
+  transition:background 140ms ease;
+}
+.sovereign-row:last-child{border-bottom:none}
+.sovereign-row:nth-child(even){background:rgba(255,255,255,.018)}
+.sovereign-row:hover{background:rgba(212,175,55,.09)}
+.sovereign-row.is-flash-updated{animation:scoreFlashPulse 1.8s ease-out}
+.sovereign-row.is-rank-1{background:rgba(212,175,55,.08)}
+
+.sovereign-row td{
+  padding:8px 12px;
+  border-right:1.5px solid rgba(182,140,56,.52);
+  vertical-align:middle;
+}
+.sovereign-row td:last-child{border-right:none}
+
+.sovereign-rank-cell{text-align:center}
+.sovereign-rank-num{
+  font-family:"Cormorant Garamond","Cinzel",Georgia,serif;
+  font-size:19px;
+  font-weight:700;
+  color:#f0d284;
+  letter-spacing:.06em;
+}
+.sovereign-row.is-rank-1 .sovereign-rank-num{color:#ffe592;text-shadow:0 0 10px rgba(255,220,110,.45)}
+
+.sovereign-team-cell{padding:7px 14px}
+.sovereign-team-box{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-height:34px;
+  padding:5px 12px;
+  border:1.5px solid #b58d3b;
+  border-radius:4px;
+  background:#090e15;
+  box-shadow:inset 0 0 8px rgba(0,0,0,.75);
+}
+.sovereign-row.is-rank-1 .sovereign-team-box{border-color:#f6d57a;background:#10151d}
+.sovereign-row.is-rank-2 .sovereign-team-box{border-color:#cbd5e1}
+.sovereign-row.is-rank-3 .sovereign-team-box{border-color:#d8975f}
+.sovereign-team-name{
+  font-family:"Cormorant Unicase","Cinzel",Georgia,serif;
+  font-weight:700;
+  font-size:14.5px;
+  letter-spacing:.05em;
+  color:#f7ecc7;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.sovereign-team-login{
+  font-family:"JetBrains Mono",ui-monospace,monospace;
+  font-size:10.5px;
+  color:#94a3b8;
+  white-space:nowrap;
+}
+
+.sovereign-score-cell{text-align:center}
+.sovereign-bracket-score{
+  display:inline-flex;
+  align-items:baseline;
+  justify-content:center;
+  gap:6px;
+  font-variant-numeric:tabular-nums;
+}
+.sovereign-bracket{
+  font-family:"Cormorant Garamond",Georgia,serif;
+  font-size:21px;
+  font-weight:600;
+  color:#caa14b;
+  line-height:1;
+}
+.sovereign-val{
+  min-width:64px;
+  text-align:center;
+  font-family:"JetBrains Mono",ui-monospace,monospace;
+  font-size:14.5px;
+  font-weight:700;
+}
+.sovereign-val.is-scored{color:#ffe79e}
+.sovereign-val.is-pending{color:#6f7d90;letter-spacing:.12em}
+.sovereign-pts{
+  font-family:"Cormorant Garamond","Cinzel",Georgia,serif;
+  font-size:16px;
+  font-weight:700;
+  color:#dec079;
+}
+
+.sovereign-empty-row{
+  text-align:center;
+  padding:32px;
+  color:#d9bf7a;
+  font-family:"Cinzel",Georgia,serif;
+  font-size:13px;
+  letter-spacing:.1em;
+}
+
+/* Bottom Riveted Brushed-Steel Plaque + Tracking Status */
+.sovereign-stage-footer{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-top:16px;
+}
+.sovereign-iron-plaque{
+  display:inline-flex;
+  align-items:center;
+  gap:12px;
+  padding:7px 14px;
+  background:linear-gradient(180deg,#5b616a 0%,#3a3f47 50%,#262a30 100%);
+  border:1.5px solid #8c939e;
+  border-radius:5px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 14px rgba(0,0,0,.8);
+  font-family:"Cinzel",Georgia,serif;
+  font-weight:800;
+  font-size:10.5px;
+  letter-spacing:.09em;
+  color:#111418;
+}
+.sovereign-rivet{
+  width:7px;
+  height:7px;
+  border-radius:999px;
+  background:radial-gradient(circle at 30% 30%,#cbd5e1,#475569);
+  border:1px solid #1e293b;
+}
+.sovereign-status-readout{
+  font-family:"Cinzel",Georgia,serif;
+  font-weight:700;
+  font-size:11.5px;
+  letter-spacing:.12em;
+  color:#e5bd66;
+  text-shadow:0 2px 5px rgba(0,0,0,.95);
+}
+
+@media(max-width:760px){
+  .sovereign-title-plaque h1{white-space:normal;font-size:1.15rem}
+  .sovereign-shield-svg{width:46px;margin-right:-10px}
+}
+@media(prefers-reduced-motion:reduce){.sovereign-live-dot,.sovereign-row{animation:none!important}}

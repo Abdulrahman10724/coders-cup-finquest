@@ -109,7 +109,7 @@ class AdminRepository:
         params.extend([limit, offset])
         return self.connection.execute(
             f"""with matched_teams as (
-                   select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status
+                   select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,a.issued_password_enc
                    from public.teams t left join private.team_login_accounts a on a.team_id=t.id
                    {where} order by t.created_at desc limit %s offset %s
                 ),
@@ -154,7 +154,7 @@ class AdminRepository:
                    where gs.team_id in (select id from matched_teams)
                    group by gs.team_id
                 )
-                select mt.id,mt.name,mt.status,mt.created_at,mt.login_id,mt.login_status,
+                select mt.id,mt.name,mt.status,mt.created_at,mt.login_id,mt.login_status,mt.issued_password_enc,
                        ros.captain,ros.captain_email,coalesce(ros.member_count,0)::int member_count,
                        case when r1s.team_id is not null then 'submitted'
                             when r1d.team_id is not null then 'in_progress'
@@ -178,7 +178,7 @@ class AdminRepository:
     def team_detail(self, team_id: UUID) -> dict:
         self.require("teams.read" if self.role == "support" else "teams.write")
         team = self.connection.execute(
-            """select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,a.issued_at,a.rotated_at
+            """select t.id,t.name,t.status,t.created_at,a.login_id,a.status login_status,a.issued_at,a.rotated_at,a.issued_password_enc
                from public.teams t left join private.team_login_accounts a on a.team_id=t.id where t.id=%s""",
             (team_id,),
         ).fetchone()
@@ -209,20 +209,29 @@ class AdminRepository:
                        {"previous_status": current["status"], "status": status, "reason": reason})
         return row
 
-    def create_team(self, *, name: str, login_id: str, auth_user_id: UUID, members: list[dict]) -> dict:
+    def create_team(
+        self,
+        *,
+        name: str,
+        login_id: str,
+        auth_user_id: UUID,
+        members: list[dict],
+        issued_password_enc: str | None = None,
+    ) -> dict:
         self.require("teams.write")
         try:
             team = self.connection.execute(
                 "insert into public.teams(name) values(%s) returning *", (name,)
             ).fetchone()
             self.connection.execute(
-                """insert into private.team_login_accounts(team_id,auth_user_id,login_id,issued_by)
-                   values(%s,%s,%s,%s)
+                """insert into private.team_login_accounts(team_id,auth_user_id,login_id,issued_by,issued_password_enc)
+                   values(%s,%s,%s,%s,%s)
                    on conflict (login_id) do update set
                        team_id = excluded.team_id,
                        auth_user_id = excluded.auth_user_id,
-                       issued_by = excluded.issued_by""",
-                (team["id"], auth_user_id, login_id, self.user.id),
+                       issued_by = excluded.issued_by,
+                       issued_password_enc = coalesce(excluded.issued_password_enc, private.team_login_accounts.issued_password_enc)""",
+                (team["id"], auth_user_id, login_id, self.user.id, issued_password_enc),
             )
             self.connection.execute(
                 """insert into public.team_members(team_id,user_id,role)
@@ -446,11 +455,12 @@ class AdminRepository:
             raise HTTPException(404, "This team does not have a managed shared login.")
         return row
 
-    def credential_rotated(self, team_id: UUID) -> dict:
+    def credential_rotated(self, team_id: UUID, issued_password_enc: str | None = None) -> dict:
         self.require("credentials.write")
         account = self.credential_account(team_id, lock=True)
         self.connection.execute(
-            "update private.team_login_accounts set rotated_at=now(),status='active' where team_id=%s", (team_id,),
+            "update private.team_login_accounts set rotated_at=now(),status='active',issued_password_enc=coalesce(%s,issued_password_enc) where team_id=%s",
+            (issued_password_enc, team_id),
         )
         self.audit("admin.credentials.rotated", "team", team_id, {"login_id": account["login_id"]})
         return account
@@ -629,6 +639,8 @@ class AdminRepository:
              row["revision"], updated["revision"], extension_minutes * 60 if extension_minutes else None, self.user.id, reason),
         )
         self.audit(f"admin.round.{action}", "round", round_id, {"reason": reason, "revision": updated["revision"], "extension_minutes": extension_minutes})
+        from app.repositories.competition import invalidate_timers_cache
+        invalidate_timers_cache()
         return next(item for item in self.round_controls() if item["round_id"] == round_id)
 
     def _compute_global_deadline(
@@ -759,6 +771,22 @@ class AdminRepository:
             raise HTTPException(404, "Competition rounds are not configured.")
 
         current = self.competition_timer(duration_minutes=duration_minutes)
+        if duration_minutes == 120 and current.get("active_round_id"):
+            try:
+                sched_row = self.connection.execute(
+                    """select sr.allocated_minutes
+                       from public.competition_schedule_rounds sr
+                       join public.competition_schedules s on s.id = sr.schedule_id
+                       where s.status = 'published' and sr.round_id = %s
+                       order by s.published_at desc nulls last, s.updated_at desc nulls last
+                       limit 1""",
+                    (current["active_round_id"],),
+                ).fetchone()
+                if sched_row and sched_row.get("allocated_minutes"):
+                    duration_minutes = int(sched_row["allocated_minutes"])
+                    current = self.competition_timer(duration_minutes=duration_minutes)
+            except Exception:
+                pass
         if expected_revision is not None and expected_revision > 0 and expected_revision != current["revision"]:
             raise HTTPException(409, "Competition timer changed in another admin session. Refresh and retry.")
 
@@ -907,6 +935,8 @@ class AdminRepository:
                 )
 
         self._sync_round2_session_deadlines(effective_deadline)
+        from app.repositories.competition import invalidate_timers_cache
+        invalidate_timers_cache()
         self.audit(
             f"admin.competition_timer.{action}",
             "competition_timer",
@@ -1069,7 +1099,10 @@ class AdminRepository:
                     select distinct on (s.team_id)
                            s.team_id, s.id as submission_id, s.structured_answer, s.code,
                            er.automated_score::numeric as eval_score,
-                           coalesce((select jsonb_agg(jsonb_build_object('original_filename', sf.original_filename))
+                           coalesce((select jsonb_agg(jsonb_build_object(
+                                         'original_filename', sf.original_filename,
+                                         'size_bytes', sf.size_bytes
+                                     ))
                                      from public.submission_files sf where sf.submission_id = s.id), '[]'::jsonb) as files
                     from public.submissions s
                     join public.challenges c on c.id = s.challenge_id
@@ -1150,7 +1183,8 @@ class AdminRepository:
                 r1_score = round(float(row["r1_eval_score"]), 2)
             elif row["r1_sub_id"] is not None:
                 computed_r1, _ = compute_round1_evaluation(
-                    row["r1_structured"] or {}, row["r1_code"], row["r1_files"] or []
+                    row["r1_structured"] or {}, row["r1_code"], row["r1_files"] or [],
+                    remaining_seconds=0.0,
                 )
                 r1_score = round(float(computed_r1), 2)
             elif row["r1_comp_score"] is not None and not row["r1_is_placeholder"]:
@@ -1450,9 +1484,37 @@ class AdminRepository:
         ).fetchall()
         if round1:
             from app.services.evaluator import compute_round1_evaluation
+            r1_ctrl = self.connection.execute(
+                """select r.ends_at, sr.allocated_minutes,
+                          case when rc.started_at is null then r.ends_at
+                               else coalesce(
+                                 r.ends_at,
+                                 rc.started_at + make_interval(mins=>coalesce(sr.allocated_minutes, 120))
+                                   + make_interval(secs=>coalesce(rc.extension_seconds,0)+coalesce(rc.accumulated_pause_seconds,0))
+                               ) end effective_deadline
+                   from public.rounds r
+                   left join public.round_runtime_controls rc on rc.round_id=r.id
+                   left join public.competition_schedules s on s.status='published'
+                   left join public.competition_schedule_rounds sr on sr.schedule_id=s.id and sr.round_id=r.id
+                   where r.sequence=1 limit 1"""
+            ).fetchone()
+            r1_deadline = (r1_ctrl.get("effective_deadline") or r1_ctrl.get("ends_at")) if r1_ctrl else None
+            r1_alloc = float(r1_ctrl.get("allocated_minutes") or 120) * 60.0 if r1_ctrl else 7200.0
             for sub in round1:
                 if sub.get("automated_score") is None:
-                    score, details = compute_round1_evaluation(sub.get("structured_answer") or {}, sub.get("code"), sub.get("files") or [])
+                    sub_time = sub.get("finalized_at") or sub.get("submitted_at")
+                    rem_secs = (
+                        max(0.0, (r1_deadline - sub_time).total_seconds())
+                        if r1_deadline and sub_time
+                        else 0.0
+                    )
+                    score, details = compute_round1_evaluation(
+                        sub.get("structured_answer") or {},
+                        sub.get("code"),
+                        sub.get("files") or [],
+                        remaining_seconds=rem_secs,
+                        allocated_seconds=r1_alloc,
+                    )
                     sub["automated_score"] = score
                     sub["evaluation_details"] = details
                     try:
@@ -1478,7 +1540,9 @@ class AdminRepository:
             if draft1:
                 from app.services.evaluator import compute_round1_evaluation
                 for d in draft1:
-                    live_score, live_details = compute_round1_evaluation(d["structured_answer"], d["code"], d["files"])
+                    live_score, live_details = compute_round1_evaluation(
+                        d["structured_answer"], d["code"], d["files"], remaining_seconds=0.0
+                    )
                     d["automated_score"] = live_score
                     d["evaluation_details"] = live_details
                 round1 = draft1

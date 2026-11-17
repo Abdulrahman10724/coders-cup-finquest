@@ -3,18 +3,23 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_database
 from app.core.security import AuthenticatedUser, get_current_user
-from app.repositories.admin import AdminRepository
+from app.repositories.admin import AdminRepository, ROLE_PERMISSIONS
 from app.schemas.admin import (
-    AdminIdentity, AnnouncementCreate, CompetitionTimerCommand, CredentialIssue, EvaluationWrite,
-    RoundControlCommand, RoundSwitchCommand,
+    AdminIdentity, AnnouncementCreate, CompetitionTimerCommand, CredentialIssue, CredentialResetRequest,
+    EvaluationWrite, RoundControlCommand, RoundSwitchCommand,
     ScheduleWrite, ScoreReconciliationRequest, TeamAdminSummary, TeamCreate, TeamStatusWrite,
 )
-from app.services.credentials import CredentialService, generate_temporary_password
+from app.services.credentials import (
+    CredentialService,
+    decrypt_team_password,
+    encrypt_team_password,
+    generate_temporary_password,
+)
 from app.content.loader import load_content, publication_plan
 from scripts.content import publish as publish_content
 
@@ -48,15 +53,31 @@ def dashboard(repo: AdminRepository = Depends(admin_repository)):
 def teams(
     search: str | None = Query(default=None, max_length=100),
     status: str | None = Query(default=None, pattern="^(active|suspended|archived)$"),
-    limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=200, ge=1, le=500), offset: int = Query(default=0, ge=0),
     repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
 ):
-    return repo.teams(search, status, limit, offset)
+    rows = repo.teams(search, status, limit, offset)
+    can_view_passwords = "credentials.write" in ROLE_PERMISSIONS.get(repo.role, set())
+    for row in rows:
+        enc = row.pop("issued_password_enc", None)
+        row["team_password"] = decrypt_team_password(enc, settings) if can_view_passwords else None
+    return rows
 
 
 @router.get("/teams/{team_id}")
-def team_detail(team_id: UUID, repo: AdminRepository = Depends(admin_repository)):
-    return repo.team_detail(team_id)
+def team_detail(
+    team_id: UUID,
+    repo: AdminRepository = Depends(admin_repository),
+    settings: Settings = Depends(get_settings),
+):
+    detail = repo.team_detail(team_id)
+    enc = detail.pop("issued_password_enc", None)
+    if "credentials.write" in ROLE_PERMISSIONS.get(repo.role, set()):
+        detail["team_password"] = decrypt_team_password(enc, settings)
+    else:
+        detail["team_password"] = None
+    return detail
 
 
 @router.post("/teams/{team_id}/status")
@@ -74,7 +95,7 @@ def create_team(
     password = (
         payload.password.strip()
         if payload.password and payload.password.strip()
-        else payload.login_id
+        else f"{payload.login_id}@2026"
     )
     credentials = CredentialService(settings)
     auth_user_id = credentials.create_team_identity(payload.login_id, password)
@@ -82,6 +103,7 @@ def create_team(
         team = repo.create_team(
             name=payload.name, login_id=payload.login_id, auth_user_id=auth_user_id,
             members=[item.model_dump() for item in payload.members],
+            issued_password_enc=encrypt_team_password(password, settings),
         )
     except Exception:
         credentials.remove_failed_identity(auth_user_id)
@@ -92,14 +114,20 @@ def create_team(
 
 @router.post("/teams/{team_id}/credentials/reset", response_model=CredentialIssue)
 def reset_credentials(
-    team_id: UUID, repo: AdminRepository = Depends(admin_repository),
+    team_id: UUID,
+    payload: CredentialResetRequest | None = Body(default=None),
+    repo: AdminRepository = Depends(admin_repository),
     settings: Settings = Depends(get_settings),
 ):
     repo.require("credentials.write")
     account = repo.credential_account(team_id, lock=True)
-    password = generate_temporary_password()
+    password = (
+        payload.password.strip()
+        if payload and payload.password and payload.password.strip()
+        else generate_temporary_password()
+    )
     CredentialService(settings).rotate_password(account["auth_user_id"], password)
-    repo.credential_rotated(team_id)
+    repo.credential_rotated(team_id, issued_password_enc=encrypt_team_password(password, settings))
     return {"team_id": team_id, "team_name": account["team_name"], "login_id": account["login_id"],
             "temporary_password": password, "login_url": str(settings.participant_login_url)}
 

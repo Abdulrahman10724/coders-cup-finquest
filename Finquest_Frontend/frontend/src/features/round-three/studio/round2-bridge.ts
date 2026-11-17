@@ -118,6 +118,34 @@ export function contractsFromHandoff(handoff: Round2Handoff | null | undefined):
   return contracts;
 }
 
+/**
+ * Day-15 balance: principal + principal x rate/100 x 15/365 (simple interest), the same
+ * rule the Round 3 server uses. Used only when the server's own figure is unavailable.
+ */
+export function day15Balance(principal: number, annualRatePercent: number | null): number {
+  const rate = annualRatePercent ?? 0;
+  const value = principal + (principal * rate * 15) / (100 * 365);
+  return Math.round(value * 10000) / 10000;
+}
+
+/**
+ * Show the Day-15 balance the negotiation actually uses, never the full contractual
+ * repayment. Server figures (from the episodes list) win; otherwise the same formula.
+ */
+export function withDay15Balances(
+  contracts: BorrowerContract[],
+  serverBalances: Record<string, number> | null,
+): BorrowerContract[] {
+  return contracts.map((contract) => {
+    const fromServer = serverBalances?.[contract.slug];
+    const outstanding =
+      typeof fromServer === "number" && Number.isFinite(fromServer) && fromServer > 0
+        ? fromServer
+        : day15Balance(contract.allocatedAmount, contract.annualInterestRate);
+    return { ...contract, outstandingBalance: outstanding };
+  });
+}
+
 export function unlockedSlugsFromContracts(contracts: BorrowerContract[]): string[] {
   return contracts.map((c) => c.slug);
 }

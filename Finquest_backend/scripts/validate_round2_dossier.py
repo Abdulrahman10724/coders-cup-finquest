@@ -16,7 +16,7 @@ CONTENT_ROOT = ROOT / "competition-content"
 def validate() -> dict:
     scenario = next(
         item for item in load_content(CONTENT_ROOT)
-        if item.key == "round-2-treasury-400-test" and item.version == 3
+        if item.key == "round-2-treasury-400-test" and item.version == 4
     )
     documents: list[dict] = []
     application_ids: dict[str, str] = {}
@@ -36,7 +36,7 @@ def validate() -> dict:
             "debt_service_reconciled": True,
         })
 
-    questions = scenario.public["investigation_question_bank"]
+    questions = scenario.public.get("investigation_question_bank", [])
     document_ids = {item["id"] for item in documents}
     if len(documents) != 42 or len(document_ids) != 42:
         raise ValueError("Round 2 must contain 42 unique dossier documents")

@@ -33,6 +33,14 @@ def _missing_relation(exc: BaseException) -> bool:
     )
 
 
+
+def _episode_score_method(calculation) -> str:
+    """Each settled episode keeps the score version it was settled under."""
+    version = calculation.get("score_version") if isinstance(calculation, dict) else None
+    if version == "r3-episode-recovery-v1":
+        return "episode_recovery_vs_best_reachable_ratio_v1"
+    return "episode_immediate_recovery_existing_weights"
+
 class Round3ScoringRepository:
     def __init__(self, connection: psycopg.Connection, user: AuthenticatedUser | None = None):
         self.connection = connection
@@ -244,7 +252,7 @@ class Round3ScoringRepository:
         """Prefer a settled episode's immediate recovery over the older offer-engine score."""
         try:
             episode_rows = self.connection.execute(
-                """select borrower_id, compatibility_score, recovered_amount, current_state
+                """select borrower_id, compatibility_score, recovered_amount, current_state, calculation
                    from public.round3_episode_runs
                    where team_id = %s and current_state = 'SETTLED'""",
                 (team_id,),
@@ -270,7 +278,9 @@ class Round3ScoringRepository:
                 collected_cash=quantize(Decimal(episode["recovered_amount"] or 0)),
                 committed_recovery=quantize(Decimal(0)),
                 status="settled",
-                breakdown={"method": "episode_immediate_recovery_existing_weights"},
+                breakdown={
+                    "method": _episode_score_method(episode.get("calculation")),
+                },
             ))
         return overlaid
 

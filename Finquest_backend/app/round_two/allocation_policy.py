@@ -16,7 +16,7 @@ from app.services.evaluator import ROUND2_SCORING_VERSION
 
 SOFT_PAYMENT_BURDEN_SCORING_VERSIONS = frozenset({ROUND2_SCORING_VERSION})
 SCENARIO_VERSION_UNSUPPORTED_MESSAGE = (
-    f"Round 2 content v3 ({ROUND2_SCORING_VERSION}) must be published by the organizer "
+    f"Round 2 content v4 ({ROUND2_SCORING_VERSION}) must be published by the organizer "
     "before contracts can be sealed. Your saved decisions are kept."
 )
 

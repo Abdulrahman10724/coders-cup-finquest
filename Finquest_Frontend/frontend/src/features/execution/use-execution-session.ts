@@ -56,6 +56,7 @@ export function useExecutionSession(challengeId: string) {
 
   const poll = useCallback(async (executionId: string, token: number, controller: AbortController) => {
     let transientFailures = 0;
+    let pollStep = 0;
     try {
       while (!controller.signal.aborted && generation.current === token) {
         try {
@@ -67,7 +68,10 @@ export function useExecutionSession(challengeId: string) {
             await retrieveResult(current, token, controller.signal);
             return;
           }
-          await delay(current.status === "queued" ? 400 : 250, controller.signal);
+          pollStep += 1;
+          const baseWait = current.status === "queued" ? 400 : 250;
+          const waitMs = Math.min(1_500, Math.round(baseWait * Math.pow(1.35, Math.min(pollStep, 6))));
+          await delay(waitMs, controller.signal);
         } catch (reason) {
           if (controller.signal.aborted || generation.current !== token) return;
           if (reason instanceof ApiError && reason.status === 401) throw reason;

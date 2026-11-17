@@ -1,15 +1,37 @@
+import os
 from pathlib import Path
+import threading
 from typing import Literal
 
 from pydantic import AliasChoices, AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[3]
+_ENV_FILES = (
+    ROOT / ".env",
+    ROOT / "Finquest_backend" / ".env",
+    ROOT / "Finquest_backend" / ".env.local",
+)
+_SETTINGS_ENV_PREFIXES = (
+    "APP_",
+    "SUPABASE_",
+    "PUBLIC_SUPABASE_",
+    "DATABASE_",
+    "ALLOWED_",
+    "PARTICIPANT_",
+    "EXECUTION_",
+    "SANDBOX_",
+    "COMPETITION_",
+    "ROUND_",
+    "AUTH_",
+    "DB_",
+    "WORKBENCH_",
+)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(ROOT / ".env", ROOT / "Finquest_backend" / ".env", ROOT / "Finquest_backend" / ".env.local"),
+        env_file=_ENV_FILES,
         env_file_encoding="utf-8", extra="ignore", populate_by_name=True,
         hide_input_in_errors=True,
     )
@@ -43,7 +65,7 @@ class Settings(BaseSettings):
     execution_lease_seconds: int = Field(default=45, ge=15, le=300)
     execution_heartbeat_seconds: int = Field(default=5, ge=1, le=30)
     execution_poll_seconds: float = Field(default=0.05, ge=0.01, le=30)
-    sandbox_engine: Literal["docker", "local", "auto"] = "auto"
+    sandbox_engine: Literal["docker", "local", "auto"] = "local"
     sandbox_docker_binary: str = "docker"
     sandbox_image: str = "finquest-python-runtime:3.12.8-v1"
     sandbox_docker_runtime: str | None = None
@@ -51,8 +73,11 @@ class Settings(BaseSettings):
     sandbox_staging_root: Path = ROOT / "Finquest_backend" / ".execution-work"
     competition_total_minutes: int = Field(default=120, ge=15, le=720)
     round_access_test_mode: bool = False
-    auth_token_cache_ttl_seconds: int = Field(default=45, ge=0, le=300)
-    db_pool_max_size: int = Field(default=20, ge=2, le=100)
+    auth_token_cache_ttl_seconds: int = Field(default=180, ge=0, le=300)
+    db_pool_max_size: int = Field(default=64, ge=2, le=200)
+    workbench_max_concurrency: int = Field(default=32, ge=1, le=64)
+    workbench_warm_pool_size: int = Field(default=16, ge=0, le=16)
+    workbench_rate_limit_per_minute: int = Field(default=30, ge=5, le=300)
 
     @field_validator("allowed_origins")
     @classmethod
@@ -74,6 +99,39 @@ class Settings(BaseSettings):
         return self
 
 
+_settings_lock = threading.Lock()
+_cached_settings_fingerprint: tuple | None = None
+_cached_settings_instance: Settings | None = None
+
+
+def _compute_settings_fingerprint() -> tuple:
+    file_states = []
+    for path in _ENV_FILES:
+        try:
+            st = path.stat()
+            file_states.append((str(path), st.st_mtime_ns, st.st_size))
+        except OSError:
+            file_states.append((str(path), None, None))
+    env_vars = tuple(
+        sorted(
+            (k, v)
+            for k, v in os.environ.items()
+            if k.startswith(_SETTINGS_ENV_PREFIXES)
+        )
+    )
+    return (tuple(file_states), env_vars)
+
+
 def get_settings() -> Settings:
-    # Not cached: ROUND_ACCESS_TEST_MODE and other .env edits must apply on the next request.
-    return Settings()
+    """Return cached Settings while automatically invalidating on .env or os.environ changes."""
+    global _cached_settings_fingerprint, _cached_settings_instance
+    fingerprint = _compute_settings_fingerprint()
+    if _cached_settings_instance is not None and _cached_settings_fingerprint == fingerprint:
+        return _cached_settings_instance
+    with _settings_lock:
+        if _cached_settings_instance is not None and _cached_settings_fingerprint == fingerprint:
+            return _cached_settings_instance
+        instance = Settings()
+        _cached_settings_fingerprint = fingerprint
+        _cached_settings_instance = instance
+        return instance

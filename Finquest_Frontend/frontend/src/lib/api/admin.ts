@@ -4,6 +4,7 @@ export type AdminRole = "super_admin" | "organizer" | "judge" | "support";
 export interface AdminIdentity { user_id: string; email: string | null; role: AdminRole }
 export interface AdminTeam {
   id: string; name: string; status: string; login_id: string | null; login_status: string | null;
+  team_password?: string | null;
   captain: string | null; captain_email?: string | null; member_count: number; created_at?: string; round_1_status: string; round_2_status: string;
   round_3_status: string; round_1_score?: number | null; last_activity_at: string | null;
 }
@@ -65,13 +66,21 @@ export interface LeaderboardResponse {
 export const adminApi = {
   me: () => apiRequest<AdminIdentity>("/admin/me"),
   dashboard: () => apiRequest<Record<string, unknown>>("/admin/dashboard"),
-  teams: (search = "") => apiRequest<AdminTeam[]>(`/admin/teams${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+  teams: (search = "") => {
+    const params = new URLSearchParams({ limit: "500" });
+    if (search) params.set("search", search);
+    return apiRequest<AdminTeam[]>(`/admin/teams?${params.toString()}`);
+  },
   team: (teamId: string) => apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}`),
   setTeamStatus: (teamId: string, status: "active" | "suspended", reason: string) =>
     apiRequest<Record<string, unknown>>(`/admin/teams/${teamId}/status`, { method: "POST", body: JSON.stringify({ status, reason }) }),
   createTeam: (payload: { name: string; login_id: string; password?: string; members: { display_name: string; designation: "captain" | "member"; contact_email?: string }[] }) =>
     apiRequest<CredentialIssue>("/admin/teams", { method: "POST", body: JSON.stringify(payload) }),
-  resetCredentials: (teamId: string) => apiRequest<CredentialIssue>(`/admin/teams/${teamId}/credentials/reset`, { method: "POST" }),
+  resetCredentials: (teamId: string, password?: string) =>
+    apiRequest<CredentialIssue>(`/admin/teams/${teamId}/credentials/reset`, {
+      method: "POST",
+      ...(password && password.trim() ? { body: JSON.stringify({ password: password.trim() }) } : {}),
+    }),
   deleteTeam: async (teamId: string) => {
     try {
       return await apiRequest<{ deleted: boolean; team_id: string; team_name: string; message: string }>(`/admin/teams/${teamId}`, { method: "DELETE" });
@@ -100,7 +109,8 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify({ round_sequence: roundSequence, reason }),
     }),
-  leaderboard: () => apiRequest<LeaderboardResponse>("/admin/leaderboard"),
+  leaderboard: () =>
+    apiRequest<LeaderboardResponse>(`/admin/leaderboard?_t=${Date.now()}`, { cache: "no-store" }),
   content: () => apiRequest<{ source: { key: string; version: number; type: string; state: string; action: string }[]; database: Record<string, unknown>[] }>("/admin/content"),
   publishApprovedContent: () => apiRequest<{ published: { key: string; version: number }[] }>("/admin/content/publish-approved", { method: "POST" }),
   control: (roundId: string, payload: { action: string; expected_revision: number; reason: string; extension_minutes?: number }) =>

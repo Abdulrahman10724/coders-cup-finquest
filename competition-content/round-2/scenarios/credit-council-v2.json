@@ -1,8 +1,8 @@
 {
-  "id": "64000000-0000-4000-8000-000000000005",
+  "id": "64000000-0000-4000-8000-000000000006",
   "key": "round-2-treasury-400-test",
   "type": "scenario",
-  "version": 3,
+  "version": 4,
   "state": "published",
   "public": {
     "schema_version": "round2-scenario-v2",
@@ -50,7 +50,7 @@
         "id": "pol-2",
         "clauseNumber": "Clause II — Prohibited Beneficiary Organizations",
         "title": "Sanctioned Clearing Accounts & Syndicates",
-        "body": "Gringotts credit proceeds may not be routed—directly or through supplier payment instructions, factoring assignments, or clearing endorsements—into accounts associated with Nocturne Factoring Syndicate (Ref: ORG-NFS-13 / Account AC-713K / Vault 713-K) or Borgin & DarkArte Imports (Ref: ORG-BDA-07 / Account AC-662X / Vault 662-X)."
+        "body": "Gringotts credit proceeds may not be routed—directly or through supplier payment instructions, factoring assignments, or clearing endorsements—into accounts associated with Aethelgard Arcane Research (Ref: ORG-AAR-13 / Account AC-713K / Vault 713-K) or Morsmordre Holdings (Ref: ORG-MOR-07 / Account AC-662X / Vault 662-X)."
       },
       {
         "id": "pol-3",
@@ -207,7 +207,7 @@
     ],
     "borrowers": [
       {
-        "id": "66000000-0000-4000-8000-000000000031",
+        "id": "66000000-0000-4000-8000-000000000041",
         "key": "elara",
         "name": "Elara Vance",
         "requested_amount": "110",
@@ -678,7 +678,7 @@
         }
       },
       {
-        "id": "66000000-0000-4000-8000-000000000032",
+        "id": "66000000-0000-4000-8000-000000000042",
         "key": "rowan",
         "name": "Rowan Thorne",
         "requested_amount": "140",
@@ -865,10 +865,10 @@
                 {
                   "id": "row-f11",
                   "label": "Account AC-713K / VAULT-713-K Holder Record",
-                  "value": "Account AC-713K (VAULT-713-K) is held by Nocturne Factoring Syndicate (ORG-NFS-13)",
+                  "value": "Account AC-713K (VAULT-713-K) is held by Aethelgard Arcane Research (ORG-AAR-13)",
                   "refCode": "CTR-5520",
                   "linkedTab": "Supplier Contract",
-                  "lensFinePrint": " establishes chain: Thorne Deep-Delve → Ironbelly Foundry Works (CTR-5520) → Account AC-713K / VAULT-713-K → Nocturne Factoring Syndicate (ORG-NFS-13)."
+                  "lensFinePrint": " establishes chain: Thorne Deep-Delve → Ironbelly Foundry Works (CTR-5520) → Account AC-713K / VAULT-713-K → Aethelgard Arcane Research (ORG-AAR-13)."
                 },
                 {
                   "id": "row-f12",
@@ -1019,11 +1019,11 @@
             },
             {
               "id": "row-n7",
-              "name": "Nocturne Factoring",
-              "shortId": "ORG-NFS-13",
+              "name": "Aethelgard Arcane Research",
+              "shortId": "ORG-AAR-13",
               "aliases": [
                 "ARC-R1-011",
-                "Nocturne Factoring Syndicate",
+                "Aethelgard Arcane Research",
                 "VAULT-713-K"
               ],
               "column": 4,
@@ -1109,13 +1109,13 @@
               "toNodeId": "row-n7",
               "verb": "APPEARS IN",
               "category": "Historical references",
-              "hoverSentence": "Account AC-713K (VAULT-713-K) appears in Historical Extract ARC-R1-011 as the clearing vault of Nocturne Factoring Syndicate (ORG-NFS-13).",
+              "hoverSentence": "Account AC-713K (VAULT-713-K) appears in Historical Extract ARC-R1-011 as the clearing vault of Aethelgard Arcane Research (ORG-AAR-13).",
               "sourceDocId": "DOC-ROW-06",
               "sourceTab": "Historical Transaction Extract",
               "referenceNumber": "ARC-R1-011",
               "date": "19 Sep 2026",
               "verificationStatus": "Verified",
-              "thumbnailExcerpt": "Archival ledger confirms AC-713K / VAULT-713-K belongs to ORG-NFS-13 (Nocturne Factoring Syndicate)."
+              "thumbnailExcerpt": "Archival ledger confirms AC-713K / VAULT-713-K belongs to ORG-AAR-13 (Aethelgard Arcane Research)."
             },
             {
               "id": "row-e7",
@@ -1135,7 +1135,7 @@
         }
       },
       {
-        "id": "66000000-0000-4000-8000-000000000033",
+        "id": "66000000-0000-4000-8000-000000000043",
         "key": "mira",
         "name": "Mira Selwyn",
         "requested_amount": "95",
@@ -1330,7 +1330,7 @@
                 {
                   "id": "mir-f12",
                   "label": "Historical Cancelled Order TX-R1-409 (Mar 2025)",
-                  "value": "12 G Glass Vial Inquiry Cancelled & Refunded in Full; Corvus Selwyn linked separately to ORG-BDA-07",
+                  "value": "12 G Glass Vial Inquiry Cancelled & Refunded in Full; Corvus Selwyn linked separately to ORG-MOR-07",
                   "refCode": "FIN-MIR-26",
                   "linkedTab": "Financial Statement",
                   "lensFinePrint": "Mira Selwyn cancelled the March 2025 vial order prior to delivery and received a full refund. Active loan proceeds route strictly to AC-204A (ORG-GGC-05)."
@@ -1487,11 +1487,11 @@
             },
             {
               "id": "mir-n8",
-              "name": "Borgin & DarkArte",
-              "shortId": "ORG-BDA-07",
+              "name": "Morsmordre Holdings",
+              "shortId": "ORG-MOR-07",
               "aliases": [
                 "ARC-R1-044",
-                "Borgin",
+                "Morsmordre",
                 "VAULT-662-X"
               ],
               "column": 4,
@@ -1591,19 +1591,19 @@
               "toNodeId": "mir-n8",
               "verb": "APPEARS IN",
               "category": "Historical references",
-              "hoverSentence": "Corvus Selwyn appears in Historical Extract ARC-R1-044 in connection with ORG-BDA-07 (no money route from Selwyn Apothecary).",
+              "hoverSentence": "Corvus Selwyn appears in Historical Extract ARC-R1-044 in connection with ORG-MOR-07 (no money route from Selwyn Apothecary).",
               "sourceDocId": "DOC-MIR-06",
               "sourceTab": "Historical Transaction Extract",
               "referenceNumber": "ARC-R1-044",
               "date": "12 Mar 2025",
               "verificationStatus": "Verified",
-              "thumbnailExcerpt": "Cousin linked to ORG-BDA-07; Selwyn Apothecary has zero active payments to Corvus or ORG-BDA-07."
+              "thumbnailExcerpt": "Cousin linked to ORG-MOR-07; Selwyn Apothecary has zero active payments to Corvus or ORG-MOR-07."
             }
           ]
         }
       },
       {
-        "id": "66000000-0000-4000-8000-000000000034",
+        "id": "66000000-0000-4000-8000-000000000044",
         "key": "cassian",
         "name": "Cassian Vane",
         "requested_amount": "120",
@@ -1675,14 +1675,14 @@
               "title": "Refracting Lens & Lathe Supply Contract — CTR-8841",
               "referenceNumber": "CTR-8841",
               "date": "25 Oct 2026",
-              "issuer": "Aethelgard Optics Ltd",
+              "issuer": "Lumen Optics Ltd",
               "sealText": "VENDOR SIGNED",
-              "introText": "Direct supply contract with Aethelgard Optics Ltd for 24 silver-coated refracting lenses and two grinding lathes.",
+              "introText": "Direct supply contract with Lumen Optics Ltd for 24 silver-coated refracting lenses and two grinding lathes.",
               "fields": [
                 {
                   "id": "cas-f4",
                   "label": "Contracted Optical Supplier",
-                  "value": "Aethelgard Optics Ltd (SUP-AET-04 / ORG-AET-04)",
+                  "value": "Lumen Optics Ltd (SUP-LUM-04 / ORG-LUM-04)",
                   "refCode": "ARC-R1-019",
                   "linkedTab": "Historical Transaction Extract",
                   "lensFinePrint": "Chartered domestic optical glassworks in Bristol."
@@ -1693,7 +1693,7 @@
                   "value": "120 G payable directly to Account AC-618A (Alias: VAULT-618-A)",
                   "refCode": "BNK-CAS-10",
                   "linkedTab": "Bank Statement",
-                  "lensFinePrint": "Direct vendor settlement to Aethelgard Optics commercial vault AC-618A."
+                  "lensFinePrint": "Direct vendor settlement to Lumen Optics commercial vault AC-618A."
                 }
               ],
               "signature": "M. Lindqvist, Chief Optician"
@@ -1761,10 +1761,10 @@
                 {
                   "id": "cas-f9",
                   "label": "Registered Beneficiary Account",
-                  "value": "Account AC-618A (VAULT-618-A · Aethelgard Optics Ltd)",
+                  "value": "Account AC-618A (VAULT-618-A · Lumen Optics Ltd)",
                   "refCode": "CTR-8841",
                   "linkedTab": "Supplier Contract",
-                  "lensFinePrint": "Direct commercial settlement to Aethelgard Optics."
+                  "lensFinePrint": "Direct commercial settlement to Lumen Optics."
                 }
               ],
               "signature": "Vault Ledger Stamp #614"
@@ -1782,7 +1782,7 @@
                 {
                   "id": "cas-f10",
                   "label": "Verified Optical Supplier Ledger",
-                  "value": "Account AC-618A (VAULT-618-A) → Aethelgard Optics Ltd (ORG-AET-04)",
+                  "value": "Account AC-618A (VAULT-618-A) → Lumen Optics Ltd (ORG-LUM-04)",
                   "refCode": "CTR-8841",
                   "linkedTab": "Supplier Contract",
                   "lensFinePrint": "14 prior optical glass settlements verified in Round 1 dataset."
@@ -1913,11 +1913,11 @@
             },
             {
               "id": "cas-n4",
-              "name": "Aethelgard Optics Ltd",
-              "shortId": "SUP-AET-04",
+              "name": "Lumen Optics Ltd",
+              "shortId": "SUP-LUM-04",
               "aliases": [
-                "Aethelgard Optics",
-                "ORG-AET-04"
+                "Lumen Optics",
+                "ORG-LUM-04"
               ],
               "column": 2,
               "row": 0
@@ -1929,18 +1929,18 @@
               "aliases": [
                 "VAULT-618-A",
                 "618-A",
-                "Aethelgard Clearing"
+                "Lumen Clearing"
               ],
               "column": 3,
               "row": 0
             },
             {
               "id": "cas-n7",
-              "name": "Archive ORG-AET-04",
+              "name": "Archive ORG-LUM-04",
               "shortId": "ARC-R1-019",
               "aliases": [
-                "ORG-AET-04",
-                "Aethelgard Archive"
+                "ORG-LUM-04",
+                "Lumen Archive"
               ],
               "column": 4,
               "row": 0
@@ -1982,7 +1982,7 @@
               "verb": "PAYS →",
               "paymentDetail": "Supplier Contract · 120 G · CTR-8841",
               "category": "Supplier relationships",
-              "hoverSentence": "Vane Astrolabe pays Aethelgard Optics Ltd 120 G under Contract CTR-8841.",
+              "hoverSentence": "Vane Astrolabe pays Lumen Optics Ltd 120 G under Contract CTR-8841.",
               "sourceDocId": "DOC-CAS-02",
               "sourceTab": "Supplier Contract",
               "referenceNumber": "CTR-8841",
@@ -1997,7 +1997,7 @@
               "verb": "PAYS →",
               "paymentDetail": "Bank Instruction · 120 G · BNK-CAS-10",
               "category": "Transactions",
-              "hoverSentence": "Aethelgard Optics receives the 120 G settlement into Account AC-618A / VAULT-618-A (BNK-CAS-10).",
+              "hoverSentence": "Lumen Optics receives the 120 G settlement into Account AC-618A / VAULT-618-A (BNK-CAS-10).",
               "sourceDocId": "DOC-CAS-05",
               "sourceTab": "Bank Statement",
               "referenceNumber": "BNK-CAS-10",
@@ -2011,13 +2011,13 @@
               "toNodeId": "cas-n7",
               "verb": "APPEARS IN",
               "category": "Historical references",
-              "hoverSentence": "Account AC-618A appears in Historical Extract ARC-R1-019 under domestic vendor ORG-AET-04.",
+              "hoverSentence": "Account AC-618A appears in Historical Extract ARC-R1-019 under domestic vendor ORG-LUM-04.",
               "sourceDocId": "DOC-CAS-06",
               "sourceTab": "Historical Transaction Extract",
               "referenceNumber": "ARC-R1-019",
               "date": "04 Aug 2026",
               "verificationStatus": "Verified",
-              "thumbnailExcerpt": "14 prior verified optical settlements to ORG-AET-04."
+              "thumbnailExcerpt": "14 prior verified optical settlements to ORG-LUM-04."
             },
             {
               "id": "cas-e6",
@@ -2037,7 +2037,7 @@
         }
       },
       {
-        "id": "66000000-0000-4000-8000-000000000035",
+        "id": "66000000-0000-4000-8000-000000000045",
         "key": "lyra",
         "name": "Lyra Pendelton",
         "requested_amount": "85",
@@ -2216,10 +2216,10 @@
                 {
                   "id": "lyr-f10",
                   "label": "Account AC-662X / VAULT-662-X Ownership Record",
-                  "value": "Account AC-662X (VAULT-662-X) is controlled by Borgin & DarkArte Imports (ORG-BDA-07)",
+                  "value": "Account AC-662X (VAULT-662-X) is controlled by Morsmordre Holdings (ORG-MOR-07)",
                   "refCode": "CTR-1094",
                   "linkedTab": "Supplier Contract",
-                  "lensFinePrint": "Establishes chain: Pendelton Horology → Helvetia Chronometric AG (CTR-1094) → Account AC-662X / VAULT-662-X → Borgin & DarkArte Imports (ORG-BDA-07)."
+                  "lensFinePrint": "Establishes chain: Pendelton Horology → Helvetia Chronometric AG (CTR-1094) → Account AC-662X / VAULT-662-X → Morsmordre Holdings (ORG-MOR-07)."
                 },
                 {
                   "id": "lyr-f11",
@@ -2370,11 +2370,11 @@
             },
             {
               "id": "lyr-n7",
-              "name": "Borgin & DarkArte",
-              "shortId": "ORG-BDA-07",
+              "name": "Morsmordre Holdings",
+              "shortId": "ORG-MOR-07",
               "aliases": [
                 "ARC-R1-002",
-                "Borgin & DarkArte Imports",
+                "Morsmordre Holdings",
                 "VAULT-662-X"
               ],
               "column": 4,
@@ -2460,13 +2460,13 @@
               "toNodeId": "lyr-n7",
               "verb": "APPEARS IN",
               "category": "Historical references",
-              "hoverSentence": "Account AC-662X (VAULT-662-X) appears in Historical Extract ARC-R1-002 as the clearing vault of Borgin & DarkArte Imports (ORG-BDA-07).",
+              "hoverSentence": "Account AC-662X (VAULT-662-X) appears in Historical Extract ARC-R1-002 as the clearing vault of Morsmordre Holdings (ORG-MOR-07).",
               "sourceDocId": "DOC-LYR-06",
               "sourceTab": "Historical Transaction Extract",
               "referenceNumber": "ARC-R1-002",
               "date": "01 Sep 2026",
               "verificationStatus": "Verified",
-              "thumbnailExcerpt": "Archival ledger confirms AC-662X / VAULT-662-X is controlled by ORG-BDA-07 (Borgin & DarkArte Imports)."
+              "thumbnailExcerpt": "Archival ledger confirms AC-662X / VAULT-662-X is controlled by ORG-MOR-07 (Morsmordre Holdings)."
             },
             {
               "id": "lyr-e7",
@@ -2486,7 +2486,7 @@
         }
       },
       {
-        "id": "66000000-0000-4000-8000-000000000036",
+        "id": "66000000-0000-4000-8000-000000000046",
         "key": "dorian",
         "name": "Dorian Blackwood",
         "requested_amount": "100",
@@ -2969,25 +2969,25 @@
         "borrowerId": "rowan",
         "category": "Prohibited Funding Route (Clause II Restricted)",
         "prohibitedRouteExists": true,
-        "summary": "Documented money route: Thorne Deep-Delve → Ironbelly Foundry Works (CTR-5520) → Account AC-713K / VAULT-713-K (BNK-ROW-10) → Nocturne Factoring Syndicate ORG-NFS-13 (ARC-R1-011). Also has 85 G vs 80 G income timing difference."
+        "summary": "Documented money route: Thorne Deep-Delve → Ironbelly Foundry Works (CTR-5520) → Account AC-713K / VAULT-713-K (BNK-ROW-10) → Aethelgard Arcane Research ORG-AAR-13 (ARC-R1-011). Also has 85 G vs 80 G income timing difference."
       },
       "mira": {
         "borrowerId": "mira",
         "category": "Misleading Association / Red Herring (Clause III Eligible)",
         "prohibitedRouteExists": false,
-        "summary": "Second cousin Corvus Selwyn is linked to ORG-BDA-07 and a 2025 inquiry was refunded, but active loan proceeds go 100% to Greenhouse Guild Co-op (AC-204A / ORG-GGC-05). Eligible under Clause III."
+        "summary": "Second cousin Corvus Selwyn is linked to ORG-MOR-07 and a 2025 inquiry was refunded, but active loan proceeds go 100% to Greenhouse Guild Co-op (AC-204A / ORG-GGC-05). Eligible under Clause III."
       },
       "cassian": {
         "borrowerId": "cassian",
         "category": "Financial Underwriting Case",
         "prohibitedRouteExists": false,
-        "summary": "Clean domestic route to Aethelgard Optics Ltd (AC-618A / ORG-AET-04). Evaluated via financial underwriting."
+        "summary": "Clean domestic route to Lumen Optics Ltd (AC-618A / ORG-LUM-04). Evaluated via financial underwriting."
       },
       "lyra": {
         "borrowerId": "lyra",
         "category": "Prohibited Funding Route (Clause II Restricted)",
         "prohibitedRouteExists": true,
-        "summary": "Documented money route: Pendelton Horology → Helvetia Chronometric AG (CTR-1094 Addendum B) → Account AC-662X / VAULT-662-X (BNK-LYR-10) → Borgin & DarkArte Imports ORG-BDA-07 (ARC-R1-002)."
+        "summary": "Documented money route: Pendelton Horology → Helvetia Chronometric AG (CTR-1094 Addendum B) → Account AC-662X / VAULT-662-X (BNK-LYR-10) → Morsmordre Holdings ORG-MOR-07 (ARC-R1-002)."
       },
       "dorian": {
         "borrowerId": "dorian",

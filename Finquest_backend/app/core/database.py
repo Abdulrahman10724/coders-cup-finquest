@@ -18,44 +18,57 @@ except Exception:  # pragma: no cover - graceful zero-dependency fallback
 class _LifoConnectionPool:
     """Zero-dependency thread-safe LIFO pool when psycopg_pool is not installed."""
 
-    def __init__(self, options: dict, max_size: int = 20):
+    def __init__(self, options: dict, max_size: int = 32):
         self._options = options
         self._idle: LifoQueue[psycopg.Connection] = LifoQueue(maxsize=max_size)
+        self._slots = threading.BoundedSemaphore(max_size)
 
     def _new_connection(self) -> psycopg.Connection:
         return psycopg.connect(**self._options, row_factory=dict_row, autocommit=False)
 
     def acquire(self) -> psycopg.Connection:
-        while True:
-            try:
-                conn = self._idle.get_nowait()
-            except Empty:
-                return self._new_connection()
-            if conn.closed or conn.broken:
+        if not self._slots.acquire(timeout=25.0):
+            raise psycopg.OperationalError("Database connection pool exhausted; timed out waiting for a slot.")
+        try:
+            while True:
                 try:
-                    conn.close()
-                except Exception:
-                    pass
-                continue
-            try:
-                conn.rollback()
-                return conn
-            except psycopg.Error:
+                    conn = self._idle.get_nowait()
+                except Empty:
+                    return self._new_connection()
+                if conn.closed or conn.broken:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    continue
                 try:
-                    conn.close()
-                except Exception:
-                    pass
+                    conn.rollback()
+                    return conn
+                except psycopg.Error:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+        except BaseException:
+            self._slots.release()
+            raise
 
     def release(self, conn: psycopg.Connection) -> None:
-        if conn.closed or conn.broken:
-            return
         try:
-            conn.rollback()
-            self._idle.put_nowait(conn)
-        except (psycopg.Error, Full):
+            if conn.closed or conn.broken:
+                return
             try:
-                conn.close()
-            except Exception:
+                conn.rollback()
+                self._idle.put_nowait(conn)
+            except (psycopg.Error, Full):
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        finally:
+            try:
+                self._slots.release()
+            except ValueError:
                 pass
 
 

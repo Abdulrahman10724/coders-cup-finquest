@@ -1,8 +1,10 @@
-Round 3 Episode Scripts — server version episode-script-2026.11.16
+Round 3 Episode Scripts — server version episode-script-2026.11.17
 
 NOTE: The organizer verbatim file was not present in the repository or the task attachment.
-This file is the story the FastAPI engine executes. Settlement text credits only money received today.
-The crisis is day 15, not month 4.
+This file is an export of the story the FastAPI engine executes (scripts/export_round3_scripts.py).
+It is pending organizer approval. Settlement text credits only money received today.
+The crisis is day 15, not month 4. Continuity lines are appended only when their flag was discovered
+(at most two per reaction). 'route:restricted' is set server-side from Round 2 organizer truth.
 
 ========================================================================
 Elara Vance — Silverleaf Enchanted Looms
@@ -12,12 +14,12 @@ Personality: Diplomatic, precise, and protective of the workshop's reputation.
 OPENING LETTER
 To the Emergency Treasury, Gringotts,
 Silverleaf Enchanted Looms has met every clearing for nineteen years. Fifteen days after you disbursed our loan, the Robe Guild still has not released the payment for the finished silverthread order.
-The looms are not idle by choice. A silk deposit sits with the filament merchant, and racks of finished cloth are waiting on a buyer who will not damage the weave. If you force the workshop to strip its working coin today, the Guild order cannot be completed.
+The looms are not idle by choice. If you force the workshop to strip its working coin today, the Guild order cannot be completed.
 I will come to the desk and speak plainly. I ask for an arrangement the looms can keep, and I will sign only what can be paid from money that is truly in hand.
 Elara Vance, Silverleaf Enchanted Looms
 
 OPENING LINE
-Thank you for seeing me in person. The Robe Guild's payment is late, the silverthread deposit is already committed, and the finished cloth is still on the racks. The looms can pay from what is real. They cannot invent a clearing that has not arrived.
+Thank you for seeing me in person. The Robe Guild's payment is late and the workshop's coin is already spoken for. The looms can pay from what is real. They cannot invent a clearing that has not arrived.
 
 QUESTIONS
 q1: Are you expecting any payments or incoming revenue in the coming weeks?
@@ -26,7 +28,7 @@ effects: trust +0, pressure +0, flags guild_payment
 
 q2: Are there any major expenses or financial obligations approaching?
 The looms have wages and warp tension to keep. The larger obligation is the silverthread silk deposit already paid to the filament merchant. If I pull that deposit back, the next warp cannot be dressed and the Guild order stops.
-effects: trust +0, pressure +0, flags loom_pressure
+effects: trust +0, pressure +0, flags loom_pressure, silk_deposit
 
 q3: Could you explain what has affected your ability to meet the repayment schedule?
 The delay is the Guild payment, not a failed weave. The cloth is finished. The paymaster missed the first fortnight after your disbursement. That is the cause, and I would rather you know it than guess at insolvency.
@@ -49,11 +51,14 @@ b1_firm -> b2c | trust +0 pressure +2
 Gringotts needs a commitment. Leaving the balance open is no longer possible.
 
 B2A REACTION
-That is the first useful thing I have heard since the notice arrived. If we shape this around what Silverleaf can actually keep, I will open the Guild ledger and the rack inventory. I will not dress it up.
+That is the first useful thing I have heard since the notice arrived. If we shape this around what Silverleaf can actually keep, I will open the workshop's books to you. I will not dress it up.
+  + if guild_payment: You already know the Guild's paymaster has named a release date, so we can write around it honestly.
+  + if cause_known: You heard the cause yourself: a late payment, not a failed weave.
 
 b2a_realistic -> good | trust +1 pressure +0
 Let us write a realistic arrangement the looms can keep, paid from coin that is already in hand.
 Then I will sign a kept promise, not a performance. Take what the chest can release today. The Guild date stays a date, not a deposit in your vault.
+  + if realistic_figure: It is the same figure I named when you asked what the looms could keep.
 
 b2a_lumpsum -> middle | trust +0 pressure +1
 Gringotts needs one lump sum today. Liquidate what you must and bring the balance to this desk.
@@ -65,11 +70,15 @@ The Guild date is real. Write it down. I will pay today only what has already cl
 CLAUSE: Guild payment clause: the Robe Guild release date is recorded as a narrative collection date. Only Galleons actually received at settlement are credited to Gringotts. The later Guild transfer is not cash today.
 
 B2B REACTION
-Then let us be exact. The chest holds operating coin. The Guild payment is dated and unpaid. The finished racks are stock. Tell me which of those you want counted, and I will not answer with a mood.
+Then let us be exact. The chest holds operating coin. Tell me what else you want counted, and I will not answer with a mood.
+  + if guild_payment: The Guild invoice you asked about is accepted, dated and unpaid.
+  + if fabric_stock: The unreserved finished cloth you asked about is stock, not coin, until it is sold.
+  + if silk_deposit: The silk deposit stays committed to the merchant; it is not spare coin.
 
 b2b_exact -> good | trust +1 pressure +0
-Give me the exact figures: what is in the chest, what is finished stock, and what is still only a Guild promise.
-Chest, racks, and the unpaid Guild invoice. You may have the first. The second can be sold if it is not reserved. The third is a date.
+Give me the exact figures: what is in the chest, what could be sold, and what is still only a Guild promise.
+Chest, saleable goods, and the unpaid Guild invoice. You may have the first. The second only if it is truly spare. The third is a date.
+  + if realistic_figure: It is the same figure I named when you asked what the looms could keep.
 
 b2b_vague -> middle | trust +0 pressure +0
 Remit whatever you can spare and we will revisit the rest later.
@@ -82,6 +91,9 @@ CLAUSE: Finished stock clause: unreserved silverleaf bolts may be sold at once. 
 
 B2C REACTION
 A demand is not a plan. If you freeze the looms, the Guild order fails and you collect a closed workshop. I am still at the desk. Lower the threat, or tell me the clause you actually want signed.
+  + if silk_deposit: You know the silk deposit is what keeps the next warp alive.
+  + if loom_pressure: You know the looms still have wages and warp tension to keep.
+  + if cause_known: You heard the cause: a late Guild payment, not insolvency.
 
 b2c_soften -> middle | trust +1 pressure +0
 No one is seizing the looms. Help me put a credible partial remittance on the desk today.
@@ -106,13 +118,18 @@ Personality: Blunt, sincere, and more worried about the flooded seam than about 
 
 OPENING LETTER
 To the Gringotts recovery desk,
-Thorne Deep-Delve hit water in the Lower Seam. Fifteen days after your disbursement, the ore is still underground and the assay office has not paid for the last clean shipment.
-The pumps need repair before the seam can be worked. The processing equipment on the upper terrace is standing idle because there is nothing dry to run.
+Thorne Deep-Delve hit water in the Lower Seam. Fifteen days after your disbursement, the ore is still underground.
+Nothing dry is coming up, and nothing will until the water is dealt with.
 I will not spin a yield I have not assayed. Come and talk, and I will tell you what the mine can pay.
 Rowan Thorne
 
 OPENING LINE
-The Lower Seam is flooded. The assay on the last dry shipment is still unpaid, the pumps are down, and the processing line is idle. I can pay you from what the mine truly has. I will not promise ore that is still under water.
+The Lower Seam is flooded and nothing dry is coming up. I can pay you from what the mine truly has. I will not promise ore that is still under water.
+
+RESTRICTED-ROUTE VARIANT (route:restricted)
+Letter paragraph:
+One more thing, so you hear it from me: the Council's archive extract shows the foundry payments under our contract clearing through an account held by Aethelgard Arcane Research. I cannot change what the file says. I can only pay you from what the mine truly has.
+Opening line adds: And I know what the Council's archive says about Aethelgard Arcane Research.
 
 QUESTIONS
 q1: Are you expecting any payments or incoming revenue in the coming weeks?
@@ -145,10 +162,14 @@ Gringotts needs a commitment. Leaving the balance open is no longer possible.
 
 B2A REACTION
 Aye. If the arrangement can survive a wet seam, I will stay and talk numbers. I am not here to be comforted. I am here to keep the drift open.
+  + if route:restricted: And yes, the Aethelgard line in the Council's archive is on your file. I will not pretend otherwise.
+  + if pending_assay: You know the assay office owes us for a stamped shipment, so we can set dates beside it.
+  + if cause_known: You know it was water, not a vanished vein.
 
 b2a_realistic -> good | trust +1 pressure +0
-We should set a realistic arrangement around the assay date and the coin you can release today.
-Then I will sign what the strongbox can bear today. The assay date can sit on the parchment as a date. It is not gold until they pay it.
+We should set a realistic arrangement around the coin the mine can release today.
+Then I will sign what the strongbox can bear today. Anything the mine is still owed stays a promise on the parchment. It is not gold until it is paid.
+  + if realistic_figure: It matches the figure I gave you when you asked what I could keep up.
 
 b2a_lumpsum -> middle | trust +0 pressure +1
 Bring a single lump sum to the desk today. The mine's timetable is no longer the bank's.
@@ -160,11 +181,16 @@ Write the assay date. I know it. I will pay today only what is already coined, a
 CLAUSE: Assay clause: the assay office payment date is a narrative due date. Gringotts credits only the Galleons received at this settlement.
 
 B2B REACTION
-Good. Figures, then. Assay chit, pump bill, idle terrace. Ask which one you mean and I will not blur them together.
+Good. Figures, then. The strongbox is one number. Ask me about anything else and I will not blur it with the strongbox.
+  + if route:restricted: And yes, the Aethelgard line in the Council's archive is on your file. I will not pretend otherwise.
+  + if pending_assay: The assay chit is stamped and unpaid.
+  + if pump_bill: The pump invoice is on the nail and comes first.
+  + if idle_equipment: The terrace processing line is idle and could be leased.
 
 b2b_exact -> good | trust +1 pressure +0
-I need exact figures for the strongbox, the assay chit, and the pump bill.
-Strongbox, assay chit, pump invoice. Three different things. You can have a true number for each, and only the strongbox moves today.
+I need exact figures: the strongbox, what the mine is owed, and what it owes.
+Strongbox, money owed to us, bills owed by us. Three different things. You can have a true number for each, and only the strongbox moves today.
+  + if realistic_figure: It matches the figure I gave you when you asked what I could keep up.
 
 b2b_vague -> middle | trust +0 pressure +0
 Pay what you can today and we will see about the rest.
@@ -177,6 +203,9 @@ CLAUSE: Idle equipment clause: the terrace line may be leased. Only the lease mo
 
 B2C REACTION
 You can shout at a flooded seam all day. It will not bail itself. If you want a signature, stop treating the pumps as a luxury.
+  + if route:restricted: And yes, the Aethelgard line in the Council's archive is on your file. I will not pretend otherwise.
+  + if pump_bill: You have heard about the pump bill. That bill is the mine.
+  + if cause_known: You know the seam flooded; shouting will not drain it.
 
 b2c_soften -> middle | trust +1 pressure +0
 I am not here to close the drift. Help me show a payment the mine can make today.
@@ -191,6 +220,9 @@ Repair the pumps first. We will settle from what remains after that bill is ackn
 Pumps first. That bill is the mine. I will settle the rest of today's coin after it is recognised, and I will not call an unpaid repair a receipt.
 CLAUSE: Repair-first clause: the pump bill is acknowledged ahead of further extraction promises. It is not income. Today's recovery excludes any unpaid future ore.
 
+EVERY ENDING
+  + if route:restricted: Your auditors will still ask about the Aethelgard Arcane Research clearing account. This settlement does not erase that line.
+
 RANGES {'good': ('0.75', '0.90'), 'middle': ('0.45', '0.60'), 'bad': ('0.15', '0.30')}
 POSITION BONUSES {}
 
@@ -202,11 +234,11 @@ Personality: Seasonal, practical, and impatient with pity.
 OPENING LETTER
 To the counting house,
 Selwyn Apothecary does not fail in winter. It goes quiet. Fifteen days after your loan, we are in the lean months: the stillroom is full, the market square is not.
-Winter storage for the tinctures has to be paid or the stock spoils. Spring will sell what winter cannot. I will not listen to a speech about misfortune. I will listen to a schedule that understands the season.
+Spring will sell what winter cannot. I will not listen to a speech about misfortune. I will listen to a schedule that understands the season.
 Mira Selwyn
 
 OPENING LINE
-You picked the lean months to call the note. The tinctures are sound, the square is slow, and the storage loft still wants its rent. Pity will not pay you. A seasonal arrangement might.
+You picked the lean months to call the note. The tinctures are sound and the square is slow. Pity will not pay you. A seasonal arrangement might.
 
 QUESTIONS
 q1: Are you expecting any payments or incoming revenue in the coming weeks?
@@ -239,10 +271,13 @@ Gringotts needs a commitment. Leaving the balance open is no longer possible.
 
 B2A REACTION
 Good. Do not soothe me. If the arrangement fits the season, I will work it out with you. If it pretends winter is market day, I will not sign.
+  + if lean_months: You have seen the spring order book, so you know the thaw is coming, just not this week.
+  + if cause_known: You know it is the season, not a scandal.
 
 b2a_realistic -> good | trust +1 pressure +0
 Let us structure the repayment around the season the apothecary can actually keep.
 A seasonal shape I can keep. Take today's till. Write spring as a season, not as coins you have already counted.
+  + if realistic_figure: It is the smaller sum I told you I could keep.
 
 b2a_lumpsum -> middle | trust +0 pressure +1
 I need a lump sum on the desk today, not a lecture about spring.
@@ -254,11 +289,15 @@ Then write the lean months into the schedule properly. I will pay what the till 
 CLAUSE: Seasonal clause: later spring receipts may be written as a narrative schedule. They are not credited now. Only today's remittance enters the bank.
 
 B2B REACTION
-Clarity is welcome. Lean months, storage bill, stable crocks. Pick the one you want counted and leave the speeches outside.
+Clarity is welcome. The till is one number. Ask me for the rest and leave the speeches outside.
+  + if lean_months: The spring orders are real, and not this week's coin.
+  + if storage_cost: The winter loft and its rent come before anything else.
+  + if stable_stock: The stable tinctures can be sold without touching the spring blends.
 
 b2b_exact -> good | trust +1 pressure +0
-Tell me the exact coin on hand, the storage bill, and the value of stock you could sell without spoiling the loft.
-Till, storage invoice, saleable crocks. You shall have the three numbers. Only the till, or a crock I actually sell, moves today.
+Tell me the exact coin on hand, what the season costs you, and what you could sell without spoiling the business.
+Till, the season's costs, saleable goods. You shall have the three numbers. Only the till, or something I actually sell, moves today.
+  + if realistic_figure: It is the smaller sum I told you I could keep.
 
 b2b_vague -> middle | trust +0 pressure +0
 Send what you can and we will talk again after the thaw.
@@ -271,6 +310,8 @@ CLAUSE: Tincture sale clause: unreserved stable stock may be sold at once. Only 
 
 B2C REACTION
 Pressure does not warm a stillroom. If you want the apothecary closed, say so. If you want money, stop standing on the note as if it were a shovel.
+  + if storage_cost: You know what the loft costs; skip it and the stock spoils.
+  + if cause_known: You heard it yourself: season, not scandal.
 
 b2c_soften -> middle | trust +1 pressure +0
 I spoke too sharply. Let us keep the apothecary open and agree a sum you can pay now.
@@ -296,12 +337,11 @@ Personality: Exacting, proud of his instruments, and uneasy about a single late 
 OPENING LETTER
 To the Emergency Treasury,
 Vane Astrolabe & Chrono-Glass is owed on a finished instrument. Fifteen days after your disbursement, that customer's invoice is still open. Most of this season's cash was expected from that one house.
-Precision components for the next case have already been ordered. A research institution has asked after a second instrument, but that buyer has not paid either.
 I deal in measurements. I will not offer you a rounded hope.
 Cassian Vane
 
 OPENING LINE
-The principal invoice is late, and too much of the workshop depended on it. Components for the next case are already bespoke. A research buyer has inquired. Inquiry is not a receipt. I will give you measurements, not comfort.
+The principal invoice is late, and too much of the workshop depended on it. I will give you measurements, not comfort.
 
 QUESTIONS
 q1: Are you expecting any payments or incoming revenue in the coming weeks?
@@ -334,10 +374,13 @@ Gringotts needs a commitment. Leaving the balance open is no longer possible.
 
 B2A REACTION
 If the arrangement is one the workshop can keep, I will set the calipers down and talk. I would rather a true small sum than a handsome fiction.
+  + if invoice_due: You know the customer's invoice carries a written due date; we can set the schedule beside it.
+  + if cause_known: You understand this is one customer's delay, not the workshop's craft.
 
 b2a_realistic -> good | trust +1 pressure +0
 Let us set a realistic arrangement from receipts the workshop already holds.
 A kept figure. I will pay from the drawer today. The customer's invoice remains a date on paper, not a sum you have collected.
+  + if realistic_figure: It is the figure I measured for you when you asked.
 
 b2a_lumpsum -> middle | trust +0 pressure +1
 The bank requires a lump sum today. The open invoice is not an answer.
@@ -349,11 +392,15 @@ Write the invoice date if you must. I will not let you enter it as received. Tod
 CLAUSE: Invoice clause: the customer's due date is narrative. The unpaid invoice is not credited. Only Galleons received now are recovery.
 
 B2B REACTION
-Clarity is the only courtesy I trust. Invoice, components, cabinet instrument. Name the one you are pricing.
+Clarity is the only courtesy I trust. The drawer is one measurement. Name anything else you are pricing.
+  + if invoice_due: The finished-instrument invoice has a written date and is unpaid.
+  + if component_cost: The component order for the next case is committed.
+  + if research_buyer: The research institution is a named buyer for the cabinet instrument, not yet a payer.
 
 b2b_exact -> good | trust +1 pressure +0
-I need the exact unpaid invoice, the component bill, and the coin already in the workshop.
-Invoice amount, component bill, drawer. Three measurements. Only the drawer is money.
+I need the exact unpaid invoice, the workshop's committed costs, and the coin already in the workshop.
+Invoice amount, committed costs, drawer. Three measurements. Only the drawer is money.
+  + if realistic_figure: It is the figure I measured for you when you asked.
 
 b2b_vague -> middle | trust +0 pressure +0
 Pay something today and we will treat the rest as understood.
@@ -366,6 +413,8 @@ CLAUSE: Instrument clause: the cabinet piece may be sold to the research buyer. 
 
 B2C REACTION
 A threat does not grind a lens. If Gringotts wants a closed bench, the unpaid invoice becomes worthless. I am still willing to measure a real payment.
+  + if component_cost: You know the next case's components are already on order.
+  + if cause_known: You know the cause: one late customer.
 
 b2c_soften -> middle | trust +1 pressure +0
 I pushed too hard. Show me a payment that leaves the bench able to finish the next case.
@@ -377,7 +426,7 @@ Take the drawer. The lens bench stops, and the invoice you are chasing becomes a
 
 b2c_hidden HIDDEN requires component_cost -> middle | trust +1 pressure +0
 Concede the component payment so the next case survives, and settle from the remaining drawer.
-The components stay on order. That cost is the next instrument. I will settle the rest of the drawer and not a invented receipt.
+The components stay on order. That cost is the next instrument. I will settle the rest of the drawer and not an invented receipt.
 CLAUSE: Component clause: the bespoke component bill is conceded as a cost that stays ahead of new promises. It is not income. Today's recovery is the remaining drawer.
 
 RANGES {'good': ('0.75', '0.90'), 'middle': ('0.45', '0.60'), 'bad': ('0.15', '0.30')}
@@ -390,12 +439,17 @@ Personality: Charming, persuasive, and dangerous when a smile is allowed to repl
 
 OPENING LETTER
 To my friends at the recovery desk,
-Pendelton Precision Horology has a delivery on the bench and a patron who pays when the watch is in their hand. Fifteen days after your kind disbursement, that delivery date is close and the machinery that keeps our tolerances is due for replacement.
-Finished watches sit in the cabinet. I am sure we can find a civilised path. I am also sure you would rather a promise made beautifully than a number made carefully. Please insist on the number.
+Pendelton Precision Horology has a commission on the bench and a patron who pays when the watch is in their hand. Fifteen days after your kind disbursement, that payment has not yet arrived.
+I am sure we can find a civilised path. I am also sure you would rather a promise made beautifully than a number made carefully. Please insist on the number.
 Yours, with every gear in place, Lyra Pendelton
 
 OPENING LINE
-You have caught us between a delivery and a tired lathe. The patron pays on delivery, the cabinet is full of finished watches, and the replacement machinery will not wait politely. I can make this sound effortless. You should not let me.
+You have caught us between a commission and its payment. I can make this sound effortless. You should not let me.
+
+RESTRICTED-ROUTE VARIANT (route:restricted)
+Letter paragraph:
+You will have seen the Council's archive: the clearing endorsement under our lathe contract was traced to an account controlled by Morsmordre Holdings. I would rather you heard me name it than discover it later.
+Opening line adds: And I know what the Council's archive says about Morsmordre Holdings.
 
 QUESTIONS
 q1: Are you expecting any payments or incoming revenue in the coming weeks?
@@ -428,6 +482,9 @@ Gringotts needs a commitment. Leaving the balance open is no longer possible.
 
 B2A REACTION
 How thoughtful. I knew you would be reasonable. We might say the house will of course do what is right, in its own time, in a way that feels generous to everyone in the room.
+  + if route:restricted: And yes, the Morsmordre line in the Council's archive is on your file. Charm will not remove it.
+  + if capacity_admitted: Though, since I already admitted the limits of the cabinet and the drawer, perhaps I should stop pretending there are none.
+  + if delivery_date: You know the patron pays on delivery, and the delivery is dated.
 
 b2a_realistic -> middle | trust +1 pressure +0
 Let us agree a realistic arrangement the horology house can keep.
@@ -443,11 +500,16 @@ The delivery date is real. Write it. I will pay today only what the drawer holds
 CLAUSE: Delivery clause: the patron's delivery date is a narrative due date. The unpaid delivery is not cash. Only today's receipt is credited.
 
 B2B REACTION
-If you want the picture without the perfume, I can give it. Delivery date, machine bill, cabinet. Which dial are you reading?
+If you want the picture without the perfume, I can give it. The drawer is one dial. Which others are you reading?
+  + if route:restricted: And yes, the Morsmordre line in the Council's archive is on your file. Charm will not remove it.
+  + if delivery_date: The delivery date is soon, and not today.
+  + if machine_cost: The machinist's estimate for the lathe and casing press is real.
+  + if watch_stock: The finished cabinet watches can be priced and sold.
 
 b2b_exact -> good | trust +1 pressure +0
-Put the delivery fee, the machine estimate, and today's drawer into exact figures.
+Put the commission payment, the house's costs, and today's drawer into exact figures.
 Then here are the numbers without the smile. Drawer, cabinet price, machine estimate, delivery date. Only the first two can become coin today, and only if we sell or release them.
+  + if realistic_figure: It is the smaller immediate sum I admitted when you asked.
 
 b2b_vague -> middle | trust +0 pressure +0
 I am content with your assurance. Pay what feels comfortable.
@@ -460,6 +522,10 @@ CLAUSE: Watch stock clause: finished cabinet watches may be sold now. Only sale 
 
 B2C REACTION
 There is no need to be harsh with a house that has always wound your clocks. But if you are going to be harsh, at least be specific.
+  + if route:restricted: And yes, the Morsmordre line in the Council's archive is on your file. Charm will not remove it.
+  + if machine_cost: You know the machinery bill is what stops the house if it is ignored.
+  + if capacity_admitted: You also heard me admit what the house can truly spare.
+  + if cause_known: You know the gap is between disbursement and delivery, not forgetfulness.
 
 b2c_soften -> middle | trust +1 pressure +0
 I do not want to bruise the house. Help me record a sum you can actually pay.
@@ -474,6 +540,10 @@ Phase the machinery replacement, and settle the bank from the coin that is not n
 Phase the machinery. The first part of that bill is a cost, not a trick. The rest of today's coin can be yours, and nothing beyond it.
 CLAUSE: Machinery clause: replacement costs may be phased. Future machine instalments are not money received. Today's recovery is the released remainder.
 
+EVERY ENDING
+  + if route:restricted: The Morsmordre Holdings clearing account stays on your file. This settlement does not erase it.
+  + if capacity_admitted: Because I admitted the house's real limit, this sum rests on a number, not on charm.
+
 RANGES {'good': ('0.75', '0.90'), 'middle': ('0.45', '0.60'), 'bad': ('0.15', '0.30')}
 POSITION BONUSES {'capacity_admitted': '0.10'}
 
@@ -484,13 +554,12 @@ Personality: Evasive, smooth, and careful to quote gross receipts that include h
 
 OPENING LETTER
 To the recovery clerks,
-Blackwood Alchemical Freight moves valuable cargo and, on the books, a great deal of revenue. Fifteen days after your disbursement, much of that revenue is my own coin walking from one ledger to another.
-A client on Hallow Street owes a real carriage. Suppliers are less patient than the books. The carts also need repair before they can earn anything that is not a transfer.
+Blackwood Alchemical Freight moves valuable cargo and, on the books, a great deal of revenue. Fifteen days after your disbursement, the yard is busy and the box is thin.
 I am happy to discuss the gross. I would prefer you did not ask what is real.
 Dorian Blackwood
 
 OPENING LINE
-The yard is busy. Busy is not the same as collectable. Some of what I call revenue never left my other pocket. Hallow Street owes a real fare. The suppliers are already knocking, and the carts are not fit to hide behind.
+The yard is busy. Busy is not the same as collectable. I am happy to discuss the gross, and I would rather you did not ask about the rest.
 
 QUESTIONS
 q1: Are you expecting any payments or incoming revenue in the coming weeks?
@@ -502,7 +571,7 @@ Suppliers. Alchemical casks, harness, and the men who will stop loading if they 
 effects: trust +0, pressure +0, flags supplier_pressure
 
 q3: Could you explain what has affected your ability to meet the repayment schedule?
-You asked what affected repayment. The honest answer is that the revenue I quoted you was padded with internal transfers. The real receipts are smaller. That is the gross against the real.
+You asked what affected repayment. The honest answer is that the 56 G I declared was not real income. Eight Galleons of it were breakage claims nobody has paid, and the rest of the gross was padded with transfers between my own ledgers. The real receipts are smaller. That is the gross against the real.
 effects: trust +1, pressure +0, flags cause_known, gross_vs_real
 
 q4: Are there any assets or resources that could support a repayment arrangement?
@@ -523,10 +592,14 @@ Gringotts needs a commitment. Leaving the balance open is no longer possible.
 
 B2A REACTION
 An arrangement the yard can keep. That would be unusual. Most desks prefer the gross, because the gross flatters them. I can work with the smaller habit if you mean it.
+  + if gross_vs_real: You already heard me admit the gross is padded, so we can stop pretending.
+  + if named_client: You know Hallow Street owes a genuine fare.
+  + if cause_known: You asked what really happened, and you got the honest answer.
 
 b2a_realistic -> middle | trust +1 pressure +0
 Base the arrangement on actual receipts, not on the gross turnover.
 Actual receipts, then. Smaller, and harder to applaud. I will pay from those and not from a transfer I wrote to myself.
+  + if realistic_figure: It is the thin figure I named from actual receipts.
 
 b2a_lumpsum -> bad | trust +0 pressure +1
 The gross figure is what you sold us. I want that lump sum today.
@@ -538,11 +611,15 @@ Exclude the transfers. I will sign that, because it is the first clause that mat
 CLAUSE: Actual-receipts clause: internal transfers are excluded. Only real money received at settlement is credited. No later gross is booked as cash.
 
 B2B REACTION
-A clear picture. Dangerous hobby. Gross receipts, real receipts, Hallow Street, suppliers. If you mix them, that is your error, not mine.
+A clear picture. Dangerous hobby. Gross receipts look handsome. If you mix them with real ones, that is your error, not mine.
+  + if gross_vs_real: You know the gross includes unpaid breakage claims and my own transfers.
+  + if named_client: Hallow Street owes a real carriage fee.
+  + if supplier_pressure: The suppliers are knocking and will stop loading if stalled.
 
 b2b_exact -> middle | trust +1 pressure +0
-Separate the gross, the real receipts, and the Hallow Street invoice into exact figures.
+Separate the gross, the real receipts, and anything a client genuinely owes into exact figures.
 Gross, real, Hallow Street. I will separate them if you insist. The payment today comes from the real column only.
+  + if realistic_figure: It is the thin figure I named from actual receipts.
 
 b2b_vague -> bad | trust +0 pressure +0
 If the yard is basically sound, we can accept a general assurance.
@@ -555,19 +632,24 @@ CLAUSE: Direct client clause: Hallow Street may pay Gringotts for the fare alrea
 
 B2C REACTION
 Commitment is a large word for a yard whose best page is a transfer. Press if you like. You will still be negotiating with the real receipts, and they are smaller than the speech.
+  + if supplier_pressure: You know the suppliers stop loading if they are stalled again.
+  + if gross_vs_real: You heard me admit the real column is smaller than the speech.
 
-b2c_soften -> bad | trust +1 pressure +0
+b2c_soften -> middle | trust +1 pressure +0
 I will ease the demand. Tell me what the yard can pay without the invented turnover.
-Soft words after a hard opening. I can offer a meagre real sum. Do not expect the gross to reappear because you lowered your voice.
+Soft words after a hard opening. I can offer a modest real sum from actual receipts. Do not expect the gross to reappear because you lowered your voice.
 
 b2c_press -> bad | trust +0 pressure +2
 The books you filed are the books you will pay. Now.
 Then we are done being clever. The box is thin because the rest was never there. Take it and stop quoting my transfers back to me.
 
-b2c_hidden HIDDEN requires supplier_pressure -> bad | trust +1 pressure +0
+b2c_hidden HIDDEN requires supplier_pressure -> middle | trust +1 pressure +0
 Repair the carts first so the yard can earn a real fare, and settle from what is left.
 Repairs and suppliers first, or the carts do not roll. I will settle the remainder and I will not call a mended wheel a payment you have already received.
 CLAUSE: Repair-first clause: cart and supplier pressure is acknowledged before any new promise. Repairs are not income. Today's credit is only the remainder in hand.
+
+EVERY ENDING
+  + if carts_sale: If the yard runs short, the two spare wagons you asked about can go to auction; that is why I am not quoting you the gross.
 
 RANGES {'middle': ('0.35', '0.45'), 'bad': ('0.10', '0.20')}
 POSITION BONUSES {'carts_sale': '0.10'}

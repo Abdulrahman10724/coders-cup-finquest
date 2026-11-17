@@ -620,26 +620,6 @@
   animation: ledgerInkImpressionThud 260ms cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
 }
 
-/* Diagonal Oxblood REJECTED Book Stamp */
-@keyframes ledgerRejectedStampThud {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) rotate(-15deg) scale(1.32);
-  }
-  68% {
-    opacity: 0.96;
-    transform: translate(-50%, -50%) rotate(-15deg) scale(0.97);
-  }
-  100% {
-    opacity: 0.92;
-    transform: translate(-50%, -50%) rotate(-15deg) scale(1);
-  }
-}
-
-.animate-ledger-rejected-stamp {
-  animation: ledgerRejectedStampThud 300ms cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
-}
-
 /* Wax Seal Save Sequences:
    - First save of session (~1.2s total): wax drop falls -> brass seal presses -> impression & Saved fade in -> book settles
    - Subsequent saves (~300ms): quick seal press + Saved fade in
@@ -756,7 +736,6 @@
 /* Reduced Motion Overrides: Replace all stamp/seal motion with simple fades */
 .reduce-motion .animate-ledger-stamp-handle,
 .reduce-motion .animate-ledger-ink-impression,
-.reduce-motion .animate-ledger-rejected-stamp,
 .reduce-motion .animate-wax-drop-full,
 .reduce-motion .animate-seal-press-full,
 .reduce-motion .animate-book-settle-full,
@@ -769,7 +748,6 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-ledger-stamp-handle,
   .animate-ledger-ink-impression,
-  .animate-ledger-rejected-stamp,
   .animate-wax-drop-full,
   .animate-seal-press-full,
   .animate-book-settle-full,

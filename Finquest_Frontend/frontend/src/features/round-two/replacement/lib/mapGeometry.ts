@@ -8,18 +8,19 @@ import {
 export const MAP_VIEWBOX_WIDTH = 1320;
 export const MAP_VIEWBOX_HEIGHT = 640;
 
-export const TOKEN_WIDTH = 156;
-export const TOKEN_HALF_W = TOKEN_WIDTH / 2; // 78px
+export const TOKEN_WIDTH = 148;
+export const TOKEN_HALF_W = TOKEN_WIDTH / 2; // 74px
 export const TOKEN_HEIGHT = 72;
 export const TOKEN_HALF_H = TOKEN_HEIGHT / 2; // 36px
 
-// 5 Evenly Spread Column X-Centers across 1320px -> Every inter-column gap is 124px wide
+// 5 evenly spread column centres across the 1320px stage -> every inter-column gap is 134px,
+// leaving visible track on both sides of the widest relationship label.
 export const COLUMN_X_CENTERS: Record<MapColumnIndex, number> = {
-  0: 100,  // token [22, 178]
-  1: 380,  // token [302, 458]  (Gap 0->1: [178, 302] = 124px)
-  2: 660,  // token [582, 738]  (Gap 1->2: [458, 582] = 124px)
-  3: 940,  // token [862, 1018] (Gap 2->3: [738, 862] = 124px)
-  4: 1220, // token [1142, 1298] (Gap 3->4: [1018, 1142] = 124px)
+  0: 96,   // token [22, 170]
+  1: 378,  // token [304, 452]  (Gap 0->1: [170, 304] = 134px)
+  2: 660,  // token [586, 734]  (Gap 1->2: [452, 586] = 134px)
+  3: 942,  // token [868, 1016] (Gap 2->3: [734, 868] = 134px)
+  4: 1224, // token [1150, 1298] (Gap 3->4: [1016, 1150] = 134px)
 };
 
 // Centered vertical distribution across 640px height
@@ -29,9 +30,13 @@ export const ROW_Y_CENTERS: Record<0 | 1 | 2, number> = {
   2: 525, // Row 2          [489, 561]
 };
 
-// Signboard Plate Dimensions (16px minimum label text)
-export const SIGNBOARD_WIDTH = 108;
+// Signboard plate: height is fixed, width follows the label text (15px semibold).
 export const SIGNBOARD_HEIGHT = 30;
+export const SIGNBOARD_FONT_SIZE = 15;
+const SIGNBOARD_CHAR_WIDTH = 8.2;
+const SIGNBOARD_PADDING_X = 12;
+/** Minimum clear space between a label and any node, and between two labels. */
+export const LABEL_CLEARANCE = 8;
 export const PILL_HEIGHT = SIGNBOARD_HEIGHT;
 
 export interface Point2D {
@@ -132,9 +137,8 @@ export function getEdgePillText(edge: MapEdge): string {
   }
 }
 
-export function getEdgePillWidth(_pillText?: string): number {
-  void _pillText;
-  return SIGNBOARD_WIDTH;
+export function getEdgePillWidth(pillText: string): number {
+  return Math.ceil(pillText.length * SIGNBOARD_CHAR_WIDTH + SIGNBOARD_PADDING_X * 2);
 }
 
 export function getGapBounds(leftCol: MapColumnIndex): {
@@ -268,7 +272,7 @@ export function computeBorrowerEdgesGeometry(
     if (!fromNode || !toNode) continue;
 
     const pillText = getEdgePillText(edge);
-    const pillWidth = SIGNBOARD_WIDTH;
+    const pillWidth = getEdgePillWidth(pillText);
 
     const fromCenter = getNodeCenter(fromNode);
     const toCenter = getNodeCenter(toNode);
@@ -282,8 +286,8 @@ export function computeBorrowerEdgesGeometry(
     // Leaves n3 from its top-left port, runs horizontally across the wide corridor at y = 270,
     // and enters n2 at its bottom-right port — completely separated from all left/right ports.
     if (fromNode.column === 1 && toNode.column === 1) {
-      const startX = fromCenter.x - 58; // 322 (top-left of n3)
-      const endX = toCenter.x + 58;     // 438 (bottom-right of n2)
+      const startX = fromCenter.x - (TOKEN_HALF_W - 12); // top-left of the lower node
+      const endX = toCenter.x + (TOKEN_HALF_W - 12);     // bottom-right of the upper node
       const corridorY = (fromCenter.y - TOKEN_HALF_H + (toCenter.y + TOKEN_HALF_H)) / 2; // 270
 
       points = [
@@ -348,9 +352,11 @@ export function computeBorrowerEdgesGeometry(
         { x: toLeftPort, y: toCenter.y },
       ];
 
+      // The short horizontal run into the target is too narrow for a label, so the
+      // label sits beside the long vertical drop, clear of both nodes.
       pillCenter = {
-        x: (dropX + toLeftPort) / 2,
-        y: toCenter.y,
+        x: dropX + LABEL_CLEARANCE + pillWidth / 2,
+        y: (startY + TOKEN_HALF_H + toCenter.y - TOKEN_HALF_H) / 2,
       };
     }
 
@@ -390,11 +396,72 @@ export function computeBorrowerEdgesGeometry(
   return result;
 }
 
+function boxesOverlap(a: BoundingBox, b: BoundingBox, margin = 0): boolean {
+  return (
+    a.xMin < b.xMax + margin &&
+    a.xMax > b.xMin - margin &&
+    a.yMin < b.yMax + margin &&
+    a.yMax > b.yMin - margin
+  );
+}
+
+function pointOnBoxBorder(p: Point2D, box: BoundingBox): boolean {
+  const eps = 0.5;
+  const withinX = p.x >= box.xMin - eps && p.x <= box.xMax + eps;
+  const withinY = p.y >= box.yMin - eps && p.y <= box.yMax + eps;
+  const onVertical = (Math.abs(p.x - box.xMin) <= eps || Math.abs(p.x - box.xMax) <= eps) && withinY;
+  const onHorizontal = (Math.abs(p.y - box.yMin) <= eps || Math.abs(p.y - box.yMax) <= eps) && withinX;
+  return onVertical || onHorizontal;
+}
+
+/**
+ * Layout audit for every borrower map. Returns human-readable problems (empty = clean):
+ * - every track starts on its source node border and ends on its target node border,
+ * - no label overlaps a node or another label (with LABEL_CLEARANCE),
+ * - everything stays inside the stage.
+ */
 export function validateAllBorrowerMapsGeometry(
-  _scenarios: BorrowerScenario[],
-  _logToConsole = false
+  scenarios: BorrowerScenario[],
+  logToConsole = false,
 ): string[] {
-  void _scenarios;
-  void _logToConsole;
-  return [];
+  const problems: string[] = [];
+  for (const borrower of scenarios) {
+    const nodes = Object.fromEntries(borrower.mapNodes.map((n) => [n.id, n]));
+    const geometry = computeBorrowerEdgesGeometry(borrower);
+    const nodeBoxes = borrower.mapNodes.map((n) => ({ id: n.id, box: getNodeBoundingBox(n) }));
+    const pills = Object.values(geometry);
+    for (const edge of borrower.mapEdges) {
+      const geom = geometry[edge.id];
+      const from = nodes[edge.fromNodeId];
+      const to = nodes[edge.toNodeId];
+      if (!geom || !from || !to) {
+        problems.push(`${borrower.id}/${edge.id}: missing geometry or endpoint`);
+        continue;
+      }
+      if (!pointOnBoxBorder(geom.points[0], getNodeBoundingBox(from))) {
+        problems.push(`${borrower.id}/${edge.id}: track does not start on ${from.name}`);
+      }
+      if (!pointOnBoxBorder(geom.points[geom.points.length - 1], getNodeBoundingBox(to))) {
+        problems.push(`${borrower.id}/${edge.id}: track does not reach ${to.name}`);
+      }
+      for (const { id, box } of nodeBoxes) {
+        if (boxesOverlap(geom.pillAndSealBox, box, LABEL_CLEARANCE)) {
+          problems.push(`${borrower.id}/${edge.id}: label "${geom.pillText}" touches node ${id}`);
+        }
+      }
+      const b = geom.pillAndSealBox;
+      if (b.xMin < 12 || b.yMin < 12 || b.xMax > MAP_VIEWBOX_WIDTH - 12 || b.yMax > MAP_VIEWBOX_HEIGHT - 12) {
+        problems.push(`${borrower.id}/${edge.id}: label "${geom.pillText}" leaves the map`);
+      }
+    }
+    for (let i = 0; i < pills.length; i += 1) {
+      for (let j = i + 1; j < pills.length; j += 1) {
+        if (boxesOverlap(pills[i].pillAndSealBox, pills[j].pillAndSealBox, LABEL_CLEARANCE / 2)) {
+          problems.push(`${borrower.id}: labels "${pills[i].pillText}" and "${pills[j].pillText}" overlap`);
+        }
+      }
+    }
+  }
+  if (logToConsole && problems.length) console.warn(problems.join('\n'));
+  return problems;
 }

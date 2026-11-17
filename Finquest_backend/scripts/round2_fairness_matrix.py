@@ -46,7 +46,7 @@ def json_safe(value: Any) -> Any:
 
 authored = next(
     item for item in load_content(CONTENT_ROOT)
-    if item.key == "round-2-treasury-400-test" and item.version == 3
+    if item.key == "round-2-treasury-400-test" and item.version == 4
 )
 rules = authored.public["financial_rules"]
 borrower_items = authored.public["borrowers"]

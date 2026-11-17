@@ -76,3 +76,182 @@ df.to_csv('cleaned_ledger.csv')
     assert details["base_score"] == 100.0
     assert details["time_bonus"]["speed_bonus"] == 10.0
     assert score == 110.0
+
+
+def test_workbench_run_does_not_hold_database_connection():
+    from uuid import uuid4
+    from fastapi.testclient import TestClient
+    from app.core.config import Settings
+    from app.core.database import get_database
+    from app.core.security import AuthenticatedUser, get_current_user
+    from app.main import create_app
+
+    app = create_app(Settings(_env_file=None, app_env="test", sandbox_engine="local"))
+    db_called = False
+
+    def fail_if_db_called():
+        nonlocal db_called
+        db_called = True
+        raise AssertionError("get_database should not be called by /executions/workbench-run")
+
+    app.dependency_overrides[get_database] = fail_if_db_called
+    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(uuid4(), "team@finquest.test")
+
+    client = TestClient(app)
+    res = client.post(
+        "/api/v1/executions/workbench-run",
+        json={"language": "python", "source_code": "print(21 * 2)"},
+    )
+    assert res.status_code == 200
+    assert res.json()["stdout"].strip() == "42"
+    assert db_called is False
+
+
+def test_round1_save_draft_preserves_recorded_answers():
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from app.core.security import AuthenticatedUser
+    from app.repositories.competition import CompetitionRepository
+
+    team_id = uuid4()
+    challenge_id = uuid4()
+    saved_payloads = []
+
+    class FakeResult:
+        def __init__(self, one=None, many=None):
+            self._one = one
+            self._many = many or []
+
+        def fetchone(self):
+            return self._one
+
+        def fetchall(self):
+            return self._many
+
+    class FakeConn:
+        def execute(self, sql, params=None):
+            norm = " ".join(sql.split()).lower()
+            if "from public.challenges c join public.rounds r" in norm:
+                return FakeResult({
+                    "id": challenge_id,
+                    "title": "The Cursed Ledger Audit",
+                    "round_sequence": 1,
+                    "round_status": "open",
+                    "starts_at": datetime.now(timezone.utc) - timedelta(minutes=10),
+                    "ends_at": datetime.now(timezone.utc) + timedelta(minutes=50),
+                    "runtime_state": "open",
+                    "effective_deadline": datetime.now(timezone.utc) + timedelta(minutes=50),
+                })
+            if "from public.team_members tm" in norm:
+                return FakeResult({
+                    "team_id": team_id,
+                    "role": "captain",
+                    "team_name": "Team 1",
+                    "team_status": "active",
+                    "display_name": "Capt",
+                    "intro_completed_at": None,
+                })
+            if "from public.submissions where team_id=" in norm:
+                return FakeResult(None)
+            if "select revision, structured_answer from public.submission_drafts" in norm:
+                return FakeResult({
+                    "revision": 1,
+                    "structured_answer": {"q1_answer": "45", "q2_answer": ""},
+                })
+            if "insert into public.submission_drafts" in norm:
+                saved_payloads.append(params[2].obj)
+                return FakeResult({
+                    "id": uuid4(),
+                    "team_id": team_id,
+                    "challenge_id": challenge_id,
+                    "structured_answer": params[2].obj,
+                    "code": params[3],
+                    "revision": 2,
+                })
+            return FakeResult(None, [])
+
+    repo = CompetitionRepository(FakeConn(), AuthenticatedUser(uuid4(), "t@example.com"))
+    res = repo.save_draft(
+        challenge_id,
+        {"q1_answer": "999_tampered", "q2_answer": "30"},
+        "print(1)",
+        None,
+    )
+    assert res["structured_answer"]["q1_answer"] == "45"
+    assert res["structured_answer"]["q2_answer"] == "30"
+
+
+def test_compact_formatting_and_no_space_operators_are_scored_fairly():
+    answers = {
+        "q1_answer": "45",
+        "q2_answer": "30",
+        "q3_answer": "22",
+        "q4_answer": "4500G",
+        "q5_answer": "MORSMORDRE HOLDINGS",
+        "q5_answer_part2": "3100G",
+        "q6_answer": "5",
+        "q6_answer_part2": "VLT-711",
+        "q7_answer": "AETHELGARD ARCANE RESEARCH",
+        "q7_answer_part2": "TX1950",
+    }
+    compact_code = """
+import pandas as pd
+df = pd.read_csv('gringotts_ledger_r1.csv')
+df = df.drop_duplicates(subset=['tx_code'])
+df['amt'] = pd.to_numeric(df['amount_galleons'].str.strip('G'), errors='coerce')
+df = df[df['amt'].notna()]
+df = df[df['amt']>0]
+df['expected'] = df['balance_before'] + df['amt']
+df = df[(df['expected']-df['balance_after']).abs()<=0.01]
+df.groupby('counterparty_entity')['amt'].sum()
+df.to_csv('cleaned_ledger.csv', index=False)
+"""
+    clean_files = [{"original_filename": "cleaned_ledger.csv", "size_bytes": 92763}]
+    score, details = compute_round1_evaluation(answers, compact_code, clean_files, remaining_seconds=0)
+    assert details["base_score"] == 100.0
+    assert details["time_bonus"]["speed_bonus"] == 0.0
+    assert score == 100.0
+
+
+def test_server_round1_evaluation_ignores_client_remaining_seconds():
+    from uuid import uuid4
+    from app.core.security import AuthenticatedUser
+    from app.repositories.competition import CompetitionRepository
+
+    recorded = {}
+
+    class FakeResult:
+        def __init__(self, one=None):
+            self._one = one
+
+        def fetchone(self):
+            return self._one
+
+    class FakeConn:
+        def execute(self, sql, params=None):
+            norm = " ".join(sql.split()).lower()
+            if "from public.team_members tm" in norm:
+                return FakeResult({
+                    "team_id": uuid4(), "role": "captain", "team_name": "T1",
+                    "team_status": "active", "display_name": "C", "intro_completed_at": None,
+                })
+            if "from public.rounds r join public.round_runtime_controls" in norm:
+                return FakeResult(None)
+            if "select ends_at from public.rounds" in norm:
+                return FakeResult(None)
+            if "insert into public.evaluation_results" in norm:
+                recorded["score"] = params[1]
+                recorded["details"] = params[2].obj
+            if "join public.challenges c on c.id=s.challenge_id" in norm:
+                return FakeResult(None)
+            return FakeResult(None)
+
+    repo = CompetitionRepository(FakeConn(), AuthenticatedUser(uuid4(), "t@example.com"))
+    repo._evaluate_round_1_submission(
+        uuid4(),
+        {"q1_answer": "45", "remaining_seconds": 7200},
+        None,
+        [],
+    )
+    assert recorded["score"] == 5.0
+    assert recorded["details"]["time_bonus"]["speed_bonus"] == 0.0

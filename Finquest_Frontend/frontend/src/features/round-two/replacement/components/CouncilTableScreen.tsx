@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
-import { LayoutGrid, List, Landmark, Check, ArrowRight } from "lucide-react";
+import { Landmark, Check } from "lucide-react";
 import type { BorrowerScenario } from "../data/contracts";
-import { GameState, getBorrowerReviewStatus } from "../types/gameState";
+import { GameState } from "../types/gameState";
 import { playContractSeal, playDocumentMove } from "../lib/soundEffects";
 
 interface CouncilTableScreenProps {
@@ -318,7 +318,6 @@ export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
   onSelectBorrower,
   onOpenTreasury,
 }) => {
-  const [viewMode, setViewMode] = useState<"table" | "list">("table");
   const [hoveredBorrowerId, setHoveredBorrowerId] = useState<string | null>(
     null,
   );
@@ -808,7 +807,7 @@ export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
       </svg>
 
       {/* ====================================================================
-          TOP OVERLAY HUD BAR: "Reviewed: X / 6" Counter + Desk/List View Toggle
+          TOP OVERLAY HUD BAR: "Reviewed: X / 6" Counter
           ==================================================================== */}
       <div className="flex items-center justify-between z-30 shrink-0">
         <div className="flex items-center gap-3">
@@ -820,40 +819,11 @@ export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
             </span>
           </div>
         </div>
-
-        {/* Accessible Desk / List View Toggle */}
-        <div className="flex items-center bg-[#231813] p-0.5 rounded border border-[#B08D4A]/70 shadow-md">
-          <button
-            type="button"
-            onClick={() => setViewMode("table")}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-xs text-xs font-display uppercase tracking-wider transition-colors cursor-pointer ${
-              viewMode === "table"
-                ? "bg-gradient-to-b from-[#E8C97A] to-[#B8923E] text-[#1B1612] font-bold"
-                : "text-[#F3EEE2]/80 hover:text-[#F3EEE2]"
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>Desk View</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("list")}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-xs text-xs font-display uppercase tracking-wider transition-colors cursor-pointer ${
-              viewMode === "list"
-                ? "bg-gradient-to-b from-[#E8C97A] to-[#B8923E] text-[#1B1612] font-bold"
-                : "text-[#F3EEE2]/80 hover:text-[#F3EEE2]"
-            }`}
-          >
-            <List className="w-3.5 h-3.5" />
-            <span>List View</span>
-          </button>
-        </div>
       </div>
 
       {/* ====================================================================
-          MAIN STAGE: Perspective Round Walnut Table OR Accessible List View
+          MAIN STAGE: Perspective Round Walnut Table (the only council view)
           ==================================================================== */}
-      {viewMode === "table" ? (
         <div className="relative flex-1 min-h-0 w-full max-w-[1160px] mx-auto my-0.5 flex items-center justify-center z-10">
           {/* Large Round Walnut Council Table Seen Slightly from Above in Perspective */}
           <div
@@ -1141,9 +1111,32 @@ export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
                   />
                 </svg>
 
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#EADFC4]/85 z-10">
-                  Chamber Treasury
-                </span>
+                {/* "CHAMBER TREASURY" engraved along the upper arc, inside the inner ring,
+                    so the full label always fits the medallion at every size. */}
+                <svg
+                  viewBox="0 0 140 140"
+                  className="absolute inset-0 w-full h-full pointer-events-none z-10"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <path id="council-treasury-arc" d="M 25 70 A 45 45 0 0 1 115 70" />
+                  </defs>
+                  <text
+                    fill="#EADFC4"
+                    fillOpacity="0.88"
+                    fontSize="8.6"
+                    fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                    letterSpacing="1.2"
+                    textAnchor="middle"
+                  >
+                    <textPath href="#council-treasury-arc" startOffset="50%">
+                      CHAMBER TREASURY
+                    </textPath>
+                  </text>
+                </svg>
+                <span className="sr-only">Chamber Treasury</span>
+                {/* Keeps the coin stack and amount plate in their original positions. */}
+                <span aria-hidden="true" className="block h-[16px] shrink-0" />
 
                 {/* Dynamic Shrinking Gold Coin Stack in the Center (shared with Treasury) */}
                 <TreasuryShrinkingCoinStack
@@ -1472,95 +1465,6 @@ export const CouncilTableScreen: React.FC<CouncilTableScreenProps> = ({
             })}
           </div>
         </div>
-      ) : (
-        /* ====================================================================
-           ACCESSIBLE LIST VIEW ALTERNATIVE
-           ==================================================================== */
-        <div className="flex-1 w-full max-w-5xl mx-auto my-2 overflow-y-auto z-20">
-          <div className="rounded-md bg-[#2A1D17] border border-[#B08D4A]/70 shadow-2xl overflow-hidden">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-[#1E1411] text-[#D9B45F] font-display text-xs uppercase tracking-wider border-b border-[#B08D4A]/45">
-                  <th className="py-3 px-4">Borrower</th>
-                  <th className="py-3 px-4">Application Ref</th>
-                  <th className="py-3 px-4">Vault Ref</th>
-                  <th className="py-3 px-4">Declared Purpose</th>
-                  <th className="py-3 px-4 text-right">Requested</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#B08D4A]/25 text-[#F3EEE2]">
-                {borrowers.map((borrower) => {
-                  const bState = gameState.borrowers[borrower.id];
-                  const status = getBorrowerReviewStatus(bState);
-                  return (
-                    <tr
-                      key={borrower.id}
-                      className="hover:bg-[#3A2A22]/75 transition-colors"
-                    >
-                      <td className="py-3 px-4 font-display font-bold text-[15px]">
-                        <div className="flex items-center gap-2">
-                          <span>{borrower.fullName}</span>
-                          {bState?.dossierOpened && (
-                            <span
-                              className="w-2 h-2 rounded-full bg-[#D9B45F]"
-                              title="Folder opened"
-                            />
-                          )}
-                          {bState?.slipSaved && (
-                            <Check
-                              className="w-4 h-4 text-[#D9B45F]"
-                              aria-label="Decision Slip saved"
-                            />
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs text-[#EADFC4]">
-                        {borrower.applicationRef}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs text-[#EADFC4]">
-                        {borrower.vaultRef}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-[#EADFC4] max-w-xs truncate">
-                        {borrower.oneLinePurpose}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono text-[15px] font-bold text-[#D9B45F]">
-                        {borrower.declaredPetition.requestedLoan} G
-                      </td>
-                      <td className="py-3 px-4 text-center font-mono text-xs">
-                        <span
-                          className={`px-2.5 py-0.5 rounded font-bold uppercase ${
-                            status === "Approved"
-                              ? "bg-[#2F5D50] text-[#F3EEE2]"
-                              : status === "Rejected"
-                                ? "bg-[#6B2327] text-[#F3EEE2]"
-                                : status === "In progress"
-                                  ? "bg-[#3A2A22] text-[#D9B45F] border border-[#B08D4A]"
-                                  : "bg-[#1E1411] text-[#EADFC4]/70 border border-[#B08D4A]/35"
-                          }`}
-                        >
-                          {status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleFolderClick(borrower)}
-                          className="btn-gold-primary px-3.5 py-1.5 rounded font-display uppercase tracking-wider font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <span>Open Dossier</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
 
       {/* ====================================================================
           BOTTOM OVERLAY BAR: Open Treasury Button in the Bottom-Right Corner

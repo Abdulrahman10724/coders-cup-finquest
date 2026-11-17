@@ -1,8 +1,11 @@
+import base64
+import hashlib
 import secrets
 import string
 from functools import lru_cache
 from uuid import UUID
 
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 from supabase import Client, create_client
 
@@ -25,6 +28,33 @@ def team_auth_email(login_id: str) -> str:
     return f"{login_id}@{TEAM_EMAIL_DOMAIN}"
 
 
+def _team_password_fernet(settings: Settings) -> Fernet | None:
+    secret = settings.supabase_service_role_key.get_secret_value()
+    if not secret:
+        return None
+    digest = hashlib.sha256(f"finquest-team-cred:{secret}".encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def encrypt_team_password(password: str, settings: Settings) -> str | None:
+    cipher = _team_password_fernet(settings)
+    if cipher is None or not password:
+        return None
+    return cipher.encrypt(password.encode("utf-8")).decode("ascii")
+
+
+def decrypt_team_password(token: str | None, settings: Settings) -> str | None:
+    if not token:
+        return None
+    cipher = _team_password_fernet(settings)
+    if cipher is None:
+        return None
+    try:
+        return cipher.decrypt(token.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        return None
+
+
 @lru_cache(maxsize=4)
 def _service_client(url: str, key: str) -> Client:
     return create_client(url, key)
@@ -38,6 +68,18 @@ class CredentialService:
             str(settings.supabase_url).rstrip("/"),
             settings.supabase_service_role_key.get_secret_value(),
         )
+
+    def _find_user_by_email(self, email: str):
+        page = 1
+        while page <= 100:
+            batch = self.client.auth.admin.list_users(page=page, per_page=100)
+            if not batch:
+                return None
+            found = next((u for u in batch if u.email == email), None)
+            if found is not None:
+                return found
+            page += 1
+        return None
 
     def create_team_identity(self, login_id: str, password: str) -> UUID:
         if len(password) < 6:
@@ -55,8 +97,7 @@ class CredentialService:
             err_msg = str(exc).lower()
             if "already" in err_msg or "registered" in err_msg or "exists" in err_msg or "422" in err_msg:
                 try:
-                    users = self.client.auth.admin.list_users()
-                    found = next((u for u in users if u.email == email), None)
+                    found = self._find_user_by_email(email)
                     if found:
                         self.client.auth.admin.update_user_by_id(
                             str(found.id),

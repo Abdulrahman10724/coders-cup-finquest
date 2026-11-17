@@ -9,6 +9,20 @@ const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
   loading: () => <div className="python-editor-loading">Opening the Python workbench…</div>,
 });
 
+let monacoPrefetched = false;
+export function prefetchPythonEditor(): void {
+  if (monacoPrefetched || typeof window === "undefined") return;
+  monacoPrefetched = true;
+  const load = () => {
+    void import("@monaco-editor/react").catch(() => undefined);
+  };
+  if ("requestIdleCallback" in window) {
+    (window as Window & { requestIdleCallback: (cb: () => void) => number }).requestIdleCallback(load);
+  } else {
+    setTimeout(load, 150);
+  }
+}
+
 const configure: BeforeMount = (monaco) => {
   monaco.editor.defineTheme("finquest-vault", {
     base: "vs-dark",

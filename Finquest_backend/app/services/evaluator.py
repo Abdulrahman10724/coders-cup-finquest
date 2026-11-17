@@ -80,7 +80,7 @@ def compute_round1_evaluation(
         if val is None:
             return False
         clean = str(val).replace(",", "").strip()
-        nums = re.findall(r"\b\d+\b", clean)
+        nums = re.findall(r"(?<!\d)\d+(?!\d)", clean)
         return str(num) in nums
 
     # Q1: Duplicate rows (45) - 5 pts
@@ -239,10 +239,10 @@ def compute_round1_evaluation(
         if any(kw in code_lower for kw in ["drop_duplicates", "duplicated", "keep="]):
             score_steps += 7.0
         # 2. Amount cleaning / null removal (7 pts)
-        if any(kw in code_lower for kw in ["dropna", "isna", "isnull", "to_numeric", "replace('g'", 'replace("g"', "replace(' g'", 'replace(" g"']):
+        if any(kw in code_lower for kw in ["dropna", "isna", "isnull", "notna", "notnull", "to_numeric", ".strip(", "replace('g'", 'replace("g"', "replace(' g'", 'replace(" g"']):
             score_steps += 7.0
         # 3. Non-positive amount filtering (7 pts)
-        if any(kw in code_lower for kw in ["> 0", "<= 0", "< 0", "!= 0"]) or ("amount_clean" in code_lower and ">" in code_lower):
+        if re.search(r"(?:<=|>=|<|>|!=)\s*0\b", code_lower) or ("amount_clean" in code_lower and ">" in code_lower):
             score_steps += 7.0
         # 4. Mathematical balance reconciliation (7 pts)
         if any(kw in code_lower for kw in ["balance_before", "balance_after", "deposit", "withdrawal", "discrepancy", "variance", "expected"]):
