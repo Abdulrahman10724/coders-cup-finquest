@@ -15,6 +15,7 @@ import {
 import { BorrowerWorkspaceState } from '../types/gameState';
 import { playDocumentMove } from '../lib/soundEffects';
 import { getBorrowerStory } from '../lib/borrowerStories';
+import { fieldsWithCreditStanding } from '../lib/creditStanding';
 
 interface DossierScreenProps {
   borrower: BorrowerScenario;
@@ -687,7 +688,7 @@ export const DossierScreen: React.FC<DossierScreenProps> = ({
             /* Full Document Content for Supplier Contract, Financial Statement, Collateral Register, Bank Statement, Historical Extract, and Monthly Records */
             doc.fields.length > 0 && (
               <div className="divide-y divide-[#1B1612]/12 border-t border-[#1B1612]/15">
-                {doc.fields.map((field) =>
+                {fieldsWithCreditStanding(doc, borrower).map((field) =>
                   renderClauseWithLens(
                     field,
                     paneKey,
