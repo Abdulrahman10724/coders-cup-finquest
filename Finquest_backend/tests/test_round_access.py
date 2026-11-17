@@ -23,9 +23,11 @@ class Result:
 
 
 class AccessConnection:
-    def __init__(self, *, round_one_complete: bool, round_two_complete: bool, assigned: bool = True):
+    def __init__(self, *, round_one_complete: bool, round_two_complete: bool, assigned: bool = True,
+                 round_three_complete: bool = False):
         self.round_one_complete = round_one_complete
         self.round_two_complete = round_two_complete
+        self.round_three_complete = round_three_complete
         self.assigned = assigned
         self.statements: list[str] = []
 
@@ -41,6 +43,8 @@ class AccessConnection:
             })
         if "from public.loan_contracts" in normalized:
             return Result({"complete": self.round_two_complete})
+        if "round3_asset_liquidation_evaluations" in normalized:
+            return Result({"complete": self.round_three_complete})
         raise AssertionError(f"Unexpected SQL: {normalized}")
 
 
@@ -174,3 +178,19 @@ def test_sealed_round_apis_refuse_a_team_in_round_three(method, path, body):
 
 def test_round_two_handoff_is_for_round_three_only():
     assert _client(True, False).get("/api/v1/round-2/handoff").status_code == 403
+
+
+@pytest.mark.parametrize("sealed", [False, True])
+def test_round_three_completion_is_reported_from_the_sealed_treasury_statement(sealed):
+    connection = AccessConnection(round_one_complete=True, round_two_complete=True, round_three_complete=sealed)
+    settings = Settings(_env_file=None, app_env="test", round_access_test_mode=False)
+    access = RoundAccessService(connection, AuthenticatedUser(id=uuid4(), email="p@example.test"), settings)
+    decision = access.decision(3)
+    assert decision.current_allowed_round == 3 and decision.can_access is True
+    assert decision.round3_complete is sealed
+
+
+def test_round_three_is_never_complete_before_the_team_reaches_it():
+    access, connection = service(test_mode=False, r1=True, r2=False)
+    assert access.decision(2).round3_complete is False
+    assert not any("round3_asset_liquidation_evaluations" in sql for sql in connection.statements)

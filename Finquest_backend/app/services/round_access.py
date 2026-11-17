@@ -21,6 +21,8 @@ class RoundAccessDecision:
     can_access: bool
     progression_enforced: bool
     redirect_path: str
+    # Round 3 sealed (final treasury statement, or the time-up auto-submit).
+    round3_complete: bool = False
 
     def payload(self) -> dict:
         return asdict(self)
@@ -77,6 +79,14 @@ class RoundAccessService:
         ).fetchone()
         return round_one_complete, bool(round_two and round_two["complete"])
 
+    def _round_three_complete(self, team_id) -> bool:
+        row = self.connection.execute(
+            """select exists(select 1 from public.round3_asset_liquidation_evaluations
+                             where team_id=%s and is_complete) as complete""",
+            (team_id,),
+        ).fetchone()
+        return bool(row and row["complete"])
+
     def decision(self, requested_round: int, *, also_after: bool = False) -> RoundAccessDecision:
         """A team plays exactly one round at a time: its current round.
 
@@ -97,6 +107,7 @@ class RoundAccessService:
             can_access=can_access,
             progression_enforced=True,
             redirect_path=ROUND_PATHS[current],
+            round3_complete=current == 3 and self._round_three_complete(team_id),
         )
 
     def require(self, requested_round: int, *, also_after: bool = False) -> RoundAccessDecision:

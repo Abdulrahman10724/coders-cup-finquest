@@ -56,6 +56,7 @@ export function DashboardOverview() {
         rounds={rounds}
         progressionEnforced={roundAccess?.progression_enforced ?? true}
         currentAllowedRound={roundAccess?.current_allowed_round}
+        round3Complete={roundAccess?.round3_complete ?? false}
       />
 
       {/* Row 3: Owl Dispatch */}

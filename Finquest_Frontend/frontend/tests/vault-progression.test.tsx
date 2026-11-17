@@ -32,4 +32,21 @@ describe("vault progression on the dashboard", () => {
       expect(screen.getByTestId(`vault-medallion-${sequence}`).parentElement?.textContent).toContain("Completed · Sealed");
     }
   });
+
+  it("shows Round 3 completed once the team sealed its final treasury statement", () => {
+    render(<VaultMission activeRound={round(3)} rounds={rounds} currentAllowedRound={3} round3Complete />);
+    for (const sequence of [1, 2, 3]) {
+      expect(vaultLink(sequence)).toBeNull();
+      expect(screen.getByTestId(`vault-medallion-${sequence}`).parentElement?.textContent).toContain("Completed · Sealed");
+    }
+    expect(screen.getByText("ROUND 3 COMPLETED & SEALED")).toBeInTheDocument();
+    expect(screen.getByText("ROUND 3 COMPLETED")).toBeInTheDocument();
+    expect(screen.queryByText("ENTER ROUND 3")).toBeNull();
+  });
+
+  it("keeps Round 3 enterable until it is sealed", () => {
+    render(<VaultMission activeRound={round(3)} rounds={rounds} currentAllowedRound={3} round3Complete={false} />);
+    expect(vaultLink(3)).not.toBeNull();
+    expect(screen.getByText("ENTER ROUND 3")).toBeInTheDocument();
+  });
 });

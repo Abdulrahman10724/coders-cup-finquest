@@ -18,6 +18,9 @@ import {
   type FinalSubmissionRecord,
 } from '../state/finalSubmission';
 import { hydrateAuctionFromBackend } from '../state/auctionStore';
+import { useRouter } from 'next/navigation';
+import { ROUND_ACCESS_CHANGED_EVENT } from '@/lib/api/client';
+import { useOptionalCompetition } from '@/features/competition/competition-provider';
 
 
 interface FinalTreasuryStatementScreenProps {
@@ -135,6 +138,24 @@ export default function FinalTreasuryStatementScreen({
   const [submission, setSubmission] = useState<FinalSubmissionRecord | null>(
     initialExistingSubmission
   );
+
+  const router = useRouter();
+  const competition = useOptionalCompetition();
+  const [submitError, setSubmitError] = useState('');
+  const [leaving, setLeaving] = useState(false);
+
+  /** After the sealed statement: refresh this team's progress, then open the main dashboard. */
+  const proceedToDashboard = async () => {
+    if (leaving) return;
+    setLeaving(true);
+    try {
+      await competition?.refreshRoundAccess();
+    } catch {
+      // The dashboard loads progress from the server again anyway.
+    }
+    window.dispatchEvent(new Event(ROUND_ACCESS_CHANGED_EVENT));
+    router.push('/dashboard');
+  };
 
   const [ceremonyPhase, setCeremonyPhase] = useState<SealCeremonyPhase>(() =>
     initialExistingSubmission ? 'sealed-readonly' : 'open'
@@ -345,6 +366,8 @@ export default function FinalTreasuryStatementScreen({
       void (async () => {
         const result = await submitFinalOnBackend(recordToSave);
         setSubmission(result.record);
+        // Only a statement the server accepted counts as submitted.
+        setSubmitError(result.ok ? '' : result.message || 'The vault did not confirm the submission.');
         setCeremonyPhase('sealed-readonly');
       })();
     }, 1600);
@@ -694,16 +717,42 @@ export default function FinalTreasuryStatementScreen({
             {/* Read-Only Footer: "Statement submitted" + "RETURN TO DASHBOARD" */}
             {ceremonyPhase === 'sealed-readonly' && (
               <div className="flex flex-col items-center gap-2.5">
-                <p className="font-garamond italic text-[17px] text-[#f1e4c3]/85">
-                  Statement submitted
-                </p>
-                <button
-                  type="button"
-                  onClick={() => navigate('/round-3/dashboard')}
-                  className="px-6 py-2.5 bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 font-cinzel text-[12px] font-bold tracking-[0.18em] uppercase transition-opacity cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f1e4c3]"
-                >
-                  RETURN TO DASHBOARD
-                </button>
+                {submitError ? (
+                  <>
+                    <p role="alert" className="font-garamond italic text-[16px] text-[#f1b9a8] text-center max-w-md">
+                      The statement was not confirmed by the vault: {submitError}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!submission) return;
+                        void (async () => {
+                          const result = await submitFinalOnBackend(submission);
+                          if (result.ok) setSubmission(result.record);
+                          setSubmitError(result.ok ? '' : result.message || 'The vault did not confirm the submission.');
+                        })();
+                      }}
+                      className="px-6 py-2.5 border border-[#c9a45c] text-[#f1e4c3] hover:bg-[#c9a45c]/15 font-cinzel text-[12px] font-bold tracking-[0.18em] uppercase cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f1e4c3]"
+                    >
+                      RETRY SUBMISSION
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-garamond italic text-[17px] text-[#f1e4c3]/85">
+                      Statement submitted · Round 3 complete
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="r3-proceed-to-dashboard"
+                      disabled={leaving}
+                      onClick={() => void proceedToDashboard()}
+                      className="px-6 py-2.5 bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 disabled:opacity-60 font-cinzel text-[12px] font-bold tracking-[0.18em] uppercase transition-opacity cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f1e4c3]"
+                    >
+                      {leaving ? 'OPENING DASHBOARD…' : 'PROCEED TO DASHBOARD'}
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>

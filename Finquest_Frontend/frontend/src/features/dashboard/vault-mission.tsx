@@ -12,12 +12,15 @@ function getVaultState(
   activeRound?: RoundSummary,
   currentAllowedRound?: number,
   r1CompletedLocal = false,
+  round3Complete = false,
 ): "locked" | "active" | "completed" {
   // A team plays only its current round: earlier rounds are completed and sealed,
   // later rounds stay locked. The server enforces the same rule on every route.
   if (currentAllowedRound !== undefined) {
     if (vaultSeq < currentAllowedRound) return "completed";
     if (vaultSeq > currentAllowedRound) return "locked";
+    // Round 3 has no next round: it is completed once its treasury statement is sealed.
+    if (vaultSeq === 3 && currentAllowedRound === 3 && round3Complete) return "completed";
     // The current round is always enterable, even when the clock has run out: the
     // round page shows the time-up state. It is "completed" only once the server
     // moves the team to the next round.
@@ -42,12 +45,15 @@ export function VaultMission({
   activeRound,
   rounds,
   currentAllowedRound,
+  round3Complete = false,
 }: {
   activeRound?: RoundSummary;
   rounds: RoundSummary[];
   /** Kept for callers; the server always enforces the round order now. */
   progressionEnforced?: boolean;
   currentAllowedRound?: number;
+  /** From the server: the team sealed Round 3 (final statement or time-up). */
+  round3Complete?: boolean;
 }) {
   const [r1CompletedLocal, setR1CompletedLocal] = useState(false);
   useEffect(() => {
@@ -91,19 +97,26 @@ export function VaultMission({
 
   const roundNum = activeRound?.sequence ?? 1;
   const r1RoundData = ordered.find((r) => r.sequence === 1);
-  const r1State = getVaultState(1, r1RoundData, activeRound, currentAllowedRound, r1CompletedLocal);
+  const r1State = getVaultState(1, r1RoundData, activeRound, currentAllowedRound, r1CompletedLocal, round3Complete);
   const isR1Completed = r1State === "completed";
+  const isCompetitionComplete = currentAllowedRound === 3 && round3Complete;
+  // The current round's own "completed" state: Round 1 sealed, or Round 3 sealed.
+  const completedRound = roundNum === 1 && isR1Completed ? 1 : isCompetitionComplete ? 3 : null;
   // Awaiting only when the organizers have not released the round. A round whose clock
   // ran out stays enterable: the round page shows the time-up state.
   const isAwaiting =
-    !activeRound || ["locked", "upcoming"].includes(activeRound.state) || (roundNum === 1 && isR1Completed);
-  const missionTitle = (roundNum === 1 && isR1Completed)
+    !activeRound || ["locked", "upcoming"].includes(activeRound.state) || completedRound !== null;
+  const missionTitle = completedRound === 1
     ? "ROUND 1 AUDIT COMPLETED & SEALED"
+    : completedRound === 3
+    ? "ROUND 3 COMPLETED & SEALED"
     : isAwaiting
     ? "THE NEXT VAULT REMAINS SEALED"
     : (activeRound.title ? activeRound.title.toUpperCase() : `VAULT 0${roundNum}`);
-  const missionDesc = (roundNum === 1 && isR1Completed)
+  const missionDesc = completedRound === 1
     ? "Your Round 1 forensic findings have been permanently recorded and sealed in the Gringotts vaults."
+    : completedRound === 3
+    ? "Your final treasury statement is sealed. All three vaults are complete."
     : isAwaiting
     ? "*Competition organizers have not released another investigation."
     : (activeRound.objective ?? "Analyze the ledger and file your findings.");
@@ -133,7 +146,7 @@ export function VaultMission({
               !isAwaiting ? "badge-active" : "badge-awaiting"
             }`}
           >
-            {roundNum === 1 && isR1Completed ? "COMPLETED ✓" : isAwaiting ? "Awaiting Release" : "ACTIVE"}
+            {completedRound !== null ? "COMPLETED ✓" : isAwaiting ? "Awaiting Release" : "ACTIVE"}
           </span>
         </div>
 
@@ -159,14 +172,14 @@ export function VaultMission({
             <span>ENTER ROUND {roundNum}</span>
             <ArrowRight size={14} aria-hidden="true" />
           </Link>
-        ) : roundNum === 1 && isR1Completed ? (
+        ) : completedRound !== null ? (
           <div
             className="desk-mission-action"
             style={{ cursor: "default", opacity: 0.95, gap: "6px" }}
-            aria-label="Round 1 Completed"
+            aria-label={`Round ${completedRound} Completed`}
           >
             <CheckCircle2 size={15} aria-hidden="true" />
-            <span>ROUND 1 COMPLETED</span>
+            <span>ROUND {completedRound} COMPLETED</span>
           </div>
         ) : null}
       </div>
@@ -175,7 +188,7 @@ export function VaultMission({
       <div className="desk-vaults-grid" aria-label="Vault Progress Medallions">
         {defaultVaults.map((vault) => {
           const roundData = ordered.find((r) => r.sequence === vault.sequence);
-          const state = getVaultState(vault.sequence, roundData, activeRound, currentAllowedRound, r1CompletedLocal);
+          const state = getVaultState(vault.sequence, roundData, activeRound, currentAllowedRound, r1CompletedLocal, round3Complete);
           const isCompleted = state === "completed";
           // Only the current round can be entered; every other vault is chained shut.
           const isLocked = state !== "active";

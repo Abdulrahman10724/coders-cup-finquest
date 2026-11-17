@@ -10,6 +10,8 @@ export interface RoundAccessState {
   can_access: boolean;
   progression_enforced: boolean;
   redirect_path: "/round-1" | "/round-2" | "/round-3";
+  /** The team sealed Round 3 (final treasury statement or time-up auto-submit). */
+  round3_complete?: boolean;
 }
 export interface RoundSummary {
   id: string; slug: string; title: string; sequence: number; state: RoundState;
