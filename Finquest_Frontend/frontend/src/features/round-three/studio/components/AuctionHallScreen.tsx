@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   MAX_ASSET_SALES,
   REQUIRED_ASSET_SALES,
@@ -28,8 +29,6 @@ const TARGET_RESERVES_GALLEONS = 800;
 interface AuctionHallScreenProps {
   navigate: (to: string) => void;
 }
-
-type LotMotionState = 'idle' | 'flying-out' | 'returning';
 
 /**
  * Clean gold line-icon silhouette of a coin stack with the 2-digit lot number inside the case.
@@ -92,7 +91,7 @@ function CoinStackFallbackIcon({
   return (
     <svg
       viewBox="0 0 88 80"
-      className="w-[68px] h-[62px] xl:w-[76px] xl:h-[70px] select-none"
+      className="w-[104px] h-[94px] xl:w-[124px] xl:h-[112px] select-none"
       fill="none"
       aria-hidden="true"
     >
@@ -159,17 +158,19 @@ function CoinStackFallbackIcon({
 }
 
 /**
- * Renders the asset WebP image if available in /public/images/round3/assets/{slug}.webp,
+ * Renders the catalog asset image without cropping it,
  * or falls back cleanly to CoinStackFallbackIcon.
  */
 function LotObjectVisual({
   lot,
   loadedImages,
   compact = false,
+  muted = false,
 }: {
   lot: Lot;
   loadedImages: Record<string, boolean>;
   compact?: boolean;
+  muted?: boolean;
 }) {
   const lotDigits = lot.code.replace(/[^0-9]/g, '') || '01';
   const hasRealImage = loadedImages[lot.slug] === true;
@@ -179,16 +180,21 @@ function LotObjectVisual({
       <img
         src={lot.image}
         alt={lot.name}
+        style={{ mixBlendMode: 'lighten' }}
         className={
           compact
-            ? 'w-8 h-8 object-cover rounded-sm select-none pointer-events-none'
-            : 'w-[78px] h-[72px] xl:w-[92px] xl:h-[84px] object-cover rounded-md border border-[#c9a45c]/35 select-none pointer-events-none shadow-[0_4px_12px_rgba(0,0,0,0.45)]'
+            ? `w-9 h-9 object-contain select-none pointer-events-none ${muted ? 'grayscale opacity-60' : ''}`
+            : `w-[142px] h-[142px] xl:w-[168px] xl:h-[168px] object-contain select-none pointer-events-none ${muted ? 'grayscale opacity-60' : ''}`
         }
       />
     );
   }
 
-  return <CoinStackFallbackIcon lotNumber={lotDigits} compact={compact} />;
+  return (
+    <span className={muted ? 'grayscale opacity-60' : undefined}>
+      <CoinStackFallbackIcon lotNumber={lotDigits} compact={compact} />
+    </span>
+  );
 }
 
 export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) {
@@ -261,17 +267,12 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     };
   }, []);
 
-  // Animated fly-out / return states per slug
-  const [lotMotions, setLotMotions] = useState<Record<string, LotMotionState>>({});
-  const [lotFlyVectors, setLotFlyVectors] = useState<Record<string, { x: number; y: number }>>({});
-
   // Preloaded background & object images
   const [bgLoaded, setBgLoaded] = useState<boolean>(false);
   const [loadedLotImages, setLoadedLotImages] = useState<Record<string, boolean>>({});
 
   // Refs for computing fly vectors from pedestal to slot
   const pedestalRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const slotRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   // Preload /images/round3/auction.webp and probe lot images cleanly
   useEffect(() => {
@@ -424,44 +425,15 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     TARGET_RESERVES_GALLEONS - existingReservesGalleons - displayedCashRaised
   );
 
-  // Calculate approximate fly vector between a pedestal index and a slot index (0..4)
-  const computeFlyVector = useCallback((lotIdx: number, slotIdx: number) => {
-    const pedEl = pedestalRefs.current[lotIdx];
-    const slotEl = slotRefs.current[slotIdx];
-    if (!pedEl || !slotEl) {
-      return { x: 0, y: 150 };
-    }
-    const pedRect = pedEl.getBoundingClientRect();
-    const slotRect = slotEl.getBoundingClientRect();
-    const dx = slotRect.left + slotRect.width / 2 - (pedRect.left + pedRect.width / 2);
-    const dy = slotRect.top + slotRect.height / 2 - (pedRect.top + pedRect.height / 2);
-    return { x: Math.round(dx * 0.55), y: Math.round(dy * 0.55) };
-  }, []);
-
-  // Return a selected lot from the Auction Block back to its velvet pedestal
-  const handleReturnLot = useCallback(
-    (slug: string) => {
-      if (isReadOnly) return;
-      const slotIdx = selectedSlugs.indexOf(slug);
-      if (slotIdx === -1) return;
-
-      const lotIdx = lots.findIndex((l) => l.slug === slug);
-      if (lotIdx !== -1) {
-        const vec = computeFlyVector(lotIdx, slotIdx);
-        setLotFlyVectors((prev) => ({ ...prev, [slug]: vec }));
-      }
-
-      setSelectedSlugs((prev) => prev.filter((s) => s !== slug));
-      setLotMotions((prev) => ({ ...prev, [slug]: 'returning' }));
-
-      window.setTimeout(() => {
-        setLotMotions((prev) => {
-          if (prev[slug] !== 'returning') return prev;
-          return { ...prev, [slug]: 'idle' };
-        });
-      }, 500);
+  const moveAsset = useCallback(
+    (direction: -1 | 1) => {
+      setFocusedIndex((current) => {
+        const next = (current + direction + lots.length) % lots.length;
+        window.requestAnimationFrame(() => pedestalRefs.current[next]?.focus());
+        return next;
+      });
     },
-    [computeFlyVector, isReadOnly, lots, selectedSlugs]
+    [lots.length],
   );
 
   // Confirm sale: persist to Supabase first, then run gavel ceremony on success.
@@ -514,7 +486,6 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     setGavelStriking(false);
     setStatus('selecting');
     setSelectedSlugs([]);
-    setLotMotions({});
     writeAuctionState({
       ...readAuctionState(),
       status: 'selecting',
@@ -524,7 +495,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     });
   }, [soldOnServer.size, status]);
 
-  // Keyboard navigation across the 5x2 pedestal grid + R (view record) + Escape (cancel)
+  // Arrow-key navigation across the asset carousel + R (view record) + Escape (cancel)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (confirmDialogOpen) {
@@ -550,28 +521,15 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
         }
       }
 
-      if (
-        e.key === 'ArrowRight' ||
-        e.key === 'ArrowLeft' ||
-        e.key === 'ArrowDown' ||
-        e.key === 'ArrowUp'
-      ) {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
-        setFocusedIndex((prev) => {
-          let next = prev;
-          if (e.key === 'ArrowRight') next = (prev + 1) % lots.length;
-          if (e.key === 'ArrowLeft') next = (prev - 1 + lots.length) % lots.length;
-          if (e.key === 'ArrowDown') next = (prev + 5) % lots.length;
-          if (e.key === 'ArrowUp') next = (prev - 5 + lots.length) % lots.length;
-          pedestalRefs.current[next]?.focus();
-          return next;
-        });
+        moveAsset(e.key === 'ArrowRight' ? 1 : -1);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [confirmDialogOpen, focusedIndex, handleConfirmSale, lots, navigate]);
+  }, [confirmDialogOpen, focusedIndex, handleConfirmSale, lots, moveAsset, navigate]);
 
   return (
     <div
@@ -703,11 +661,14 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
       </header>
 
       {/* =====================================================================
-          MIDDLE STAGE: 10 LOTS IN TWO ROWS OF 5 (VELVET PEDESTALS & GLASS CASES)
+          MIDDLE STAGE: ONE ASSET PEDESTAL AT A TIME
           ===================================================================== */}
       <main className="relative z-10 flex-1 min-h-0 flex flex-col justify-between px-6 xl:px-12 py-2">
         {/* Status / Full-Block Notice Bar (Fixed height so zero layout shift occurs) */}
-        <div className="h-7 flex items-center justify-center text-center shrink-0">
+        <div className="h-8 flex items-center justify-center gap-4 text-center shrink-0">
+          <span className="font-cinzel r3-tabular text-[11px] tracking-[0.14em] uppercase text-[#c9a45c]">
+            Asset {String(focusedIndex + 1).padStart(2, '0')} / {String(lots.length).padStart(2, '0')}
+          </span>
           {isReadOnly ? (
             <p className="font-cinzel text-xs xl:text-sm tracking-[0.18em] uppercase text-[#10b981]">
               Sale complete. Proceeds credited.
@@ -723,21 +684,30 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
           )}
         </div>
 
-        {/* 5x2 Display Cases Grid */}
-        <div
-          className="flex-1 min-h-0 grid grid-cols-5 grid-rows-2 gap-x-4 xl:gap-x-7 gap-y-2 items-center"
-          role="grid"
-          aria-label="Distressed Auction Display Cases"
-        >
+        <div className="flex-1 min-h-0 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 sm:gap-8">
+          <button
+            type="button"
+            aria-label="Previous asset"
+            onClick={() => moveAsset(-1)}
+            className="relative z-20 grid h-12 w-12 place-items-center border border-[#c9a45c]/45 bg-[#0e0a08]/75 text-[#c9a45c] transition-colors hover:bg-[#c9a45c]/15 hover:text-[#f1e4c3] focus-visible:outline-2 focus-visible:outline-[#c9a45c] sm:h-14 sm:w-14"
+          >
+            <ChevronLeft aria-hidden="true" className="h-7 w-7" />
+          </button>
+
+          <div
+            className="flex h-full min-h-0 min-w-0 items-center justify-center"
+            role="group"
+            aria-label="Asset pedestal carousel"
+            aria-live="polite"
+          >
           {lots.map((lot, idx) => {
+            if (idx !== focusedIndex) return null;
             const isSelected = selectedSlugs.includes(lot.slug);
-            const motionState: LotMotionState = lotMotions[lot.slug] ?? 'idle';
-            const flyVec = lotFlyVectors[lot.slug] ?? { x: 0, y: 140 };
+            const isSold = soldOnServer.has(lot.slug) || (isReadOnly && isSelected);
             return (
               <div
                 key={lot.slug}
-                role="gridcell"
-                className="r3-pedestal-cell relative flex flex-col items-center justify-center h-full"
+                className="r3-pedestal-cell r3-pedestal-float relative flex flex-col items-center justify-center h-full"
               >
                 <button
                   ref={(el) => {
@@ -749,7 +719,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
                     navigate(`/round-3/assets/${lot.slug}`);
                   }}
                   aria-label={`Open ${lot.code}: ${lot.name} asset details. Book value ${lot.bookValue} Galleons, offer ${lot.offer} Galleons.`}
-                  className="r3-pedestal-btn group relative flex flex-col items-center justify-end w-full max-w-[210px] py-1 cursor-pointer"
+                  className="r3-pedestal-btn group relative flex flex-col items-center justify-end w-full max-w-[260px] py-1 cursor-pointer"
                 >
                   {/* Ambient radial case glow */}
                   <div
@@ -762,7 +732,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
 
                   {/* Glass Display Cloche Dome */}
                   <div
-                    className="r3-cloche-dome relative w-[124px] h-[102px] xl:w-[142px] xl:h-[118px] rounded-t-full flex items-center justify-center"
+                    className="r3-cloche-dome relative w-[190px] h-[168px] xl:w-[220px] xl:h-[190px] rounded-t-full flex items-center justify-center"
                     style={{
                       borderTop: '1px solid rgba(201, 164, 92, 0.38)',
                       borderLeft: '1px solid rgba(201, 164, 92, 0.24)',
@@ -789,39 +759,27 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
                       }}
                     />
 
-                    {/* Object inside the glass case OR "Reserved for sale" empty state */}
-                    {isSelected && motionState !== 'flying-out' ? (
-                      <div className="flex flex-col items-center justify-center px-2 text-center">
-                        <span className="font-cinzel text-[10px] tracking-[0.16em] uppercase text-[#c9a45c]/75">
-                          {isReadOnly ? 'Sold at Auction' : 'Reserved for sale'}
+                    <div
+                      className="r3-pedestal-object relative flex flex-col items-center justify-center"
+                    >
+                      <LotObjectVisual
+                        lot={lot}
+                        loadedImages={loadedLotImages}
+                        muted={isSelected || isSold}
+                      />
+                      {isSelected || isSold ? (
+                        <span className="absolute bottom-1 font-cinzel text-[10px] tracking-[0.14em] uppercase text-[#f1e4c3]/80">
+                          {isSold ? 'Sold' : 'Reserved'}
                         </span>
-                        {!isReadOnly && (
-                          <span className="text-[13px] italic text-[#f1e4c3]/50 mt-0.5">
-                            Click to return
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <div
-                        data-motion={motionState}
-                        style={
-                          {
-                            '--fly-x': `${flyVec.x}px`,
-                            '--fly-y': `${flyVec.y}px`,
-                          } as React.CSSProperties
-                        }
-                        className="r3-pedestal-object flex items-center justify-center"
-                      >
-                        <LotObjectVisual lot={lot} loadedImages={loadedLotImages} />
-                      </div>
-                    )}
+                      ) : null}
+                    </div>
                   </div>
 
                   {/* Velvet Cushion & Brass Pedestal Plinth */}
-                  <div className="w-[140px] xl:w-[158px] flex flex-col items-center">
+                  <div className="w-[202px] xl:w-[232px] flex flex-col items-center">
                     {/* Velvet cushion rim */}
                     <div
-                      className="w-[128px] xl:w-[146px] h-2 rounded-t-sm"
+                      className="w-[186px] xl:w-[216px] h-2.5 rounded-t-sm"
                       style={{
                         background:
                           'linear-gradient(90deg, #1b0f0e 0%, #381816 50%, #1b0f0e 100%)',
@@ -830,7 +788,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
                     />
                     {/* Stepped dark wood/brass plinth base */}
                     <div
-                      className="w-full h-2.5"
+                      className="w-full h-4"
                       style={{
                         background:
                           'linear-gradient(180deg, #1d150e 0%, #0e0a08 100%)',
@@ -858,175 +816,85 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
               </div>
             );
           })}
+          </div>
+
+          <button
+            type="button"
+            aria-label="Next asset"
+            onClick={() => moveAsset(1)}
+            className="relative z-20 grid h-12 w-12 place-items-center border border-[#c9a45c]/45 bg-[#0e0a08]/75 text-[#c9a45c] transition-colors hover:bg-[#c9a45c]/15 hover:text-[#f1e4c3] focus-visible:outline-2 focus-visible:outline-[#c9a45c] sm:h-14 sm:w-14"
+          >
+            <ChevronRight aria-hidden="true" className="h-7 w-7" />
+          </button>
         </div>
       </main>
 
-      {/* =====================================================================
-          BOTTOM STRIP: "AUCTION BLOCK" (5 Slots | Confirm Sale)
-          ===================================================================== */}
+      {/* Sale controls stay in the footer; selected assets remain only on their pedestals. */}
       <footer
-        className="relative z-20 shrink-0 px-6 xl:px-10 py-2.5 border-t"
+        className="relative z-20 shrink-0 px-6 xl:px-10 py-3 border-t"
         style={{
           borderColor: 'var(--r3-gold-hairline)',
           backgroundColor: 'rgba(14, 10, 8, 0.9)',
         }}
       >
-        <div className="flex items-center justify-between gap-4 xl:gap-8">
-          {/* Left spacer for balanced centered Auction Block */}
-          <div className="hidden sm:block w-[150px] shrink-0" aria-hidden="true" />
-
-          {/* Center: 5 Auction Block Slots */}
-          <div className="flex-1 flex flex-col items-center min-w-0">
-            <div className="font-cinzel text-[10px] tracking-[0.24em] uppercase text-[#c9a45c]/80 mb-1">
-              AUCTION BLOCK
-            </div>
-            <div className="w-full max-w-[780px] grid grid-cols-5 gap-2.5 xl:gap-3.5">
-              {Array.from({ length: MAX_AUCTION_SLOTS }).map((_, slotIdx) => {
-                const slug = selectedSlugs[slotIdx];
-                const lot = slug ? lots.find((l) => l.slug === slug) : undefined;
-
-                return (
-                  <button
-                    key={slotIdx}
-                    ref={(el) => {
-                      slotRefs.current[slotIdx] = el;
-                    }}
-                    type="button"
-                    disabled={!lot || isReadOnly}
-                    onClick={() => {
-                      if (lot && !isReadOnly) {
-                        handleReturnLot(lot.slug);
-                      }
-                    }}
-                    title={
-                      lot
-                        ? isReadOnly
-                          ? `${lot.code}: ${lot.name} (SOLD)`
-                          : `${lot.code}: ${lot.name} — Click to return to pedestal`
-                        : `Empty Auction Block Slot ${slotIdx + 1}`
-                    }
-                    className={`relative h-[52px] xl:h-[56px] px-2.5 flex items-center justify-center transition-opacity ${
-                      lot && !isReadOnly
-                        ? 'cursor-pointer hover:opacity-85'
-                        : 'cursor-default'
-                    }`}
-                    style={{
-                      border: lot
-                        ? isReadOnly
-                          ? '1px solid rgba(16, 185, 129, 0.55)'
-                          : '1px solid rgba(201, 164, 92, 0.55)'
-                        : '1px solid var(--r3-gold-hairline)',
-                      backgroundColor: lot
-                        ? 'rgba(22, 16, 12, 0.92)'
-                        : 'rgba(14, 10, 8, 0.55)',
-                    }}
-                  >
-                    {!lot ? (
-                      <span className="font-cinzel r3-tabular text-xs tracking-[0.14em] text-[#c9a45c]/45">
-                        {slotIdx + 1}
-                      </span>
-                    ) : (
-                      <div className="r3-slot-filled-item w-full flex items-center gap-2 min-w-0">
-                        <LotObjectVisual
-                          lot={lot}
-                          loadedImages={loadedLotImages}
-                          compact
-                        />
-                        <div className="min-w-0 flex-1 text-left">
-                          <div className="font-cinzel r3-tabular text-[9px] tracking-[0.16em] uppercase text-[#c9a45c]">
-                            {lot.code} · {lot.offer} G
-                          </div>
-                          <div className="font-cinzel text-[11px] tracking-[0.05em] uppercase text-[#f1e4c3] truncate">
-                            {lot.name}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Emerald SOLD stamp on confirmed slots */}
-                    {lot && isReadOnly && (
-                      <span
-                        className="r3-sold-stamp absolute inset-x-2 top-1/2 -translate-y-1/2 py-0.5 text-center font-cinzel text-[10px] font-bold tracking-[0.22em] uppercase pointer-events-none"
-                        style={{
-                          color: '#10b981',
-                          border: '1px solid #10b981',
-                          backgroundColor: 'rgba(14, 10, 8, 0.92)',
-                        }}
-                      >
-                        SOLD
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            {catalogError ? <p className="text-[11px] text-[#f87171]" role="alert">{catalogError}</p> : null}
+            {saleError ? <p className="text-[11px] text-[#f87171]" role="alert">{saleError}</p> : null}
+            {isReadOnly ? (
+              <p className="font-cinzel text-xs font-bold tracking-[0.18em] uppercase text-[#10b981]">
+                Sale confirmed · {soldOnServer.size || selectedSlugs.length} assets sold
+              </p>
+            ) : (
+              <p className="font-cinzel r3-tabular text-xs tracking-[0.12em] uppercase text-[#c9a45c]">
+                {selectedSlugs.length} / {MAX_AUCTION_SLOTS} assets selected
+                <span className="mx-2 text-[#c9a45c]/50">·</span>
+                {selectedOfferSum.toLocaleString()} G projected proceeds
+              </p>
+            )}
+            {!isReadOnly && selectedSlugs.length > 0 ? (
+              <span className="text-[12px] italic text-[#f1e4c3]/70">Select 1–3 assets; selected assets stay on their pedestals.</span>
+            ) : null}
           </div>
 
-          {/* Right: Gold CONFIRM SALE button + Reset/Reopen option */}
-          <div className="shrink-0 flex flex-col items-end gap-1">
-            {catalogError ? (
-              <p className="max-w-[220px] text-right text-[11px] text-[#f87171] mb-1" role="alert">
-                {catalogError}
-              </p>
-            ) : null}
-            {saleError ? (
-              <p className="max-w-[220px] text-right text-[11px] text-[#f87171] mb-1">{saleError}</p>
-            ) : null}
+          <div className="flex shrink-0 items-center gap-2.5">
             {isReadOnly ? (
-              <>
-                <div
-                  className="font-cinzel text-xs font-bold tracking-[0.18em] uppercase px-5 py-2 text-[#10b981]"
-                  style={{
-                    border: '1px solid rgba(16, 185, 129, 0.5)',
-                    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                  }}
-                >
-                  SALE CONFIRMED
-                </div>
-                <button
-                  type="button"
-                  onClick={handleResetAuction}
-                  className="font-cinzel text-[10px] tracking-[0.16em] uppercase text-[#c9a45c] hover:text-[#f1e4c3] transition-opacity cursor-pointer"
-                >
-                  RESET / REOPEN LOTS
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={handleResetAuction}
+                className="font-cinzel text-[10px] tracking-[0.16em] uppercase text-[#c9a45c] hover:text-[#f1e4c3] transition-opacity cursor-pointer"
+              >
+                RESET / REOPEN LOTS
+              </button>
             ) : (
               <>
-                <div className="flex items-center gap-2.5">
-                  {selectedSlugs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleResetAuction}
-                      className="font-cinzel text-[10px] tracking-[0.16em] uppercase px-3 py-2.5 text-[#c9a45c] hover:text-[#f1e4c3] transition-opacity cursor-pointer"
-                      style={{ border: '1px solid var(--r3-gold-hairline)' }}
-                    >
-                      RESET
-                    </button>
-                  )}
+                {selectedSlugs.length > 0 ? (
                   <button
                     type="button"
-                    disabled={
-                      selectedSlugs.length < REQUIRED_ASSET_SALES ||
-                      selectedSlugs.length > MAX_ASSET_SALES
-                    }
-                    onClick={() => setConfirmDialogOpen(true)}
-                    className={`font-cinzel text-xs font-bold tracking-[0.18em] uppercase px-5 py-2.5 transition-opacity ${
-                      selectedSlugs.length < REQUIRED_ASSET_SALES ||
-                      selectedSlugs.length > MAX_ASSET_SALES
-                        ? 'opacity-35 cursor-not-allowed text-[#c9a45c]'
-                        : 'bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 cursor-pointer'
-                    }`}
-                    style={{
-                      border: '1px solid #c9a45c',
-                    }}
+                    onClick={handleResetAuction}
+                    className="font-cinzel text-[10px] tracking-[0.16em] uppercase px-3 py-2.5 text-[#c9a45c] hover:text-[#f1e4c3] transition-opacity cursor-pointer"
+                    style={{ border: '1px solid var(--r3-gold-hairline)' }}
                   >
-                    CONFIRM SALE
+                    RESET
                   </button>
-                </div>
-                <span className="text-[13px] italic text-[#f1e4c3]/70">
-                  Select exactly 5 lots to confirm.
-                </span>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={
+                    selectedSlugs.length < REQUIRED_ASSET_SALES ||
+                    selectedSlugs.length > MAX_ASSET_SALES
+                  }
+                  onClick={() => setConfirmDialogOpen(true)}
+                  className={`font-cinzel text-xs font-bold tracking-[0.18em] uppercase px-5 py-2.5 transition-opacity ${
+                    selectedSlugs.length < REQUIRED_ASSET_SALES ||
+                    selectedSlugs.length > MAX_ASSET_SALES
+                      ? 'opacity-35 cursor-not-allowed text-[#c9a45c]'
+                      : 'bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 cursor-pointer'
+                  }`}
+                  style={{ border: '1px solid #c9a45c' }}
+                >
+                  CONFIRM SALE
+                </button>
               </>
             )}
           </div>
