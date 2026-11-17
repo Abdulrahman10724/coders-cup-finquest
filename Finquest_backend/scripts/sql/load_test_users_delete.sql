@@ -1,5 +1,6 @@
 -- =============================================================================
--- Remove the FinQuest load-test users (team1@test.com … team60@test.com), their
+-- Remove the FinQuest load-test users (test-team-N@teams.finquest.invalid, or the older
+-- teamN@test.com emails), their
 -- "Test Team N" teams and everything those teams created while testing
 -- (drafts, submissions, Round 2 contracts, Round 3 sessions, scores, …).
 -- Run in the Supabase SQL Editor. Safe to re-run. Touches nothing else.
@@ -11,7 +12,9 @@
 begin;
 
 create temporary table lt_users on commit drop as
-  select id from auth.users where email ~ '^team([1-9]|[1-5][0-9]|60)@test\.com$';
+  select id from auth.users
+  where email ~ '^team([1-9]|[1-5][0-9]|60)@test\.com$'
+     or email ~ '^test-team-([1-9]|[1-5][0-9]|60)@teams\.finquest\.invalid$';
 
 create temporary table lt_teams on commit drop as
   select team_id as id from public.team_members where user_id in (select id from lt_users)
@@ -106,5 +109,6 @@ commit;
 
 -- Check: expect 0 and 0.
 select
-  (select count(*) from auth.users where email ~ '^team([1-9]|[1-5][0-9]|60)@test\.com$') as users_left,
+  (select count(*) from auth.users where email ~ '^team([1-9]|[1-5][0-9]|60)@test\.com$'
+     or email ~ '^test-team-([1-9]|[1-5][0-9]|60)@teams\.finquest\.invalid$') as users_left,
   (select count(*) from public.teams where name ~ '^Test Team ([1-9]|[1-5][0-9]|60)$') as teams_left;
