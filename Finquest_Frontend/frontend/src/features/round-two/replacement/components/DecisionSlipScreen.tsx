@@ -819,20 +819,16 @@ export const DecisionSlipScreen: React.FC<DecisionSlipScreenProps> = ({
                 : '-translate-x-1/2 -translate-y-1/2 -rotate-15 opacity-95'
             }`}
           >
-            {sealedIsRejected ? (
-              <>
-                <span className="font-serif-cinzel text-2xl font-bold uppercase tracking-[0.14em] text-[#1B1612] block whitespace-nowrap">
-                  {borrowerUpperName} · LOAN REJECTED
-                </span>
-                <span className="font-serif-cinzel text-[16px] font-bold uppercase tracking-[0.16em] text-[#1B1612] block mt-1">
-                  {shortComplianceText}
-                </span>
-              </>
-            ) : (
-              <span className="font-serif-cinzel text-2xl font-bold uppercase tracking-[0.14em] text-[#1B1612] block whitespace-nowrap">
-                {borrowerUpperName} · {shortComplianceText}
-              </span>
-            )}
+            {/* Name and verdict on separate lines so long names and verdicts stay inside the stamp. */}
+            <span
+              data-testid="ledger-seal-name"
+              className="font-serif-cinzel text-[clamp(18px,2.2vw,24px)] leading-tight font-bold uppercase tracking-[0.14em] text-[#1B1612] block break-words"
+            >
+              {borrowerUpperName}
+            </span>
+            <span className="font-serif-cinzel text-[clamp(13px,1.4vw,16px)] leading-snug font-bold uppercase tracking-[0.16em] text-[#1B1612] block mt-1 break-words">
+              {sealedIsRejected ? `LOAN REJECTED · ${shortComplianceText}` : shortComplianceText}
+            </span>
           </div>
         )}
 

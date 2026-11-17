@@ -212,8 +212,9 @@ describe("Round 2 replacement frontend", () => {
     });
     expect(seal).toBeEnabled();
     fireEvent.click(seal);
-    expect(await screen.findByText(/ELARA VANCE · LOAN REJECTED/i, {}, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.getAllByText(/ELARA VANCE · LOAN REJECTED/i)).toHaveLength(1);
+    expect(await screen.findByText(/^LOAN REJECTED · ELIGIBLE$/i, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getAllByText(/^LOAN REJECTED · /i)).toHaveLength(1);
+    expect(screen.getByTestId("ledger-seal-name")).toHaveTextContent(/^ELARA VANCE$/);
     await waitFor(() => {
       const saved = vi.mocked(roundTwoApi.saveDraft).mock.calls.at(-1)?.[0] as {
         decisions: Array<Record<string, unknown>>;
