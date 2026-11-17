@@ -59,38 +59,48 @@ def service(*, test_mode: bool, r1: bool, r2: bool, assigned: bool = True):
     return RoundAccessService(connection, user, settings), connection
 
 
-@pytest.mark.parametrize("requested", [1, 2, 3])
-def test_testing_mode_allows_every_round_without_writing_progress(requested):
-    access, connection = service(test_mode=True, r1=False, r2=False)
-
-    decision = access.require(requested)
-
-    assert decision.can_access is True
-    assert decision.progression_enforced is False
-    assert decision.current_allowed_round == 1
-    assert all(statement.lower().startswith("select") for statement in connection.statements)
-
-
 @pytest.mark.parametrize(
     ("r1", "r2", "requested", "allowed", "redirect_path"),
     [
         (False, False, 1, True, "/round-1"),
         (False, False, 2, False, "/round-1"),
         (False, False, 3, False, "/round-1"),
+        (True, False, 1, False, "/round-2"),
         (True, False, 2, True, "/round-2"),
         (True, False, 3, False, "/round-2"),
+        (True, True, 1, False, "/round-3"),
+        (True, True, 2, False, "/round-3"),
         (True, True, 3, True, "/round-3"),
-        (True, True, 1, True, "/round-3"),
     ],
 )
-def test_competition_mode_enforces_authoritative_sequence(r1, r2, requested, allowed, redirect_path):
-    access, _ = service(test_mode=False, r1=r1, r2=r2)
+@pytest.mark.parametrize("test_mode", [False, True])
+def test_team_plays_only_its_current_round(r1, r2, requested, allowed, redirect_path, test_mode):
+    access, connection = service(test_mode=test_mode, r1=r1, r2=r2)
 
     decision = access.decision(requested)
 
     assert decision.can_access is allowed
     assert decision.progression_enforced is True
     assert decision.redirect_path == redirect_path
+    assert all(statement.lower().startswith("select") for statement in connection.statements)
+
+
+def test_completed_round_is_sealed_with_a_clear_message():
+    access, _ = service(test_mode=False, r1=True, r2=True)
+
+    with pytest.raises(HTTPException) as exc:
+        access.require(1)
+
+    assert exc.value.status_code == 403
+    assert exc.value.detail["redirect_path"] == "/round-3"
+    assert "sealed" in exc.value.detail["message"]
+
+
+def test_read_only_handoff_rule_allows_earlier_round_data_only():
+    access, _ = service(test_mode=False, r1=True, r2=True)
+    assert access.decision(2, also_after=True).can_access is True
+    early, _ = service(test_mode=False, r1=True, r2=False)
+    assert early.decision(3, also_after=True).can_access is False
 
 
 def test_locked_api_request_returns_current_authoritative_route():
@@ -104,7 +114,7 @@ def test_locked_api_request_returns_current_authoritative_route():
     assert exc.value.detail["redirect_path"] == "/round-2"
 
 
-def test_active_team_membership_remains_required_in_testing_mode():
+def test_active_team_membership_is_required():
     access, _ = service(test_mode=True, r1=False, r2=False, assigned=False)
 
     with pytest.raises(HTTPException) as exc:
@@ -132,3 +142,35 @@ def test_direct_gameplay_api_requests_cannot_bypass_competition_progression(path
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "ROUND_SEQUENCE_LOCKED"
+
+
+def _client(r1: bool, r2: bool):
+    config = Settings(_env_file=None, app_env="test", round_access_test_mode=False)
+    connection = AccessConnection(round_one_complete=r1, round_two_complete=r2)
+    user = AuthenticatedUser(id=uuid4(), email="participant@example.test")
+    application = create_app(config)
+    application.dependency_overrides[get_settings] = lambda: config
+    application.dependency_overrides[get_current_user] = lambda: user
+    application.dependency_overrides[get_database] = lambda: connection
+    return TestClient(application)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("get", "/api/v1/datasets", None),
+        ("put", f"/api/v1/submissions/{uuid4()}/draft", {"structured_answer": {}, "code": ""}),
+        ("post", f"/api/v1/submissions/{uuid4()}/finalize", {"idempotency_key": "k" * 16}),
+        ("post", "/api/v1/executions/workbench-run", {"language": "python", "source_code": "print(1)"}),
+        ("get", "/api/v1/round-2/scenario", None),
+    ],
+)
+def test_sealed_round_apis_refuse_a_team_in_round_three(method, path, body):
+    response = getattr(_client(True, True), method)(path, **({"json": body} if body is not None else {}))
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "ROUND_SEQUENCE_LOCKED"
+
+
+def test_round_two_handoff_is_for_round_three_only():
+    assert _client(True, False).get("/api/v1/round-2/handoff").status_code == 403

@@ -78,33 +78,55 @@ df.to_csv('cleaned_ledger.csv')
     assert score == 110.0
 
 
-def test_workbench_run_does_not_hold_database_connection():
+def test_workbench_run_does_not_hold_database_connection(monkeypatch):
+    """The round-order check uses a short connection that is released before code runs."""
     from uuid import uuid4
     from fastapi.testclient import TestClient
+    from app.api.v1 import executions
     from app.core.config import Settings
     from app.core.database import get_database
     from app.core.security import AuthenticatedUser, get_current_user
     from app.main import create_app
 
+    class Row:
+        def __init__(self, row): self.row = row
+        def fetchone(self): return self.row
+
+    class RoundOneConnection:
+        def execute(self, sql, params=()):
+            if "team_members" in sql:
+                return Row({"team_id": uuid4()})
+            if "challenge_count" in sql:
+                return Row({"challenge_count": 1, "completed_count": 0})
+            return Row({"complete": False})
+
+    state = {"open": False}
+
+    def connection_provider():
+        state["open"] = True
+        try:
+            yield RoundOneConnection()
+        finally:
+            state["open"] = False
+
+    real_execute = executions.execute_workbench_code
+
+    def execute_after_release(*args, **kwargs):
+        assert state["open"] is False, "database connection held while participant code runs"
+        return real_execute(*args, **kwargs)
+
+    monkeypatch.setattr(executions, "execute_workbench_code", execute_after_release)
     app = create_app(Settings(_env_file=None, app_env="test", sandbox_engine="local"))
-    db_called = False
-
-    def fail_if_db_called():
-        nonlocal db_called
-        db_called = True
-        raise AssertionError("get_database should not be called by /executions/workbench-run")
-
-    app.dependency_overrides[get_database] = fail_if_db_called
+    app.dependency_overrides[get_database] = connection_provider
     app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(uuid4(), "team@finquest.test")
 
-    client = TestClient(app)
-    res = client.post(
+    res = TestClient(app).post(
         "/api/v1/executions/workbench-run",
         json={"language": "python", "source_code": "print(21 * 2)"},
     )
     assert res.status_code == 200
     assert res.json()["stdout"].strip() == "42"
-    assert db_called is False
+    assert state["open"] is False
 
 
 def test_round1_save_draft_preserves_recorded_answers():

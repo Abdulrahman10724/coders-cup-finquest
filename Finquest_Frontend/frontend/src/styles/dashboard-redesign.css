@@ -1304,3 +1304,47 @@
   background: rgba(139, 101, 56, 0.15);
   color: #24180c;
 }
+
+/* --------------------------------------------------------------------------
+   Chained vault lock: every round except the team's current one.
+   A slow swing at rest, a short rattle when someone tries it.
+   -------------------------------------------------------------------------- */
+.desk-vault-medallion-wrap.chained-lock .medallion-chained {
+  transform-origin: 50% 8%;
+  animation: vault-chain-sway 4.8s ease-in-out infinite;
+}
+
+.desk-vault-card.locked:hover .medallion-chained,
+.desk-vault-card.locked:active .medallion-chained {
+  animation: vault-chain-rattle 0.5s ease-in-out 1;
+}
+
+.desk-vault-card.locked.completed {
+  opacity: 0.86;
+}
+
+.desk-vault-card.locked.completed:hover {
+  filter: drop-shadow(0 0 10px rgba(74, 222, 128, 0.3));
+}
+
+@keyframes vault-chain-sway {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-2.2deg); }
+  75% { transform: rotate(2.2deg); }
+}
+
+@keyframes vault-chain-rattle {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  15% { transform: translateX(-3px) rotate(-4deg); }
+  35% { transform: translateX(3px) rotate(4deg); }
+  55% { transform: translateX(-2px) rotate(-2.5deg); }
+  75% { transform: translateX(2px) rotate(2deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desk-vault-medallion-wrap.chained-lock .medallion-chained,
+  .desk-vault-card.locked:hover .medallion-chained,
+  .desk-vault-card.locked:active .medallion-chained {
+    animation: none;
+  }
+}

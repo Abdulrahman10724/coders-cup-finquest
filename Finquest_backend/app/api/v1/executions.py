@@ -18,14 +18,29 @@ from app.execution.schemas import (
 )
 from app.execution.workbench import execute_workbench_code
 from app.repositories.competition import is_round1_closed_cached
+from app.services.round_access import RoundAccessService, round_access_dependency
 
 router = APIRouter(prefix="/executions", tags=["executions"])
+# Code runs are a Round 1 activity only.
+round_one_access = round_access_dependency(1)
 
 _WORKBENCH_EXECUTOR = ThreadPoolExecutor(max_workers=64, thread_name_prefix="finquest-wb")
 _rate_lock = threading.Lock()
 _user_run_timestamps: dict[UUID, deque[float]] = defaultdict(deque)
 _user_inflight_counts: dict[UUID, int] = defaultdict(int)
 _MAX_CONCURRENT_RUNS_PER_USER = 2
+
+
+def _require_round_one(provider, user: AuthenticatedUser, settings: Settings) -> None:
+    """Round-order check on a short-lived connection, released before any code runs."""
+    opened = provider(settings) if provider is get_database else provider()
+    if hasattr(opened, "__next__"):
+        try:
+            RoundAccessService(next(opened), user, settings).require(1)
+        finally:
+            opened.close()
+    else:
+        RoundAccessService(opened, user, settings).require(1)
 
 
 def _check_workbench_limits(user_id: UUID, settings: Settings) -> None:
@@ -67,7 +82,10 @@ def execution_repository(
 
 
 @router.post("", response_model=ExecutionRecord, status_code=status.HTTP_202_ACCEPTED)
-def create_execution(payload: ExecutionCreate, repo: ExecutionRepository = Depends(execution_repository)):
+def create_execution(
+    payload: ExecutionCreate, repo: ExecutionRepository = Depends(execution_repository),
+    _access=Depends(round_one_access),
+):
     """Validate authority and enqueue Python; no participant code runs in FastAPI."""
     return repo.create(payload)
 
@@ -89,6 +107,8 @@ async def run_workbench_execution(
     if source_bytes > settings.execution_max_source_bytes:
         raise HTTPException(413, f"Python source exceeds the {settings.execution_max_source_bytes}-byte limit.")
 
+    provider = request.app.dependency_overrides.get(get_database, get_database)
+    await asyncio.to_thread(_require_round_one, provider, user, settings)
     _check_workbench_limits(user.id, settings)
     try:
         loop = asyncio.get_running_loop()

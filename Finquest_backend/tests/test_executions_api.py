@@ -4,7 +4,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app.api.v1.executions import execution_repository
+from app.api.v1.executions import execution_repository, round_one_access
 from app.core.config import Settings
 from app.core import security
 from app.main import create_app
@@ -65,6 +65,7 @@ class FakeRepository:
 def client_with(repo: FakeRepository) -> TestClient:
     app = create_app(settings())
     app.dependency_overrides[execution_repository] = lambda: repo
+    app.dependency_overrides[round_one_access] = lambda: None
     return TestClient(app)
 
 
