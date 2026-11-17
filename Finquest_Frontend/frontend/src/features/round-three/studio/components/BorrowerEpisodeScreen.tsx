@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useFitToViewport } from '../hooks/useFitToViewport';
 import {
   ROUND3_DEADLINE_DURATION_MS,
   ROUND3_DEADLINE_TIMESTAMP,
@@ -274,6 +275,7 @@ export default function BorrowerEpisodeScreen({
   navigate,
   borrowers: borrowersProp,
 }: BorrowerEpisodeScreenProps) {
+  const fitToViewport = useFitToViewport<HTMLDivElement>();
   // Deep links must not invent unlock from the full catalog.
   const borrowerList = borrowersProp ?? [];
   const borrower = borrowerList.find((b) => b.slug === slug) ?? null;
@@ -677,7 +679,7 @@ export default function BorrowerEpisodeScreen({
   // Rule 6: If the slug is unknown, show a short message and a link back to the desk
   if (!serverReady) {
     return (
-      <div className="r3-episode-scope h-screen w-full overflow-hidden flex items-center justify-center">
+      <div ref={fitToViewport} className="r3-episode-scope w-full overflow-hidden flex items-center justify-center">
         <p className="r3-cinzel text-[18px] tracking-[0.12em] text-[#c9a45c] uppercase">
           Opening the interview…
         </p>
@@ -687,7 +689,7 @@ export default function BorrowerEpisodeScreen({
 
   if (!borrower || loadFailure || !episode || !currentBeat) {
     return (
-      <div className="r3-episode-scope h-screen w-full overflow-hidden flex flex-col items-center justify-center px-6 text-center gap-5">
+      <div ref={fitToViewport} className="r3-episode-scope w-full overflow-hidden flex flex-col items-center justify-center px-6 text-center gap-5">
         <p className="r3-cinzel text-[22px] tracking-[0.1em] text-[#f1e4c3] uppercase">
           {loadFailure?.title ?? 'Borrower Not Funded'}
         </p>
@@ -738,7 +740,7 @@ export default function BorrowerEpisodeScreen({
       : `${borrower.name} · ${borrower.company}`;
 
   return (
-    <div className="r3-episode-scope relative h-screen w-full overflow-hidden select-none flex flex-col justify-between">
+    <div ref={fitToViewport} className="r3-episode-scope relative w-full overflow-hidden select-none flex flex-col justify-between">
       {/* ====================================================================
           1. SCENE BACKGROUND (/images/round3/scenes/{slug}.webp -> borrowers.webp -> gradient)
           ==================================================================== */}

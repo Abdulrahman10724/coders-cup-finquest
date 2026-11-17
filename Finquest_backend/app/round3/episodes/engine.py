@@ -372,9 +372,12 @@ def _settle_default(run: EpisodeRun, reason: str) -> EpisodeRun:
     run.hidden_choice_used = False
     run.current_state = SETTLED
     run.completion_timestamp = datetime.now(timezone.utc)
+    cause = {
+        "restricted_route": "the loan proceeds were routed to an organisation the Credit Council restricted",
+        "not_creditworthy": "the borrower is not financially stable and cannot carry any repayment",
+    }[reason]
     clause = (
-        "Default clause: the borrower cannot repay. Gringotts records 0 Galleons received and writes off the "
-        "full Day-15 balance."
+        f"Default clause: {cause}. Gringotts records 0 Galleons received and writes off the full Day-15 balance."
     )
     run.calculation = {
         **(run.calculation or {}),
