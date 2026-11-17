@@ -28,6 +28,8 @@ def render() -> str:
         "It is pending organizer approval. Settlement text credits only money received today.",
         "The crisis is day 15, not month 4. Continuity lines are appended only when their flag was discovered",
         "(at most two per reaction). 'route:restricted' is set server-side from Round 2 organizer truth.",
+        "DEFAULT RULE: if Round 2 organizer data marks a funded loan's route as restricted, or its benchmark is 0 G,",
+        "the borrower defaults: no interview, 0 G recovered, the whole Day-15 balance is written off, score 0.",
     ]
     for episode in EPISODES:
         lines += ["", "=" * 72, f"{episode.name} — {episode.business_name}", f"Entity: {episode.entity}",
@@ -55,6 +57,12 @@ def render() -> str:
                     lines.append(f"  + if {flag}: {text}")
                 if option.clause:
                     lines.append(f"CLAUSE: {option.clause}")
+        from app.round3.episodes.stories import DEFAULT_REASONS, default_notice
+        for reason in DEFAULT_REASONS:
+            notice = default_notice(episode, reason)
+            label = "borrower-specific" if reason in episode.default_notices else "generic"
+            lines += ["", f"DEFAULT NOTICE ({reason}, {label}) — 0 G recovered, full Day-15 balance written off",
+                      *notice.letter, f"Line: {notice.line}", f"On acknowledgement: {notice.reaction}"]
         if episode.ending_acknowledgements:
             lines += ["", "EVERY ENDING"]
             lines += [f"  + if {flag}: {text}" for flag, text in episode.ending_acknowledgements]

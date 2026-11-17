@@ -188,16 +188,16 @@ def test_other_team_cannot_see_or_settle_this_teams_episode():
 
 def test_two_concurrent_settlements_credit_exactly_once():
     user = _seed("0")
-    _request(user, lambda s: s.open("rowan-thorne"))
-    _request(user, lambda s: s.ask("rowan-thorne", "q4"))
-    _request(user, lambda s: s.choose("rowan-thorne", "b1_clarity"))
+    _request(user, lambda s: s.open("mira-selwyn"))
+    _request(user, lambda s: s.ask("mira-selwyn", "q4"))
+    _request(user, lambda s: s.choose("mira-selwyn", "b1_clarity"))
     barrier = threading.Barrier(2)
     results, errors = [], []
 
     def settle():
         try:
             barrier.wait()
-            results.append(_request(user, lambda s: s.choose("rowan-thorne", "b2b_insight")))
+            results.append(_request(user, lambda s: s.choose("mira-selwyn", "b2b_insight")))
         except Exception as exc:  # pragma: no cover - reported below
             errors.append(exc)
 
@@ -286,3 +286,28 @@ def test_http_routes_end_to_end_with_round2_sync():
             "public.team_members where user_id=%s) order by 1", (user.id,),
         ).fetchall()
     assert [row["borrower_id"] for row in assigned] == ["elara-vance", "mira-selwyn", "rowan-thorne"]
+
+
+def test_funded_restricted_borrower_defaults_with_zero_and_no_ledger_line():
+    user = _seed("100")
+    opened = _request(user, lambda s: s.open("rowan-thorne"))
+    assert opened["questions"] == [] and opened["can_ask"] is False
+    assert [o["id"] for o in opened["options"]] == ["acknowledge_default"]
+    with pytest.raises(Exception) as refused:
+        _request(user, lambda s: s.ask("rowan-thorne", "q1"))
+    assert getattr(refused.value, "status_code", None) == 409
+    settled = _request(user, lambda s: s.choose("rowan-thorne", "acknowledge_default"))
+    assert settled["settlement"]["recovered_amount"] == "0.0000"
+    assert settled["settlement"]["remaining_outstanding"] == opened["outstanding"]
+    replay = _request(user, lambda s: s.choose("rowan-thorne", "acknowledge_default"))
+    assert replay["settlement"] == settled["settlement"]
+    cash, entries = _ledger(user)
+    assert cash == Decimal("100") and entries == []
+    with _connect() as conn:
+        row = conn.execute(
+            "select current_state, compatibility_score, cash_credited, calculation from public.round3_episode_runs "
+            "where borrower_id='rowan-thorne' and team_id=(select team_id from public.team_members where user_id=%s)",
+            (user.id,),
+        ).fetchone()
+    assert row["current_state"] == "SETTLED" and Decimal(row["compatibility_score"]) == 0
+    assert row["calculation"]["default_reason"] == "restricted_route"

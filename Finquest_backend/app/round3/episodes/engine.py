@@ -16,10 +16,14 @@ from app.round3.episodes.stories import (
     ROUTE_FLAGS,
     ROUTE_RESTRICTED,
     ROUTE_UNKNOWN,
+    DEFAULT_OPTION_ID,
+    DEFAULT_OPTION_TEXT,
+    DEFAULT_REASONS,
     SCRIPT_VERSION,
     BorrowerEpisode,
     EPISODES_BY_ID,
     acknowledgements,
+    default_notice,
 )
 
 SCENARIO_VERSION = "day15-immediate-v1"
@@ -34,6 +38,19 @@ SETTLED = "SETTLED"
 QUESTION_STATES = {ACTIVE_QUESTIONING, AWAITING_B1_CHOICE, AWAITING_B2_CHOICE}
 
 ROUTE_STATUS_FLAGS = {"restricted": ROUTE_RESTRICTED, "clear": ROUTE_CLEAR, "unknown": ROUTE_UNKNOWN}
+
+# A loan Round 2 organizer data says should never have been made (restricted route, or a
+# 0 G benchmark) defaults in Round 3: no negotiation, 0 G recovered, the balance is written off.
+RECOVERY_POLICY_VERSION = "r3-default-on-unfundable-v1"
+DEFAULT_FLAG_PREFIX = "default:"
+DEFAULTED_MESSAGE = "This borrower has defaulted. There is nothing left to negotiate."
+
+
+def default_reason(run: "EpisodeRun") -> str | None:
+    for flag in run.flags:
+        if flag.startswith(DEFAULT_FLAG_PREFIX):
+            return flag[len(DEFAULT_FLAG_PREFIX):]
+    return None
 
 MIGRATION_POLICY = (
     "Settled episodes are immutable. An unsettled episode whose pinned script, capacity or "
@@ -146,8 +163,11 @@ def new_episode(
     capacity: Decimal,
     capacity_version: str,
     route: str = "unknown",
+    default: str | None = None,
 ) -> EpisodeRun:
     script = script_for(borrower_id)
+    if default is not None and default not in DEFAULT_REASONS:
+        raise ValueError(f"Unknown default reason {default!r}.")
     if outstanding <= 0:
         raise EpisodeError(422, "This loan has no Day-15 balance left to negotiate.")
     if route not in ROUTE_STATUS_FLAGS:
@@ -167,7 +187,7 @@ def new_episode(
         chosen_b2_option=None,
         trust=0,
         pressure=0,
-        flags={route_flag},
+        flags={route_flag} | ({DEFAULT_FLAG_PREFIX + default} if default else set()),
         hidden_choice_used=False,
         ending_type=None,
         ending_position=None,
@@ -180,13 +200,18 @@ def new_episode(
         annual_interest_rate=Decimal(str(annual_interest_rate)),
         accrued_interest=money(accrued_interest),
         payments_received=money(payments),
-        calculation={"score_version": SCORE_VERSION, "route_status": route},
+        calculation={
+            "score_version": SCORE_VERSION,
+            "route_status": route,
+            "recovery_policy": RECOVERY_POLICY_VERSION,
+            "default_reason": default,
+        },
         history=[{
             "id": "opening",
             "speaker": script.name,
             "kind": "borrower",
-            "text": _opening_line(script, {route_flag}),
-            "mood": "neutral",
+            "text": default_notice(script, default).line if default else _opening_line(script, {route_flag}),
+            "mood": "tense" if default else "neutral",
         }],
         capacity_version=capacity_version,
     )
@@ -196,13 +221,16 @@ def new_episode(
         "capacity_version": capacity_version,
         "score_version": SCORE_VERSION,
         "route_status": route,
+        "default_reason": default,
     })
     return run
 
 
-def needs_migration(run: EpisodeRun) -> bool:
+def needs_migration(run: EpisodeRun, default: str | None = None) -> bool:
     if run.current_state == SETTLED:
         return False
+    if default and default_reason(run) != default:
+        return True
     return (
         run.episode_script_version != SCRIPT_VERSION
         or run.capacity_version != CAPACITY_VERSION
@@ -211,9 +239,9 @@ def needs_migration(run: EpisodeRun) -> bool:
     )
 
 
-def migrate_unsettled_run(run: EpisodeRun, route: str = "unknown") -> bool:
+def migrate_unsettled_run(run: EpisodeRun, route: str = "unknown", default: str | None = None) -> bool:
     """Explicit, idempotent migration of an unsettled episode (see MIGRATION_POLICY)."""
-    if not needs_migration(run):
+    if not needs_migration(run, default):
         return False
     if route not in ROUTE_STATUS_FLAGS:
         raise ValueError(f"Unknown route status {route!r}.")
@@ -229,13 +257,25 @@ def migrate_unsettled_run(run: EpisodeRun, route: str = "unknown") -> bool:
     run.episode_script_version = SCRIPT_VERSION
     if not run.flags & ROUTE_FLAGS:
         run.flags.add(ROUTE_STATUS_FLAGS[route])
-    run.calculation = {**(run.calculation or {}), "score_version": SCORE_VERSION, "route_status": route_status(run)}
+    if default and default_reason(run) != default:
+        if default not in DEFAULT_REASONS:
+            raise ValueError(f"Unknown default reason {default!r}.")
+        run.flags.add(DEFAULT_FLAG_PREFIX + default)
+        before["default_reason"] = None
+    run.calculation = {
+        **(run.calculation or {}),
+        "score_version": SCORE_VERSION,
+        "route_status": route_status(run),
+        "recovery_policy": RECOVERY_POLICY_VERSION,
+        "default_reason": default_reason(run),
+    }
     after = {
         "script_version": run.episode_script_version,
         "capacity_version": run.capacity_version,
         "score_version": SCORE_VERSION,
         "recovery_capacity": text_money(run.recovery_capacity),
         "route_status": route_status(run),
+        "default_reason": default_reason(run),
     }
     _event(run, "rules_migrated", {"policy": "explicit-unsettled-migration-v1", "before": before, "after": after})
     return True
@@ -257,6 +297,8 @@ def _guard_open(run: EpisodeRun) -> None:
 
 def proceed(run: EpisodeRun) -> EpisodeRun:
     _guard_open(run)
+    if default_reason(run):
+        raise EpisodeError(409, DEFAULTED_MESSAGE)
     if run.current_state == AWAITING_B1_CHOICE:
         return run
     if run.current_state != ACTIVE_QUESTIONING:
@@ -268,6 +310,8 @@ def proceed(run: EpisodeRun) -> EpisodeRun:
 
 def ask(run: EpisodeRun, question_id: str) -> EpisodeRun:
     _guard_open(run)
+    if default_reason(run):
+        raise EpisodeError(409, DEFAULTED_MESSAGE)
     if run.current_state not in QUESTION_STATES:
         raise EpisodeError(409, "Questions are closed for this negotiation.")
     script = script_for(run.borrower_id)
@@ -316,8 +360,69 @@ def _visible_b2(run: EpisodeRun):
     return branch, visible
 
 
+def _settle_default(run: EpisodeRun, reason: str) -> EpisodeRun:
+    script = script_for(run.borrower_id)
+    notice = default_notice(script, reason)
+    run.chosen_b2_option = DEFAULT_OPTION_ID
+    run.ending_type = "default"
+    run.ending_position = Decimal(0)
+    run.recovery_ratio = Decimal(0)
+    run.recovered_amount = money(0)
+    run.remaining_outstanding = money(run.initial_outstanding)
+    run.hidden_choice_used = False
+    run.current_state = SETTLED
+    run.completion_timestamp = datetime.now(timezone.utc)
+    clause = (
+        "Default clause: the borrower cannot repay. Gringotts records 0 Galleons received and writes off the "
+        "full Day-15 balance."
+    )
+    run.calculation = {
+        **(run.calculation or {}),
+        "score_version": pinned_score_version(run),
+        "route_status": route_status(run),
+        "recovery_policy": RECOVERY_POLICY_VERSION,
+        "default_reason": reason,
+        "contract_clause": clause,
+        "scenario_version": run.scenario_version,
+        "script_version": run.episode_script_version,
+        "capacity_version": run.capacity_version,
+        "principal": text_money(run.principal),
+        "annual_interest_rate_percent": format(run.annual_interest_rate, "f"),
+        "accrued_interest": text_money(run.accrued_interest),
+        "payments_received": text_money(run.payments_received),
+        "outstanding": text_money(run.initial_outstanding),
+        "recovery_capacity": text_money(0),
+        "ending_type": "default",
+        "recovery_ratio": "0",
+        "calculated_recovery": text_money(0),
+        "actual_recovered": text_money(0),
+        "written_off": text_money(run.initial_outstanding),
+        "clip_reason": "default",
+        "immediate_credit": text_money(0),
+        "delayed_credit": "0.0000",
+        "payout_policy": "immediate_100",
+    }
+    run.history.append({"id": "b2-default", "speaker": "Treasury Envoy", "kind": "envoy",
+                        "text": DEFAULT_OPTION_TEXT, "mood": "tense"})
+    run.history.append({"id": "ending-default", "speaker": script.name, "kind": "borrower",
+                        "text": notice.reaction, "mood": "tense"})
+    _event(run, "default_recorded", {"default_reason": reason, "written_off": text_money(run.initial_outstanding)})
+    return run
+
+
 def choose(run: EpisodeRun, option_id: str) -> EpisodeRun:
     option_id = internal_option_id(option_id)
+    reason = default_reason(run)
+    if reason:
+        if run.current_state == SETTLED:
+            if option_id == run.chosen_b2_option:
+                return run
+            raise EpisodeError(409, "This negotiation is settled and cannot be changed.")
+        if option_id != DEFAULT_OPTION_ID:
+            raise EpisodeError(422, "That response is not available.")
+        if needs_migration(run):
+            raise EpisodeError(409, "This negotiation must be reopened before it can be settled.")
+        return _settle_default(run, reason)
     if run.current_state == SETTLED:
         if option_id == run.chosen_b2_option:
             return run
@@ -455,6 +560,8 @@ def choose(run: EpisodeRun, option_id: str) -> EpisodeRun:
 
 def _options(run: EpisodeRun) -> list[dict]:
     script = script_for(run.borrower_id)
+    if default_reason(run):
+        return [] if run.current_state == SETTLED else [{"id": DEFAULT_OPTION_ID, "text": DEFAULT_OPTION_TEXT}]
     if run.current_state == AWAITING_B1_CHOICE:
         return [{"id": item.option_id, "text": item.text} for item in script.b1_options]
     if run.current_state == AWAITING_B2_CHOICE:
@@ -504,6 +611,9 @@ def _settlement(run: EpisodeRun) -> dict | None:
 
 
 def _opening_letter(script: BorrowerEpisode, flags: set[str]) -> list[str]:
+    for flag in flags:
+        if flag.startswith(DEFAULT_FLAG_PREFIX):
+            return list(default_notice(script, flag[len(DEFAULT_FLAG_PREFIX):]).letter)
     letter = list(script.opening_letter)
     if ROUTE_RESTRICTED in flags and script.restricted_letter:
         letter = letter[:-1] + list(script.restricted_letter) + letter[-1:]
@@ -515,6 +625,8 @@ def public_view(run: EpisodeRun) -> dict:
     script = script_for(run.borrower_id)
     asked = set(run.asked_question_ids)
     dialogue = _current_dialogue(run)
+    defaulted = default_reason(run) is not None
+    settled = run.current_state == SETTLED
     return {
         "episode_id": str(run.episode_id),
         "borrower_id": run.borrower_id,
@@ -525,16 +637,17 @@ def public_view(run: EpisodeRun) -> dict:
         "opening_letter": _opening_letter(script, run.flags),
         "dialogue": dialogue,
         "options": _options(run),
-        "questions": [
+        # A defaulted borrower has no interview: only the default can be recorded.
+        "questions": [] if defaulted else [
             {"id": item.question_id, "text": item.prompt, "asked": item.question_id in asked}
             for item in script.questions
         ],
         "questions_asked": len(run.asked_question_ids),
-        "questions_remaining": max(0, QUESTION_LIMIT - len(run.asked_question_ids)),
+        "questions_remaining": 0 if defaulted else max(0, QUESTION_LIMIT - len(run.asked_question_ids)),
         "question_limit": QUESTION_LIMIT,
-        "can_ask": run.current_state in QUESTION_STATES and len(run.asked_question_ids) < QUESTION_LIMIT,
-        "can_proceed": run.current_state == ACTIVE_QUESTIONING,
-        "can_choose": run.current_state in {AWAITING_B1_CHOICE, AWAITING_B2_CHOICE},
+        "can_ask": (not defaulted) and run.current_state in QUESTION_STATES and len(run.asked_question_ids) < QUESTION_LIMIT,
+        "can_proceed": (not defaulted) and run.current_state == ACTIVE_QUESTIONING,
+        "can_choose": (not settled) if defaulted else run.current_state in {AWAITING_B1_CHOICE, AWAITING_B2_CHOICE},
         "outstanding": text_money(run.initial_outstanding),
         "history": [
             {"id": item["id"], "speaker": item["speaker"], "kind": item["kind"], "text": item["text"]}

@@ -204,6 +204,40 @@ describe("Round 3 borrower negotiation screen", () => {
   });
 });
 
+describe("Defaulted borrower", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows the default notice, no questions, and a 0 G receipt", async () => {
+    const notice = "You lent against the gross. The real column could not carry a single instalment. The box is empty.";
+    const defaulted = view({
+      borrower_id: "elara-vance", current_state: "ACTIVE_QUESTIONING", can_proceed: false, can_choose: true, can_ask: false,
+      questions: [], questions_remaining: 0,
+      opening_letter: ["To the recovery clerks,", "The yard has stopped.", "Dorian Blackwood"],
+      dialogue: { speaker: "Elara Vance", text: notice, mood: "tense" },
+      options: [{ id: "acknowledge_default", text: "Record the default and write off the balance." }],
+    });
+    api.open.mockResolvedValueOnce(defaulted);
+    api.choose.mockResolvedValueOnce({
+      ...defaulted, current_state: "SETTLED", can_choose: false, options: [],
+      dialogue: { speaker: "Elara Vance", text: "Write it off.", mood: "tense" },
+      settlement: { status: "SETTLED", recovered_amount: "0.0000", remaining_outstanding: "55.1808",
+        narrative: "Write it off.", contract_clause: "Default clause: the borrower cannot repay.", bank_cash: "100.0000" },
+    });
+    renderScreen();
+    expect(await screen.findByText("The yard has stopped.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    expect(api.proceed).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByText(quoted("Record the default and write off the balance.")));
+    expect(screen.queryByRole("button", { name: /ASK A QUESTION/i })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByLabelText(/Dialogue panel/i));
+    fireEvent.click(await screen.findByLabelText(/Dialogue panel/i));
+    expect(await screen.findByText("TOTAL RECOVERED")).toBeInTheDocument();
+    expect(screen.getByText(/Default clause/)).toBeInTheDocument();
+    expect(screen.getAllByText("0 G").length).toBeGreaterThan(0);
+    expect(api.choose).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Borrowers desk Day-15 balance", () => {
   const contract = (slug: string, allocated: number, rate: number | null): BorrowerContract => ({
     slug, round2Key: slug.split("-")[0], allocatedAmount: allocated, outstandingBalance: 57.2,

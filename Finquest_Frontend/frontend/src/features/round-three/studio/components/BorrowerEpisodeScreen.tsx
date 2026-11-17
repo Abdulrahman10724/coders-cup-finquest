@@ -928,7 +928,8 @@ export default function BorrowerEpisodeScreen({
                     CHOOSE YOUR RESPONSE
                   </span>
 
-                  {/* ASK A QUESTION (3 left) button beside the choices */}
+                  {/* ASK A QUESTION (N left) beside the choices; a defaulted borrower has no interview */}
+                  {episode.questions.length > 0 ? (
                   <button
                     type="button"
                     disabled={questionsRemaining <= 0}
@@ -941,6 +942,7 @@ export default function BorrowerEpisodeScreen({
                   >
                     ASK A QUESTION ({questionsRemaining} left)
                   </button>
+                  ) : null}
                 </div>
 
                 {/* Numbered 1, 2, 3 Italic Small-Caps Choice Stack */}

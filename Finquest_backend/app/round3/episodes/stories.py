@@ -21,7 +21,7 @@ from decimal import Decimal
 
 from app.round3.episodes.formula import DORIAN_RANGES, STANDARD_RANGES
 
-SCRIPT_VERSION = "episode-script-2026.11.17"
+SCRIPT_VERSION = "episode-script-2026.11.18"
 
 QUESTION_PROMPTS: tuple[tuple[str, str], ...] = (
     ("q1", "Are you expecting any payments or incoming revenue in the coming weeks?"),
@@ -96,6 +96,16 @@ class BorrowerEpisode:
     # Server-only variant used when Round 2 organizer truth marks the funded route restricted.
     restricted_letter: tuple[str, ...] = ()
     restricted_opening: str = ""
+    # Default notice used when Round 2 organizer data says this loan should never have been
+    # made (restricted route, or a 0 G benchmark). Keyed by default reason.
+    default_notices: dict[str, "DefaultNotice"] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class DefaultNotice:
+    letter: tuple[str, ...]
+    line: str
+    reaction: str
 
 
 def _questions(answers: dict[str, tuple[str, int, int, tuple[str, ...]]]) -> tuple[QuestionDef, ...]:
@@ -718,6 +728,32 @@ ROUTE_UNKNOWN = "route:unknown"
 ROUTE_FLAGS = frozenset({ROUTE_RESTRICTED, ROUTE_CLEAR, ROUTE_UNKNOWN})
 MAX_ACKNOWLEDGEMENTS = 2
 
+DEFAULT_RESTRICTED_ROUTE = "restricted_route"
+DEFAULT_NOT_CREDITWORTHY = "not_creditworthy"
+DEFAULT_REASONS = (DEFAULT_RESTRICTED_ROUTE, DEFAULT_NOT_CREDITWORTHY)
+DEFAULT_OPTION_ID = "acknowledge_default"
+DEFAULT_OPTION_TEXT = "Record the default and write off the balance."
+
+GENERIC_DEFAULT_NOTICES: dict[str, DefaultNotice] = {
+    DEFAULT_RESTRICTED_ROUTE: DefaultNotice(
+        letter=(
+            "To the Gringotts recovery desk,",
+            "The loan proceeds left the business through a payment route the Credit Council had restricted. They cannot be called back.",
+            "There is nothing left that the bank can recover, today or later.",
+        ),
+        line="The money went down the route the Council warned you about. There is nothing to pay you.",
+        reaction="Write it off. The loss happened when the restricted route was funded.",
+    ),
+    DEFAULT_NOT_CREDITWORTHY: DefaultNotice(
+        letter=(
+            "To the Gringotts recovery desk,",
+            "The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.",
+        ),
+        line="There was never room for an instalment. The box is empty.",
+        reaction="Write it off. The loan was larger than the business could ever repay.",
+    ),
+}
+
 _CONTINUITY: dict[str, dict] = {
     "elara-vance": dict(
         branch_acknowledgements={
@@ -757,6 +793,19 @@ _CONTINUITY: dict[str, dict] = {
             "One more thing, so you hear it from me: the Council's archive extract shows the foundry payments under our contract clearing through an account held by Aethelgard Arcane Research. I cannot change what the file says. I can only pay you from what the mine truly has.",
         ),
         restricted_opening="And I know what the Council's archive says about Aethelgard Arcane Research.",
+        default_notices={
+            DEFAULT_RESTRICTED_ROUTE: DefaultNotice(
+                letter=(
+                    "To the Gringotts recovery desk,",
+                    "There is no easy way to write this. The loan Gringotts released to Thorne Deep-Delve did not stay in the mine. Under the foundry contract it cleared through the account the Council's archive tied to Aethelgard Arcane Research, and it is gone.",
+                    "The Lower Seam is flooded, the strongbox is empty, and nothing that left through that account can be called back by me or by you.",
+                    "I will not pretend there is a payment coming. There is not.",
+                    "Rowan Thorne",
+                ),
+                line="The money went where the archive said it would. I have nothing to pay you, today or later.",
+                reaction="Write it off, then. The Council's warning was on the file before a single Galleon left your vault.",
+            ),
+        },
     ),
     "mira-selwyn": dict(
         branch_acknowledgements={
@@ -811,6 +860,18 @@ _CONTINUITY: dict[str, dict] = {
             "You will have seen the Council's archive: the clearing endorsement under our lathe contract was traced to an account controlled by Morsmordre Holdings. I would rather you heard me name it than discover it later.",
         ),
         restricted_opening="And I know what the Council's archive says about Morsmordre Holdings.",
+        default_notices={
+            DEFAULT_RESTRICTED_ROUTE: DefaultNotice(
+                letter=(
+                    "To the recovery desk,",
+                    "I will not perfume this. The clearing endorsement under our lathe contract sent your loan to the account the Council's archive tied to Morsmordre Holdings. Those Galleons did not stop with the supplier, and they have not come back.",
+                    "The house has no purse left to offer you, and no charm will change the ledger.",
+                    "Lyra Pendelton",
+                ),
+                line="The Galleons followed the endorsement to Morsmordre Holdings. There is nothing in the drawer for Gringotts.",
+                reaction="Record it as lost. It was lost the moment the endorsement was signed.",
+            ),
+        },
     ),
     "dorian-blackwood": dict(
         branch_acknowledgements={
@@ -830,12 +891,28 @@ _CONTINUITY: dict[str, dict] = {
         ending_acknowledgements=(
             ("carts_sale", "If the yard runs short, the two spare wagons you asked about can go to auction; that is why I am not quoting you the gross."),
         ),
+        default_notices={
+            DEFAULT_NOT_CREDITWORTHY: DefaultNotice(
+                letter=(
+                    "To the recovery clerks,",
+                    "The yard has stopped. The real receipts were never the gross I quoted: breakage claims nobody paid and transfers between my own ledgers. After costs and existing debt there was no room for any instalment, and the suppliers took what little was left.",
+                    "There is nothing in the box for Gringotts, now or later.",
+                    "Dorian Blackwood",
+                ),
+                line="You lent against the gross. The real column could not carry a single instalment. The box is empty.",
+                reaction="Write it off. Next time, read the real column before the gross.",
+            ),
+        },
     ),
 }
 
 ELARA, ROWAN, MIRA, CASSIAN, LYRA, DORIAN = (
     replace(item, **_CONTINUITY[item.borrower_id]) for item in (ELARA, ROWAN, MIRA, CASSIAN, LYRA, DORIAN)
 )
+
+
+def default_notice(episode: BorrowerEpisode, reason: str) -> DefaultNotice:
+    return episode.default_notices.get(reason) or GENERIC_DEFAULT_NOTICES[reason]
 
 
 def acknowledgements(lines: tuple[tuple[str, str], ...], flags: set[str], limit: int = MAX_ACKNOWLEDGEMENTS) -> list[str]:

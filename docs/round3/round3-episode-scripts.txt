@@ -1,10 +1,12 @@
-Round 3 Episode Scripts — server version episode-script-2026.11.17
+Round 3 Episode Scripts — server version episode-script-2026.11.18
 
 NOTE: The organizer verbatim file was not present in the repository or the task attachment.
 This file is an export of the story the FastAPI engine executes (scripts/export_round3_scripts.py).
 It is pending organizer approval. Settlement text credits only money received today.
 The crisis is day 15, not month 4. Continuity lines are appended only when their flag was discovered
 (at most two per reaction). 'route:restricted' is set server-side from Round 2 organizer truth.
+DEFAULT RULE: if Round 2 organizer data marks a funded loan's route as restricted, or its benchmark is 0 G,
+the borrower defaults: no interview, 0 G recovered, the whole Day-15 balance is written off, score 0.
 
 ========================================================================
 Elara Vance — Silverleaf Enchanted Looms
@@ -107,6 +109,19 @@ b2c_hidden HIDDEN requires silk_deposit -> middle | trust +1 pressure +0
 Leave the silk deposit in place so the warp can be finished, and settle from the coin that remains.
 The silk deposit stays. That is what keeps the order alive. I will settle from the remaining coin, and you will not book the deposit as if it had returned.
 CLAUSE: Silk deposit clause: the filament deposit stays with the merchant so production can finish. It is not counted as money already received. Today's recovery is the coin Silverleaf can release now.
+
+DEFAULT NOTICE (restricted_route, generic) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+The loan proceeds left the business through a payment route the Credit Council had restricted. They cannot be called back.
+There is nothing left that the bank can recover, today or later.
+Line: The money went down the route the Council warned you about. There is nothing to pay you.
+On acknowledgement: Write it off. The loss happened when the restricted route was funded.
+
+DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: There was never room for an instalment. The box is empty.
+On acknowledgement: Write it off. The loan was larger than the business could ever repay.
 
 RANGES {'good': ('0.75', '0.90'), 'middle': ('0.45', '0.60'), 'bad': ('0.15', '0.30')}
 POSITION BONUSES {}
@@ -220,6 +235,21 @@ Repair the pumps first. We will settle from what remains after that bill is ackn
 Pumps first. That bill is the mine. I will settle the rest of today's coin after it is recognised, and I will not call an unpaid repair a receipt.
 CLAUSE: Repair-first clause: the pump bill is acknowledged ahead of further extraction promises. It is not income. Today's recovery excludes any unpaid future ore.
 
+DEFAULT NOTICE (restricted_route, borrower-specific) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+There is no easy way to write this. The loan Gringotts released to Thorne Deep-Delve did not stay in the mine. Under the foundry contract it cleared through the account the Council's archive tied to Aethelgard Arcane Research, and it is gone.
+The Lower Seam is flooded, the strongbox is empty, and nothing that left through that account can be called back by me or by you.
+I will not pretend there is a payment coming. There is not.
+Rowan Thorne
+Line: The money went where the archive said it would. I have nothing to pay you, today or later.
+On acknowledgement: Write it off, then. The Council's warning was on the file before a single Galleon left your vault.
+
+DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: There was never room for an instalment. The box is empty.
+On acknowledgement: Write it off. The loan was larger than the business could ever repay.
+
 EVERY ENDING
   + if route:restricted: Your auditors will still ask about the Aethelgard Arcane Research clearing account. This settlement does not erase that line.
 
@@ -326,6 +356,19 @@ Pay the storage cost first so the stock survives, and settle Gringotts from what
 Storage first. I will not watch the stock rot so your ledger looks brave. The remainder in the till can be yours today.
 CLAUSE: Storage-first clause: the winter loft is paid ahead of any promise about spring. Storage is an expense, not a receipt. Today's recovery is the remainder in hand.
 
+DEFAULT NOTICE (restricted_route, generic) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+The loan proceeds left the business through a payment route the Credit Council had restricted. They cannot be called back.
+There is nothing left that the bank can recover, today or later.
+Line: The money went down the route the Council warned you about. There is nothing to pay you.
+On acknowledgement: Write it off. The loss happened when the restricted route was funded.
+
+DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: There was never room for an instalment. The box is empty.
+On acknowledgement: Write it off. The loan was larger than the business could ever repay.
+
 RANGES {'good': ('0.75', '0.90'), 'middle': ('0.45', '0.60'), 'bad': ('0.15', '0.30')}
 POSITION BONUSES {}
 
@@ -428,6 +471,19 @@ b2c_hidden HIDDEN requires component_cost -> middle | trust +1 pressure +0
 Concede the component payment so the next case survives, and settle from the remaining drawer.
 The components stay on order. That cost is the next instrument. I will settle the rest of the drawer and not an invented receipt.
 CLAUSE: Component clause: the bespoke component bill is conceded as a cost that stays ahead of new promises. It is not income. Today's recovery is the remaining drawer.
+
+DEFAULT NOTICE (restricted_route, generic) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+The loan proceeds left the business through a payment route the Credit Council had restricted. They cannot be called back.
+There is nothing left that the bank can recover, today or later.
+Line: The money went down the route the Council warned you about. There is nothing to pay you.
+On acknowledgement: Write it off. The loss happened when the restricted route was funded.
+
+DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: There was never room for an instalment. The box is empty.
+On acknowledgement: Write it off. The loan was larger than the business could ever repay.
 
 RANGES {'good': ('0.75', '0.90'), 'middle': ('0.45', '0.60'), 'bad': ('0.15', '0.30')}
 POSITION BONUSES {}
@@ -540,6 +596,20 @@ Phase the machinery replacement, and settle the bank from the coin that is not n
 Phase the machinery. The first part of that bill is a cost, not a trick. The rest of today's coin can be yours, and nothing beyond it.
 CLAUSE: Machinery clause: replacement costs may be phased. Future machine instalments are not money received. Today's recovery is the released remainder.
 
+DEFAULT NOTICE (restricted_route, borrower-specific) — 0 G recovered, full Day-15 balance written off
+To the recovery desk,
+I will not perfume this. The clearing endorsement under our lathe contract sent your loan to the account the Council's archive tied to Morsmordre Holdings. Those Galleons did not stop with the supplier, and they have not come back.
+The house has no purse left to offer you, and no charm will change the ledger.
+Lyra Pendelton
+Line: The Galleons followed the endorsement to Morsmordre Holdings. There is nothing in the drawer for Gringotts.
+On acknowledgement: Record it as lost. It was lost the moment the endorsement was signed.
+
+DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: There was never room for an instalment. The box is empty.
+On acknowledgement: Write it off. The loan was larger than the business could ever repay.
+
 EVERY ENDING
   + if route:restricted: The Morsmordre Holdings clearing account stays on your file. This settlement does not erase it.
   + if capacity_admitted: Because I admitted the house's real limit, this sum rests on a number, not on charm.
@@ -647,6 +717,21 @@ b2c_hidden HIDDEN requires supplier_pressure -> middle | trust +1 pressure +0
 Repair the carts first so the yard can earn a real fare, and settle from what is left.
 Repairs and suppliers first, or the carts do not roll. I will settle the remainder and I will not call a mended wheel a payment you have already received.
 CLAUSE: Repair-first clause: cart and supplier pressure is acknowledged before any new promise. Repairs are not income. Today's credit is only the remainder in hand.
+
+DEFAULT NOTICE (restricted_route, generic) — 0 G recovered, full Day-15 balance written off
+To the Gringotts recovery desk,
+The loan proceeds left the business through a payment route the Credit Council had restricted. They cannot be called back.
+There is nothing left that the bank can recover, today or later.
+Line: The money went down the route the Council warned you about. There is nothing to pay you.
+On acknowledgement: Write it off. The loss happened when the restricted route was funded.
+
+DEFAULT NOTICE (not_creditworthy, borrower-specific) — 0 G recovered, full Day-15 balance written off
+To the recovery clerks,
+The yard has stopped. The real receipts were never the gross I quoted: breakage claims nobody paid and transfers between my own ledgers. After costs and existing debt there was no room for any instalment, and the suppliers took what little was left.
+There is nothing in the box for Gringotts, now or later.
+Dorian Blackwood
+Line: You lent against the gross. The real column could not carry a single instalment. The box is empty.
+On acknowledgement: Write it off. Next time, read the real column before the gross.
 
 EVERY ENDING
   + if carts_sale: If the yard runs short, the two spare wagons you asked about can go to auction; that is why I am not quoting you the gross.
