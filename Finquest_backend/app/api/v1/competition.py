@@ -16,9 +16,11 @@ from app.services.storage import (
     preview_csv, remove_submission_file, signed_download, upload_submission_file,
     validate_upload,
 )
-from app.services.round_access import RoundAccessService
+from app.services.round_access import RoundAccessService, round_access_dependency
 
 router = APIRouter(tags=["competition"])
+# Round 1 datasets and every Round 1 write are closed once the team leaves Round 1.
+round_one_access = round_access_dependency(1)
 
 
 def repository(
@@ -89,7 +91,7 @@ def challenge(challenge_id: UUID, repo: CompetitionRepository = Depends(reposito
 
 
 @router.get("/datasets", response_model=list[DatasetSummary])
-def datasets(repo: CompetitionRepository = Depends(repository)):
+def datasets(repo: CompetitionRepository = Depends(repository), _access=Depends(round_one_access)):
     return repo.datasets()
 
 
@@ -97,6 +99,7 @@ def datasets(repo: CompetitionRepository = Depends(repository)):
 def dataset_preview(
     dataset_id: UUID, offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100),
     repo: CompetitionRepository = Depends(repository), settings: Settings = Depends(get_settings),
+    _access=Depends(round_one_access),
 ):
     dataset = repo.dataset(dataset_id)
     if dataset["media_type"] != "text/csv":
@@ -111,7 +114,7 @@ def dataset_preview(
 @router.post("/datasets/{dataset_id}/download-url", response_model=SignedDownload)
 def dataset_download(
     dataset_id: UUID, repo: CompetitionRepository = Depends(repository),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_settings), _access=Depends(round_one_access),
 ):
     dataset = repo.dataset(dataset_id)
     return {"url": signed_download(settings, dataset["storage_path"]), "expires_in": 60,
@@ -124,7 +127,7 @@ def submissions(repo: CompetitionRepository = Depends(repository)):
 
 
 @router.put("/submissions/{challenge_id}/draft", response_model=SubmissionDraft)
-def save_draft(challenge_id: UUID, payload: DraftUpdate, repo: CompetitionRepository = Depends(repository)):
+def save_draft(challenge_id: UUID, payload: DraftUpdate, repo: CompetitionRepository = Depends(repository), _access=Depends(round_one_access)):
     draft = repo.save_draft(challenge_id, payload.structured_answer, payload.code, payload.expected_revision)
     if "challenge_title" in draft and "files" in draft:
         return draft
@@ -136,7 +139,7 @@ def save_draft(challenge_id: UUID, payload: DraftUpdate, repo: CompetitionReposi
 @router.post("/submissions/{challenge_id}/files", response_model=UploadReceipt, status_code=201)
 async def upload_evidence(
     challenge_id: UUID, file: UploadFile = File(...), repo: CompetitionRepository = Depends(repository),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_settings), _access=Depends(round_one_access),
 ):
     filename, media_type, content, digest = await validate_upload(file)
     draft = repo.ensure_draft(challenge_id)
@@ -151,7 +154,7 @@ async def upload_evidence(
 
 
 @router.post("/submissions/{challenge_id}/finalize", response_model=SubmissionRecord)
-def finalize(challenge_id: UUID, payload: FinalizeRequest, repo: CompetitionRepository = Depends(repository)):
+def finalize(challenge_id: UUID, payload: FinalizeRequest, repo: CompetitionRepository = Depends(repository), _access=Depends(round_one_access)):
     return repo.finalize(challenge_id, payload.idempotency_key)
 
 

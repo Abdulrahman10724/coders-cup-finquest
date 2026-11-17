@@ -187,7 +187,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     shortTitle: "Question 6",
     fullTitle: "QUESTION 6 OF 7: COMPROMISED VAULT FEEDERS",
     prompt:
-      "Look at all valid transfers sent into MORSMORDRE HOLDINGS. How many distinct customer vaults (vault_id) funded it, and which single vault_id sent the highest total Galleons?",
+      "Look at all valid transfers sent into the shell company you identified in Question 5. How many distinct customer vaults (vault_id) funded it, and which single vault_id sent the highest total Galleons?",
     placeholder: "",
     userAnswer: "",
     userAnswerPart2: "",
@@ -198,14 +198,14 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     part2Placeholder: "",
     status: "locked",
     thinkingHint:
-      "Filter transfers into MORSMORDRE HOLDINGS, count unique vaults, and identify the top contributor.",
+      "Filter transfers into your Question 5 shell company, count unique vaults, and identify the top contributor.",
   },
   {
     number: 7,
     shortTitle: "Question 7",
     fullTitle: "QUESTION 7 OF 7: THE ROUND 2 TROJAN BORROWER",
     prompt:
-      "Now trace where MORSMORDRE HOLDINGS sends its gold (account_holder == 'MORSMORDRE HOLDINGS'). Which Round 2 loan applicant (counterparty_entity) is secretly receiving transfers from MORSMORDRE HOLDINGS, and what is the tx_code of the single largest transfer between them?",
+      "Now trace where that same shell company sends its gold (rows where it appears as the standardized account_holder). Which Round 2 loan applicant (counterparty_entity) is secretly receiving transfers from it, and what is the tx_code of the single largest transfer between them?",
     placeholder: "",
     userAnswer: "",
     userAnswerPart2: "",
@@ -216,7 +216,7 @@ const INITIAL_QUESTIONS: QuestionItem[] = [
     part2Placeholder: "",
     status: "locked",
     thinkingHint:
-      "Trace outbound transfers from MORSMORDRE HOLDINGS and match counterparty to Round 2 loan applicants.",
+      "Trace outbound transfers from your Question 5 shell company and match the counterparty to Round 2 loan applicants.",
   },
   {
     number: 8,

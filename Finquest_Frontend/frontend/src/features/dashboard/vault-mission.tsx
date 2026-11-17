@@ -10,7 +10,6 @@ function getVaultState(
   vaultSeq: number,
   roundData?: RoundSummary,
   activeRound?: RoundSummary,
-  progressionEnforced = true,
   currentAllowedRound?: number,
   r1CompletedLocal = false,
 ): "locked" | "active" | "completed" {
@@ -20,14 +19,8 @@ function getVaultState(
   if (vaultSeq === 1 && roundData && roundData.ends_at && new Date(roundData.ends_at).getTime() <= Date.now()) {
     return "completed";
   }
-  // Same rule as competition-shell: when ROUND_ACCESS_TEST_MODE turns progression off,
-  // every round route is enterable (completed/closed still show as completed).
-  if (!progressionEnforced) {
-    if (roundData && ["completed", "closed"].includes(roundData.state)) return "completed";
-    return "active";
-  }
-  // Team progression: a round this team has already completed (e.g. a sealed
-  // Round 2 contract) shows as completed, and the next round becomes active.
+  // A team plays only its current round: earlier rounds are completed and sealed,
+  // later rounds stay locked. The server enforces the same rule on every route.
   if (currentAllowedRound !== undefined) {
     if (vaultSeq < currentAllowedRound) return "completed";
     if (vaultSeq > currentAllowedRound) return "locked";
@@ -49,11 +42,11 @@ function getVaultState(
 export function VaultMission({
   activeRound,
   rounds,
-  progressionEnforced = true,
   currentAllowedRound,
 }: {
   activeRound?: RoundSummary;
   rounds: RoundSummary[];
+  /** Kept for callers; the server always enforces the round order now. */
   progressionEnforced?: boolean;
   currentAllowedRound?: number;
 }) {
@@ -99,7 +92,7 @@ export function VaultMission({
 
   const roundNum = activeRound?.sequence ?? 1;
   const r1RoundData = ordered.find((r) => r.sequence === 1);
-  const r1State = getVaultState(1, r1RoundData, activeRound, progressionEnforced, currentAllowedRound, r1CompletedLocal);
+  const r1State = getVaultState(1, r1RoundData, activeRound, currentAllowedRound, r1CompletedLocal);
   const isR1Completed = r1State === "completed";
   const isAwaiting = !activeRound || activeRound.state !== "active" || (roundNum === 1 && isR1Completed);
   const missionTitle = (roundNum === 1 && isR1Completed)
@@ -180,11 +173,12 @@ export function VaultMission({
       <div className="desk-vaults-grid" aria-label="Vault Progress Medallions">
         {defaultVaults.map((vault) => {
           const roundData = ordered.find((r) => r.sequence === vault.sequence);
-          const state = getVaultState(vault.sequence, roundData, activeRound, progressionEnforced, currentAllowedRound, r1CompletedLocal);
-          const isLocked = state === "locked";
-          const isCompletedR1 = vault.sequence === 1 && state === "completed";
-          const displayTitle = isLocked ? "Sealed Vault" : (roundData?.title ?? vault.title);
-          const isInteractive = Boolean(vault.href) && !isLocked && !isCompletedR1;
+          const state = getVaultState(vault.sequence, roundData, activeRound, currentAllowedRound, r1CompletedLocal);
+          const isCompleted = state === "completed";
+          // Only the current round can be entered; every other vault is chained shut.
+          const isLocked = state !== "active";
+          const displayTitle = state === "locked" ? "Sealed Vault" : (roundData?.title ?? vault.title);
+          const isInteractive = Boolean(vault.href) && !isLocked;
 
           // DYNAMIC MEDALLION:
           // When locked: shows chained iron padlock medallion (/assets/vault-medallion-03-ultra.png)
@@ -198,7 +192,7 @@ export function VaultMission({
 
           const content = (
             <>
-              <div className={`desk-vault-medallion-wrap ${isLocked ? "chained-lock" : "unlocked"}`} style={{ position: "relative" }}>
+              <div className={`desk-vault-medallion-wrap ${isLocked ? "chained-lock" : "unlocked"}`} style={{ position: "relative" }} data-testid={`vault-medallion-${vault.sequence}`}>
                 <Image
                   src={medallionSrc}
                   alt={medallionAlt}
@@ -235,7 +229,7 @@ export function VaultMission({
               </strong>
               <span className="desk-vault-name">{displayTitle}</span>
               <span className={`desk-vault-status ${state}`}>
-                {isLocked ? "Sealed" : state === "completed" ? "✓ Completed" : state.charAt(0).toUpperCase() + state.slice(1)}
+                {isCompleted ? "✓ Completed · Sealed" : isLocked ? "Sealed" : "Active"}
               </span>
             </>
           );
@@ -257,11 +251,12 @@ export function VaultMission({
           return (
             <div
               key={vault.sequence}
-              className={`desk-vault-card ${isCompletedR1 ? "completed" : "locked"}`}
+              className={`desk-vault-card locked${isCompleted ? " completed" : ""}`}
+              aria-disabled="true"
               title={
-                isCompletedR1
-                  ? "Vault 01 audit is completed and permanently sealed"
-                  : `Vault 0${vault.sequence} is currently locked by the competition organizer`
+                isCompleted
+                  ? `Vault 0${vault.sequence} is completed and permanently sealed`
+                  : `Vault 0${vault.sequence} opens after you complete your current round`
               }
             >
               {content}

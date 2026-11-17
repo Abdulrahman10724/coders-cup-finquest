@@ -15,12 +15,31 @@ from app.services.round_access import round_access_dependency
 
 router = APIRouter(prefix="/round-2", tags=["round-2-finance"])
 round_two_access = round_access_dependency(2)
+# Read-only Round 2 data used after Round 2 is sealed.
+round_three_handoff_access = round_access_dependency(3)
+round_two_results_access = round_access_dependency(2, also_after=True)
 
 
 def repository(
     user: AuthenticatedUser = Depends(get_current_user),
     connection: psycopg.Connection = Depends(get_database),
     _access=Depends(round_two_access),
+) -> FinanceRepository:
+    return FinanceRepository(connection, user)
+
+
+def handoff_repository(
+    user: AuthenticatedUser = Depends(get_current_user),
+    connection: psycopg.Connection = Depends(get_database),
+    _access=Depends(round_three_handoff_access),
+) -> FinanceRepository:
+    return FinanceRepository(connection, user)
+
+
+def results_repository(
+    user: AuthenticatedUser = Depends(get_current_user),
+    connection: psycopg.Connection = Depends(get_database),
+    _access=Depends(round_two_results_access),
 ) -> FinanceRepository:
     return FinanceRepository(connection, user)
 
@@ -68,12 +87,12 @@ def contract_by_id(contract_id: UUID, repo: FinanceRepository = Depends(reposito
 
 
 @router.get("/handoff", response_model=RoundTwoHandoff)
-def handoff(repo: FinanceRepository = Depends(repository)):
+def handoff(repo: FinanceRepository = Depends(handoff_repository)):
     """Read-only, team-scoped Round 2 contract for the later Round 3 consumer."""
     return repo.handoff()
 
 
 @router.get("/results", response_model=RoundTwoResults)
-def released_results(repo: FinanceRepository = Depends(repository)):
+def released_results(repo: FinanceRepository = Depends(results_repository)):
     """Return this team's private evaluation only after an official results publication."""
     return repo.results_after_release()

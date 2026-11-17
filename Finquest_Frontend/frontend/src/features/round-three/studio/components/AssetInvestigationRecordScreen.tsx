@@ -323,7 +323,7 @@ export default function AssetInvestigationRecordScreen({
 
             {hintUnlocked ? (
               <p className="font-garamond text-[15px] leading-relaxed text-[#1d1610]">
-                {serverHint || lot.confidentialHint}
+                {serverHint || 'Hint record is loading from the vault…'}
               </p>
             ) : (
               <p className="font-garamond text-[14px] italic text-[#6e5d4b]">

@@ -107,42 +107,52 @@ class RoundAccessService:
         ).fetchone()
         return round_one_complete, bool(round_two and round_two["complete"])
 
-    def decision(self, requested_round: int) -> RoundAccessDecision:
+    def decision(self, requested_round: int, *, also_after: bool = False) -> RoundAccessDecision:
+        """A team plays exactly one round at a time: its current round.
+
+        Earlier rounds are sealed once completed and later rounds stay locked until the
+        current one is completed. ``also_after`` is only for read-only data a later round
+        consumes from this one (the Round 2 handoff, released Round 2 results).
+        ROUND_ACCESS_TEST_MODE no longer opens rounds out of order.
+        """
         if requested_round not in ROUND_PATHS:
             raise HTTPException(422, "Round sequence must be 1, 2, or 3.")
         team_id = self._team_id()
         round_one_complete, round_two_complete = self._completion(team_id)
         current = 1 if not round_one_complete else 2 if not round_two_complete else 3
-        progression_enforced = not self.settings.round_access_test_mode
-        can_access = not progression_enforced or requested_round <= current
+        can_access = requested_round == current or (also_after and requested_round < current)
         return RoundAccessDecision(
             requested_round=requested_round,
             current_allowed_round=current,
             can_access=can_access,
-            progression_enforced=progression_enforced,
+            progression_enforced=True,
             redirect_path=ROUND_PATHS[current],
         )
 
-    def require(self, requested_round: int) -> RoundAccessDecision:
-        decision = self.decision(requested_round)
+    def require(self, requested_round: int, *, also_after: bool = False) -> RoundAccessDecision:
+        decision = self.decision(requested_round, also_after=also_after)
         if not decision.can_access:
+            sealed = requested_round < decision.current_allowed_round
             raise HTTPException(
                 403,
                 {
                     "code": "ROUND_SEQUENCE_LOCKED",
-                    "message": "Complete the previous round before opening this round.",
+                    "message": (
+                        "This round is completed and sealed. Continue in your current round."
+                        if sealed else "Complete your current round before opening this round."
+                    ),
                     **decision.payload(),
                 },
             )
         return decision
 
 
-def round_access_dependency(requested_round: int):
+def round_access_dependency(requested_round: int, *, also_after: bool = False):
     def dependency(
         user: AuthenticatedUser = Depends(get_current_user),
         connection: psycopg.Connection = Depends(get_database),
         settings: Settings = Depends(get_settings),
     ) -> RoundAccessDecision:
-        return RoundAccessService(connection, user, settings).require(requested_round)
+        return RoundAccessService(connection, user, settings).require(requested_round, also_after=also_after)
 
     return dependency
