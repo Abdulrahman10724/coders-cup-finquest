@@ -28,4 +28,9 @@ describe("answer leaks in the browser bundle and public files", () => {
       expect(readFileSync(file, "utf8"), file).not.toMatch(/Corrupt Borrower|Voldemort Front/i);
     }
   });
+
+  it("does not name the Question 5 answer in the Round 1 questions", () => {
+    const audit = readFileSync(path.resolve(__dirname, "../src/features/round-one/round-one-audit.tsx"), "utf8");
+    expect(audit).not.toMatch(/morsmordre/i);
+  });
 });
