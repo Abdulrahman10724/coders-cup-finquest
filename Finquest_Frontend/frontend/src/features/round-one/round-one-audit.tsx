@@ -84,7 +84,7 @@ export function verifyQuestionAnswer(
   }
   return {
     valid: true,
-    feedback: "✓ Finding recorded and permanently locked into team docket.",
+    feedback: "✓ Answer saved on this device. You can change it until you seal the audit at Stage 8.",
   };
 }
 
@@ -896,10 +896,15 @@ export function RoundOneAuditInterface({
 
 
 
-  // Save draft to backend (AWAITED to avoid race conditions)
-  async function saveDraftAsync(updatedQuestions: QuestionItem[], overrideCode?: string): Promise<boolean> {
+  // Save draft to backend (AWAITED to avoid race conditions).
+  // Answers stay on this device until the Stage 8 seal: only the seal passes includeAnswers.
+  async function saveDraftAsync(
+    updatedQuestions: QuestionItem[],
+    overrideCode?: string,
+    includeAnswers = false,
+  ): Promise<boolean> {
     const structured: Record<string, unknown> = {};
-    updatedQuestions.forEach((q) => {
+    if (includeAnswers) updatedQuestions.forEach((q) => {
       if (q.inputCount === 2) {
         const combined = q.userAnswerPart2 ? `${q.userAnswer} | ${q.userAnswerPart2}` : q.userAnswer;
         structured[`q${q.number}_answer`] = combined;
@@ -910,10 +915,12 @@ export function RoundOneAuditInterface({
         structured[`q${q.number}_answer`] = q.userAnswer;
       }
     });
-    if (typeof remainingSeconds === "number") {
-      structured["remaining_seconds"] = remainingSeconds;
+    if (includeAnswers) {
+      if (typeof remainingSeconds === "number") {
+        structured["remaining_seconds"] = remainingSeconds;
+      }
+      structured["client_timestamp"] = new Date().toISOString();
     }
-    structured["client_timestamp"] = new Date().toISOString();
 
     try {
       await apiRequest(`/submissions/${challengeId}/draft`, {
@@ -935,21 +942,12 @@ export function RoundOneAuditInterface({
     }
   }
 
-  // SUBMIT FINDING & ADVANCE (Only explicit Submit records finding and unlocks next stage; recorded answers are immutable)
+  // SUBMIT / UPDATE: saves the answer on this device only and unlocks the next stage.
+  // Answers stay editable until the Stage 8 seal, which sends them all to the vault at once.
   async function handleRecordFinding() {
     if (isSubmitted || isTimeUp) return;
     const currentQ = questions[safeStepIndex];
     if (!currentQ) return;
-
-    // Recorded answers are permanently locked and cannot be changed
-    if (currentQ.status === "resolved") {
-      playSound("error");
-      setValidationFeedback({
-        type: "error",
-        message: "🔒 This finding has already been recorded and cannot be changed.",
-      });
-      return;
-    }
 
     const val = currentAnswer.trim();
     const val2 = currentAnswerPart2.trim();
@@ -985,7 +983,25 @@ export function RoundOneAuditInterface({
 
     setQuestions(recomputed);
     setActiveStepIndex(nextIdx);
-    void saveDraftAsync(recomputed);
+  }
+
+  /** Keep what is typed in the current question when moving to another stage. */
+  function keepCurrentInput() {
+    const currentQ = questions[safeStepIndex];
+    if (!currentQ || currentQ.number >= 8) return;
+    const part1 = currentAnswer.trim();
+    const part2 = currentAnswerPart2.trim();
+    const full = currentQ.inputCount === 2 ? Boolean(part1 && part2) : Boolean(part1);
+    if (currentQ.status === "resolved") {
+      // An edit to an already saved answer is kept (a cleared box keeps the old answer).
+      if (full && (part1 !== currentQ.userAnswer || part2 !== (currentQ.userAnswerPart2 || ""))) {
+        setQuestions((prev) =>
+          prev.map((q, index) => (index === safeStepIndex ? { ...q, userAnswer: part1, userAnswerPart2: part2 } : q)),
+        );
+      }
+      return;
+    }
+    pendingInputsRef.current[currentQ.number] = { part1: currentAnswer, part2: currentAnswerPart2 };
   }
 
   // Pure Navigation to Next Unlocked Stage (Never auto-records or implicitly unlocks locked questions)
@@ -996,12 +1012,7 @@ export function RoundOneAuditInterface({
     const currentQ = questions[safeStepIndex];
     const nextQ = questions[nextIdx];
 
-    if (currentQ && currentQ.status !== "resolved" && currentQ.number < 8) {
-      pendingInputsRef.current[currentQ.number] = {
-        part1: currentAnswer,
-        part2: currentAnswerPart2,
-      };
-    }
+    keepCurrentInput();
 
     // Block advancing into a locked stage — only explicit SUBMIT on the current stage unlocks the next stage
     if (!nextQ || nextQ.status === "locked") {
@@ -1034,13 +1045,8 @@ export function RoundOneAuditInterface({
       return;
     }
 
-    // Preserve any unsaved typing on the current question without marking it resolved or unlocking anything
-    if (currentQ && currentQ.status !== "resolved" && currentQ.number < 8) {
-      pendingInputsRef.current[currentQ.number] = {
-        part1: currentAnswer,
-        part2: currentAnswerPart2,
-      };
-    }
+    // Preserve typing on the current question (edits to a saved answer are kept too)
+    if (currentQ) keepCurrentInput();
 
     setValidationFeedback(null);
     setActiveStepIndex(targetIdx);
@@ -1086,7 +1092,7 @@ export function RoundOneAuditInterface({
       }
 
       // 1. Await draft save first (only already-recorded answers + official workbenchCode)
-      await saveDraftAsync(questions);
+      await saveDraftAsync(questions, undefined, true);
 
       // 2. Finalize submission with valid UUID idempotency key
       const idempotencyKey = crypto.randomUUID();
@@ -1563,7 +1569,7 @@ export function RoundOneAuditInterface({
                   <div className="r1-step-title">{q.shortTitle}</div>
 
                   {isResolved ? (
-                    <div className="r1-step-status-tag resolved">{q.number === 8 ? "SEALED ✓" : "RECORDED ✓"}</div>
+                    <div className="r1-step-status-tag resolved">{q.number === 8 ? "SEALED ✓" : isSubmitted ? "SEALED ✓" : "SAVED ✓"}</div>
                   ) : isCurrentChain ? (
                     <div className="r1-step-status-tag current">CURRENT</div>
                   ) : (
@@ -1664,13 +1670,12 @@ export function RoundOneAuditInterface({
                             className="r1-ornate-input-box"
                             value={currentAnswer}
                             onChange={(e) => {
-                              if (activeQuestion.status === "resolved") return;
                               setCurrentAnswer(e.target.value);
                               setValidationFeedback(null);
                             }}
                             placeholder={activeQuestion.part1Placeholder || ""}
                             autoComplete="off"
-                            readOnly={isSubmitted || isTimeUp || activeQuestion.status === "resolved"}
+                            readOnly={isSubmitted || isTimeUp}
                             onKeyDown={(e) => {
                               if (e.key === "Enter") void handleRecordFinding();
                             }}
@@ -1702,13 +1707,12 @@ export function RoundOneAuditInterface({
                             className="r1-ornate-input-box"
                             value={currentAnswerPart2}
                             onChange={(e) => {
-                              if (activeQuestion.status === "resolved") return;
                               setCurrentAnswerPart2(e.target.value);
                               setValidationFeedback(null);
                             }}
                             placeholder={activeQuestion.part2Placeholder || ""}
                             autoComplete="off"
-                            readOnly={isSubmitted || isTimeUp || activeQuestion.status === "resolved"}
+                            readOnly={isSubmitted || isTimeUp}
                             onKeyDown={(e) => {
                               if (e.key === "Enter") void handleRecordFinding();
                             }}
@@ -1723,22 +1727,26 @@ export function RoundOneAuditInterface({
                       </div>
                     </div>
 
-                    {!isSubmitted && !isTimeUp && activeQuestion.status !== "resolved" ? (
+                    {!isSubmitted && !isTimeUp ? (
                       <button
                         type="button"
                         className="r1-validate-finding-btn r1-dual-submit-btn"
                         onClick={() => void handleRecordFinding()}
-                        title="Submit both findings for this question"
+                        title={
+                          activeQuestion.status === "resolved"
+                            ? "Update both saved findings (kept on this device until the Stage 8 seal)"
+                            : "Save both findings on this device and open the next question"
+                        }
                       >
-                        SUBMIT
+                        {activeQuestion.status === "resolved" ? "UPDATE" : "SUBMIT"}
                       </button>
                     ) : (
                       <div
                         className="r1-forensic-badge recorded"
                         style={{ padding: "0.55rem 0.9rem", fontWeight: 700, whiteSpace: "nowrap" }}
-                        title="Recorded answers in Round 1 are permanently locked and cannot be edited"
+                        title="The audit is sealed: answers can no longer be changed"
                       >
-                        ✓ RECORDED (LOCKED)
+                        ✓ SEALED
                       </div>
                     )}
                   </div>
@@ -1758,13 +1766,12 @@ export function RoundOneAuditInterface({
                         className="r1-ornate-input-box"
                         value={currentAnswer}
                         onChange={(e) => {
-                          if (activeQuestion.status === "resolved") return;
                           setCurrentAnswer(e.target.value);
                           setValidationFeedback(null);
                         }}
                         placeholder={activeQuestion?.placeholder || ""}
                         autoComplete="off"
-                        readOnly={isSubmitted || isTimeUp || activeQuestion.status === "resolved"}
+                        readOnly={isSubmitted || isTimeUp}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") void handleRecordFinding();
                         }}
@@ -1778,22 +1785,26 @@ export function RoundOneAuditInterface({
                       </svg>
                     </div>
 
-                    {!isSubmitted && !isTimeUp && activeQuestion.status !== "resolved" ? (
+                    {!isSubmitted && !isTimeUp ? (
                       <button
                         type="button"
                         className="r1-validate-finding-btn"
                         onClick={() => void handleRecordFinding()}
-                        title="Submit finding for this question"
+                        title={
+                          activeQuestion.status === "resolved"
+                            ? "Update your saved answer (kept on this device until the Stage 8 seal)"
+                            : "Save this answer on this device and open the next question"
+                        }
                       >
-                        SUBMIT
+                        {activeQuestion.status === "resolved" ? "UPDATE" : "SUBMIT"}
                       </button>
                     ) : (
                       <div
                         className="r1-forensic-badge recorded"
                         style={{ padding: "0.55rem 0.9rem", fontWeight: 700, whiteSpace: "nowrap" }}
-                        title="Recorded answers in Round 1 are permanently locked and cannot be edited"
+                        title="The audit is sealed: answers can no longer be changed"
                       >
-                        ✓ RECORDED (LOCKED)
+                        ✓ SEALED
                       </div>
                     )}
                   </div>

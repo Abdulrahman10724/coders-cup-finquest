@@ -106,3 +106,21 @@ def test_sweep_starts_once_per_deadline(monkeypatch):
     running = clock_from_rows(rows("open", started=NOW), 120, NOW)
     assert time_up.trigger_if_time_up(running, settings) is False
     assert len(started) == 2
+
+
+def test_teams_own_seal_gets_a_short_window_and_the_sweep_waits_for_it():
+    started = NOW - timedelta(minutes=120, seconds=30)  # time ran out 30 s ago
+    clock = clock_from_rows(rows("open", started=started), 120, NOW)
+    assert clock.is_over and clock.in_submit_grace and not clock.sweep_ready
+    assert clock.sweep_key is None
+    later = clock_from_rows(rows("open", started=started), 120, NOW + timedelta(seconds=31))
+    assert later.is_over and not later.in_submit_grace and later.sweep_ready
+
+
+def test_admin_close_starts_the_window_at_the_moment_of_closing():
+    closed_rows = rows("closed", started=NOW - timedelta(minutes=10))
+    for row in closed_rows:
+        row["updated_at"] = NOW - timedelta(seconds=20)
+    clock = clock_from_rows(closed_rows, 120, NOW)
+    assert clock.is_over and clock.in_submit_grace and not clock.sweep_ready
+    assert clock_from_rows(closed_rows, 120, NOW + timedelta(seconds=41)).sweep_ready

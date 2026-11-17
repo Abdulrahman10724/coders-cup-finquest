@@ -99,7 +99,7 @@ def submit_team(connection, team_id: UUID, user_id: UUID) -> str:
 def sweep(connection: psycopg.Connection, clock: CompetitionClock | None = None) -> dict[str, str] | None:
     """Submit every team's current round if time is up. None when another process holds the lock."""
     clock = clock or read_clock(connection)
-    if not clock.is_over:
+    if not clock.sweep_ready:  # not over yet, or teams' own automatic seals are still arriving
         return {}
     locked = connection.execute(
         "select pg_try_advisory_xact_lock(hashtextextended('finquest-time-up-sweep', 0)) as ok"

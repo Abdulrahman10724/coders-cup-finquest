@@ -123,6 +123,15 @@ filtered_subset = df[
     (df['status_col'].notna())
 ]`,
   },
+  {
+    id: "value-match-filter",
+    category: "filtering",
+    categoryLabel: "Filtering",
+    title: "Keep Rows Matching One Value",
+    description: "Formula to keep only the rows whose column equals a single value (for example one transaction type).",
+    code: `# Keep only the rows where a column equals one value
+transfer_df = df[df["id_column"] == "TRANSACTION_TYPE"]`,
+  },
 
   // 5. Math & Logic
   {

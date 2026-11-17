@@ -17,6 +17,10 @@ from datetime import datetime, timedelta, timezone
 
 from app.core.config import get_settings
 
+# After time-up, a team's own automatic seal (answers kept on the laptop until the seal)
+# is still accepted for this long; the server sweep waits until it has passed.
+SUBMIT_GRACE_SECONDS = 60
+
 # Every older query computed a deadline from this expression (per-round schedule
 # minutes). They are rewritten to the single competition duration.
 _LEGACY_MINUTES_SQL = "coalesce(sr.allocated_minutes, 120)"
@@ -46,6 +50,25 @@ class CompetitionClock:
     server_time: datetime
 
     @property
+    def over_since(self) -> datetime | None:
+        """When time ran out: the deadline, or the moment the admin closed the clock."""
+        if not self.is_over:
+            return None
+        if self.deadline is not None and self.deadline <= self.server_time:
+            return self.deadline
+        updated = (self.anchor or {}).get("updated_at")
+        return updated if isinstance(updated, datetime) else self.server_time
+
+    @property
+    def in_submit_grace(self) -> bool:
+        since = self.over_since
+        return since is not None and self.server_time < since + timedelta(seconds=SUBMIT_GRACE_SECONDS)
+
+    @property
+    def sweep_ready(self) -> bool:
+        return self.is_over and not self.in_submit_grace
+
+    @property
     def is_over(self) -> bool:
         """Time is up: the admin closed the clock, or a running clock reached its deadline."""
         return self.state == "closed"
@@ -56,7 +79,7 @@ class CompetitionClock:
 
     @property
     def sweep_key(self) -> str | None:
-        if not self.is_over or self.started_at is None:
+        if not self.sweep_ready or self.started_at is None:
             return None
         return f"{self.started_at.isoformat()}|{self.deadline.isoformat() if self.deadline else '-'}"
 

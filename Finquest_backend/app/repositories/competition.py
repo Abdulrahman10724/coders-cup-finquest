@@ -408,7 +408,29 @@ class CompetitionRepository:
             raise HTTPException(404, "Challenge not found or not released.")
         return row
 
-    def _ensure_open_challenge(self, challenge_id: UUID, *, grace_seconds: int = 0) -> dict:
+    def _ensure_open_challenge(self, challenge_id: UUID, *, grace_seconds: int = 0, submit_grace: bool = False) -> dict:
+        """The challenge accepts work while the competition clock runs.
+
+        submit_grace: also accept the team's automatic seal for SUBMIT_GRACE_SECONDS after
+        time-up. Round 1 answers stay on the laptop until the seal, so the seal fired at
+        00:00 must be able to save them.
+        """
+        if submit_grace:
+            from app.services.competition_clock import read_clock
+
+            clock = read_clock(self.connection)
+            if clock.is_over and clock.in_submit_grace:
+                challenge = self.connection.execute(
+                    """select c.*, r.sequence round_sequence from public.challenges c
+                       join public.rounds r on r.id=c.round_id where c.id=%s and c.published_at<=now()""",
+                    (challenge_id,),
+                ).fetchone()
+                if not challenge:
+                    raise HTTPException(404, "Challenge not found or not released.")
+                return challenge
+        return self._ensure_open_challenge_now(challenge_id, grace_seconds=grace_seconds)
+
+    def _ensure_open_challenge_now(self, challenge_id: UUID, *, grace_seconds: int = 0) -> dict:
         challenge = self.connection.execute(
             with_clock_minutes("""select c.*, r.sequence round_sequence, r.status round_status, r.starts_at, r.ends_at,
                       coalesce(rc.state,case when r.status='open' then 'open' else r.status end) runtime_state,
@@ -578,7 +600,7 @@ class CompetitionRepository:
 
     def save_draft(self, challenge_id: UUID, answer: dict, code: str | None,
                    expected_revision: int | None) -> dict:
-        challenge = self._ensure_open_challenge(challenge_id)
+        challenge = self._ensure_open_challenge(challenge_id, submit_grace=True)
         team_id = self.participant()["team_id"]
         if challenge.get("round_sequence") == 1:
             already_submitted = self.connection.execute(
@@ -624,7 +646,7 @@ class CompetitionRepository:
         return {**saved, "challenge_title": challenge["title"], "files": files}
 
     def ensure_draft(self, challenge_id: UUID) -> dict:
-        challenge = self._ensure_open_challenge(challenge_id)
+        challenge = self._ensure_open_challenge(challenge_id, submit_grace=True)
         team_id = self.participant()["team_id"]
         if challenge.get("round_sequence") == 1:
             already_submitted = self.connection.execute(
@@ -766,7 +788,7 @@ class CompetitionRepository:
         forced_remaining_seconds: float | None = None
         try:
             # Allow 3-second grace window for in-flight deadline submissions
-            challenge = self._ensure_open_challenge(challenge_id, grace_seconds=3)
+            challenge = self._ensure_open_challenge(challenge_id, grace_seconds=3, submit_grace=True)
         except HTTPException as exc:
             if exc.status_code not in {403, 409}:
                 raise

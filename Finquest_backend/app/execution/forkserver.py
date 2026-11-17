@@ -331,7 +331,9 @@ class ForkServer:
                 "stderr": str(stderr_path),
                 "env": job_env,
                 "memory_mb": memory_mb,
-                "cpu_seconds": max(1, math.ceil(wall_seconds)),
+                # Backstop only: a little above the wall limit, so a busy loop is reported as
+                # "timed out" by the wall clock instead of racing the kernel's CPU limit.
+                "cpu_seconds": math.ceil(wall_seconds) + 3,
                 "file_bytes": file_bytes,
             }
             try:
