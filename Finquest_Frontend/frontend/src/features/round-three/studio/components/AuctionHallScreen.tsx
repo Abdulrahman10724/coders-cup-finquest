@@ -8,6 +8,7 @@ import {
   ROUND3_MENU_BACKGROUNDS,
 } from '../constants';
 import { assetLiquidationApi } from '@/lib/api/client';
+import type { SalePreview } from '../../asset-session';
 import { applyMarketplaceToLots, AUCTION_LOTS, type Lot } from '../data/auctionLots';
 import {
   confirmSalesOnBackend,
@@ -25,6 +26,11 @@ import {
 const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 /** Display-only liquidity goal for the auction HUD — not an API sale cap. */
 const TARGET_RESERVES_GALLEONS = 800;
+
+function formatGalleons(value: string | number): string {
+  const amount = Number(value);
+  return `${Number.isFinite(amount) ? amount.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '0'} G`;
+}
 
 interface AuctionHallScreenProps {
   navigate: (to: string) => void;
@@ -166,11 +172,13 @@ function LotObjectVisual({
   loadedImages,
   compact = false,
   muted = false,
+  preview = false,
 }: {
   lot: Lot;
   loadedImages: Record<string, boolean>;
   compact?: boolean;
   muted?: boolean;
+  preview?: boolean;
 }) {
   const lotDigits = lot.code.replace(/[^0-9]/g, '') || '01';
   const hasRealImage = loadedImages[lot.slug] === true;
@@ -184,7 +192,9 @@ function LotObjectVisual({
         className={
           compact
             ? `w-9 h-9 object-contain select-none pointer-events-none ${muted ? 'grayscale opacity-60' : ''}`
-            : `w-[142px] h-[142px] xl:w-[168px] xl:h-[168px] object-contain select-none pointer-events-none ${muted ? 'grayscale opacity-60' : ''}`
+            : preview
+              ? `max-w-full max-h-full object-contain select-none pointer-events-none ${muted ? 'grayscale opacity-60' : ''}`
+              : `w-[142px] h-[142px] xl:w-[168px] xl:h-[168px] object-contain select-none pointer-events-none ${muted ? 'grayscale opacity-60' : ''}`
         }
       />
     );
@@ -212,6 +222,8 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
   const [soldOnServer, setSoldOnServer] = useState<Set<string>>(new Set());
   const [existingReservesGalleons, setExistingReservesGalleons] = useState(0);
   const [catalogError, setCatalogError] = useState('');
+  const [salePreviews, setSalePreviews] = useState<Record<string, SalePreview>>({});
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   // Track the focused pedestal for keyboard navigation.
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
@@ -446,7 +458,6 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     ) {
       return;
     }
-    setConfirmDialogOpen(false);
     setSaleError(null);
     setSalePersisting(true);
     setGavelStriking(true);
@@ -459,6 +470,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
         setSaleError(result.message ?? 'Sale could not be saved. Try again.');
         return;
       }
+      setConfirmDialogOpen(false);
       setStatus(result.state.status);
       setSelectedSlugs(result.state.selectedSlugs);
       setSoldOnServer(new Set(result.state.soldSlugs));
@@ -475,6 +487,28 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
       }, 850);
     })();
   }, [isReadOnly, salePersisting, selectedSlugs]);
+
+  const handleOpenSaleReview = useCallback(async () => {
+    if (
+      isReadOnly || previewLoading ||
+      selectedSlugs.length < REQUIRED_ASSET_SALES ||
+      selectedSlugs.length > MAX_ASSET_SALES
+    ) return;
+    setSaleError(null);
+    setPreviewLoading(true);
+    try {
+      const previews = await Promise.all(selectedSlugs.map(async (slug) => [
+        slug,
+        await assetLiquidationApi.preview(slug),
+      ] as const));
+      setSalePreviews(Object.fromEntries(previews));
+      setConfirmDialogOpen(true);
+    } catch (error) {
+      setSaleError(error instanceof Error ? error.message : 'Could not load the server sale quotes.');
+    } finally {
+      setPreviewLoading(false);
+    }
+  }, [isReadOnly, previewLoading, selectedSlugs]);
 
   // Clear local unsold selection only. Server sales cannot be undone from the UI.
   const handleResetAuction = useCallback(() => {
@@ -675,7 +709,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
             </p>
           ) : isBlockFull ? (
             <p className="text-[16px] italic text-[#c9a45c]">
-              5 of 5 lots selected. Ready to confirm sale, or return a lot to make room.
+              3 of 3 assets selected. Ready to review the sale.
             </p>
           ) : (
             <p className="text-[16px] text-[#f1e4c3]/65">
@@ -881,19 +915,20 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
                 <button
                   type="button"
                   disabled={
-                    selectedSlugs.length < REQUIRED_ASSET_SALES ||
+                    previewLoading || selectedSlugs.length < REQUIRED_ASSET_SALES ||
                     selectedSlugs.length > MAX_ASSET_SALES
                   }
-                  onClick={() => setConfirmDialogOpen(true)}
+                  onClick={() => void handleOpenSaleReview()}
+                  aria-busy={previewLoading}
                   className={`font-cinzel text-xs font-bold tracking-[0.18em] uppercase px-5 py-2.5 transition-opacity ${
-                    selectedSlugs.length < REQUIRED_ASSET_SALES ||
+                    previewLoading || selectedSlugs.length < REQUIRED_ASSET_SALES ||
                     selectedSlugs.length > MAX_ASSET_SALES
                       ? 'opacity-35 cursor-not-allowed text-[#c9a45c]'
                       : 'bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 cursor-pointer'
                   }`}
                   style={{ border: '1px solid #c9a45c' }}
                 >
-                  CONFIRM SALE
+                  {previewLoading ? 'LOADING QUOTES…' : 'PROCEED TO SELL'}
                 </button>
               </>
             )}
@@ -958,38 +993,54 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
           aria-labelledby="r3-auction-confirm-title"
         >
           <div
-            className="w-full max-w-[440px] px-7 py-6 text-center"
-            style={{
-              backgroundColor: '#0e0a08',
-              border: '1px solid #c9a45c',
-            }}
+            className="w-full max-w-[820px] max-h-[88vh] overflow-y-auto px-6 py-6 sm:px-9 text-left shadow-2xl"
+            style={{ backgroundColor: '#eee2ca', color: '#21180f', border: '5px double #9a743b', boxShadow: 'inset 0 0 0 1px rgba(154,116,59,.28)' }}
           >
-            <div className="font-cinzel text-xs tracking-[0.22em] uppercase text-[#c9a45c]">
-              AUCTION BLOCK · FINAL EXECUTION
+            <div className="font-cinzel text-xs tracking-[0.22em] uppercase text-[#765629] text-center">
+              GRINGOTTS · ASSET DISPOSAL RECEIPT
             </div>
-            <h2
-              id="r3-auction-confirm-title"
-              className="font-cinzel text-lg font-bold tracking-[0.1em] uppercase text-[#f1e4c3] mt-2"
-            >
-              Confirm Sale of {selectedSlugs.length}{' '}
-              {selectedSlugs.length === 1 ? 'Lot' : 'Lots'}
+            <h2 id="r3-auction-confirm-title" className="font-cinzel text-xl font-bold tracking-[0.1em] uppercase text-center mt-2">
+              Asset Sale Review · {selectedSlugs.length} {selectedSlugs.length === 1 ? 'Asset' : 'Assets'}
             </h2>
-            <p className="text-[18px] text-[#f1e4c3] mt-3">
-              Once sold, no changes can be made.
-            </p>
-            <p className="font-cinzel r3-tabular text-sm tracking-[0.12em] text-[#c9a45c] mt-2">
-              Proceeds to be credited: {selectedOfferSum.toLocaleString()} G
-            </p>
-            {salePersisting ? (
-              <p className="text-xs text-[#c9a45c]/80 mt-3">Saving sales to the vault ledger…</p>
-            ) : null}
+            <p className="text-sm text-center text-[#554431] mt-2">Server quoted book value, net selling price, and realized loss</p>
+            <div className="mt-5 space-y-3">
+              {selectedSlugs.map((slug) => {
+                const lot = lots.find((item) => item.slug === slug);
+                const quote = salePreviews[slug];
+                if (!lot || !quote) return null;
+                return (
+                  <article key={slug} className="grid grid-cols-[76px_minmax(0,1fr)] sm:grid-cols-[96px_minmax(0,1fr)] gap-4 items-center border border-[#9a743b]/50 bg-[#f7f0e3]/70 p-3">
+                    <div className="w-[76px] h-[76px] sm:w-[96px] sm:h-[96px] flex items-center justify-center bg-[#e6d8bd]">
+                      <LotObjectVisual lot={lot} loadedImages={loadedLotImages} preview />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-cinzel text-[10px] tracking-[0.16em] uppercase text-[#765629]">{lot.code}</div>
+                      <h3 className="font-cinzel font-bold text-sm sm:text-base truncate">{lot.name}</h3>
+                      <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-1 mt-2 text-xs">
+                        <div><dt className="text-[#66543e]">Book price</dt><dd className="font-semibold">{formatGalleons(quote.book_value)}</dd></div>
+                        <div><dt className="text-[#66543e]">Net selling price</dt><dd className="font-semibold">{formatGalleons(quote.net_proceeds)}</dd></div>
+                        <div><dt className="text-[#66543e]">Loss / (gain)</dt><dd className="font-semibold">{formatGalleons(quote.immediate_loss)}</dd></div>
+                      </dl>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-3 gap-2 border-t border-[#9a743b]/60 mt-4 pt-3 text-center font-cinzel text-xs">
+              <div><div className="text-[#66543e]">Total book value</div><strong>{formatGalleons(selectedSlugs.reduce((sum, slug) => sum + Number(salePreviews[slug]?.book_value ?? 0), 0))}</strong></div>
+              <div><div className="text-[#66543e]">Total net proceeds</div><strong>{formatGalleons(selectedSlugs.reduce((sum, slug) => sum + Number(salePreviews[slug]?.net_proceeds ?? 0), 0))}</strong></div>
+              <div><div className="text-[#66543e]">Total loss / (gain)</div><strong>{formatGalleons(selectedSlugs.reduce((sum, slug) => sum + Number(salePreviews[slug]?.immediate_loss ?? 0), 0))}</strong></div>
+            </div>
+            <p className="text-xs text-center text-[#554431] mt-3">Once confirmed, the backend records these sales and credits liquidity. Sold assets cannot be reset.</p>
+            {saleError ? <p role="alert" className="text-sm text-center text-red-800 mt-3">{saleError}</p> : null}
+            {salePersisting ? <p className="text-xs text-center text-[#765629] mt-3">Saving sales to the vault ledger…</p> : null}
 
-            <div className="mt-6 flex items-center justify-center gap-4">
+            <div className="mt-5 flex items-center justify-center gap-4">
               <button
                 type="button"
                 onClick={() => setConfirmDialogOpen(false)}
-                className="font-cinzel text-xs tracking-[0.18em] uppercase px-5 py-2.5 text-[#f1e4c3] hover:text-[#c9a45c] cursor-pointer"
-                style={{ border: '1px solid var(--r3-gold-hairline)' }}
+                className="font-cinzel text-xs tracking-[0.18em] uppercase px-5 py-2.5 text-[#543e20] hover:bg-[#ddc9a4] cursor-pointer"
+                style={{ border: '1px solid #9a743b' }}
               >
                 CANCEL
               </button>
@@ -997,10 +1048,10 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
                 type="button"
                 onClick={handleConfirmSale}
                 disabled={salePersisting}
-                className="font-cinzel text-xs font-bold tracking-[0.18em] uppercase px-6 py-2.5 bg-[#c9a45c] text-[#0e0a08] hover:opacity-90 cursor-pointer disabled:opacity-60"
-                style={{ border: '1px solid #c9a45c' }}
+                className="font-cinzel text-xs font-bold tracking-[0.18em] uppercase px-6 py-2.5 bg-[#9a743b] text-[#fff8ec] hover:opacity-90 cursor-pointer disabled:opacity-60"
+                style={{ border: '1px solid #9a743b' }}
               >
-                CONFIRM
+                PROCEED TO SELL
               </button>
             </div>
           </div>
