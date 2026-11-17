@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFitToViewport } from '../hooks/useFitToViewport';
 import {
   BORROWERS,
   MAX_ASSET_SALES,
@@ -222,6 +223,7 @@ export default function DashboardRedesignScreen({
   borrowers: borrowersProp,
   requiredBorrowers: requiredBorrowersProp,
 }: GringottsMainHallProps) {
+  const fitToViewport = useFitToViewport<HTMLDivElement>();
   // Never fall back to the full six-borrower catalog when Round 2 handoff is absent.
   const visibleBorrowers = borrowersProp ?? [];
   const requiredBorrowerFiles =
@@ -732,7 +734,7 @@ export default function DashboardRedesignScreen({
   };
 
   return (
-    <div className="r3-game-menu-scope relative h-screen w-full overflow-hidden select-none flex flex-col justify-between">
+    <div ref={fitToViewport} className="r3-game-menu-scope relative w-full overflow-hidden select-none flex flex-col justify-between">
       {/* ====================================================================
           1. FULL-VIEWPORT BACKGROUND CROSSFADER (500ms opacity only)
           Loads /images/round3/hub.webp, borrowers.webp, auction.webp, vault.webp
