@@ -500,7 +500,7 @@ export default function FinalTreasuryStatementScreen({
                     </h2>
                   </div>
                   <span className="font-cinzel r3-tabular text-[11px] tracking-[0.16em] uppercase text-[#6e5d4b]">
-                    6 Accounts
+                    {borrowerRows.length} {borrowerRows.length === 1 ? 'Account' : 'Accounts'}
                   </span>
                 </div>
 
@@ -580,7 +580,7 @@ export default function FinalTreasuryStatementScreen({
                     </h2>
                   </div>
                   <span className="font-cinzel r3-tabular text-[11px] tracking-[0.16em] uppercase text-[#6e5d4b]">
-                    5 Lots Liquidated
+                    {soldLotRows.length} {soldLotRows.length === 1 ? 'Lot' : 'Lots'} Liquidated
                   </span>
                 </div>
 

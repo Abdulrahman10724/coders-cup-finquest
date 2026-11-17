@@ -21,7 +21,7 @@ from decimal import Decimal
 
 from app.round3.episodes.formula import DORIAN_RANGES, STANDARD_RANGES
 
-SCRIPT_VERSION = "episode-script-2026.11.18"
+SCRIPT_VERSION = "episode-script-2026.11.19"
 
 QUESTION_PROMPTS: tuple[tuple[str, str], ...] = (
     ("q1", "Are you expecting any payments or incoming revenue in the coming weeks?"),
@@ -116,23 +116,16 @@ def _questions(answers: dict[str, tuple[str, int, int, tuple[str, ...]]]) -> tup
     return tuple(built)
 
 
-def _b1(entity: str) -> tuple[B1Option, ...]:
+def _b1(empathetic: str, clarity: str, firm: str) -> tuple[B1Option, ...]:
+    """Borrower-specific wording; effects and branches are identical for every borrower.
+
+    The three approaches are phrased in a formal register with no shared stock opening,
+    so the approach has to be read from the meaning, not spotted from a fixed phrase.
+    """
     return (
-        B1Option(
-            "b1_empathetic",
-            f"I understand. We should look for an arrangement the {entity} can actually keep.",
-            1, 0, "b2a",
-        ),
-        B1Option(
-            "b1_clarity",
-            f"Before any terms, I need a clear picture of what the {entity} can pay.",
-            0, 0, "b2b",
-        ),
-        B1Option(
-            "b1_firm",
-            "Gringotts needs a commitment. Leaving the balance open is no longer possible.",
-            0, 2, "b2c",
-        ),
+        B1Option("b1_empathetic", empathetic, 1, 0, "b2a"),
+        B1Option("b1_clarity", clarity, 0, 0, "b2b"),
+        B1Option("b1_firm", firm, 0, 2, "b2c"),
     )
 
 
@@ -242,7 +235,11 @@ ELARA = _episode(
             1, 0, ("realistic_figure", "silk_deposit"),
         ),
     }),
-    b1_options=_b1("looms"),
+    b1_options=_b1(
+        "Your circumstances are not lost on this desk; let the terms be shaped to what the looms can genuinely sustain.",
+        "Before anything is drafted, set out precisely what the looms are able to remit.",
+        "Gringotts requires a binding undertaking; an open balance can no longer be tolerated.",
+    ),
     branches=_standard_branches(
         a_reaction="That is the first useful thing I have heard since the notice arrived. If we shape this around what Silverleaf can actually keep, I will open the workshop's books to you. I will not dress it up.",
         b_reaction="Then let us be exact. The chest holds operating coin. Tell me what else you want counted, and I will not answer with a mood.",
@@ -250,16 +247,16 @@ ELARA = _episode(
             "A demand is not a plan. If you freeze the looms, the Guild order fails and you collect a closed workshop. "
             "I am still at the desk. Lower the threat, or tell me the clause you actually want signed."
         ),
-        realistic="Let us write a realistic arrangement the looms can keep, paid from coin that is already in hand.",
-        lumpsum="Gringotts needs one lump sum today. Liquidate what you must and bring the balance to this desk.",
+        realistic="Draft an arrangement the looms can honour, funded only from coin already in hand.",
+        lumpsum="Gringotts requires a single settlement today. Realise what you must and bring the balance to this desk.",
         hidden_a="We will date the settlement to the Robe Guild paymaster's release, and credit only what arrives.",
         hidden_a_flag="guild_payment",
         hidden_a_clause=(
             "Guild payment clause: the Robe Guild release date is recorded as a narrative collection date. "
             "Only Galleons actually received at settlement are credited to Gringotts. The later Guild transfer is not cash today."
         ),
-        exact="Give me the exact figures: what is in the chest, what could be sold, and what is still only a Guild promise.",
-        vague="Remit whatever you can spare and we will revisit the rest later.",
+        exact="Itemise the chest, the saleable goods, and whatever remains only a Guild promise.",
+        vague="Remit whatever can be spared; the remainder can be revisited in due course.",
         hidden_b="Sell the finished fabric stock that is not reserved for the Guild warp, and pay Gringotts from that sale today.",
         hidden_b_flag="fabric_stock",
         hidden_b_clause=(
@@ -328,12 +325,16 @@ ROWAN = _episode(
             1, 0, ("realistic_figure",),
         ),
     }),
-    b1_options=_b1("mine"),
+    b1_options=_b1(
+        "A flooded seam is no small burden. The bank will entertain terms the mine can honestly bear.",
+        "Prior to any terms, lay out in full what the mine can actually remit.",
+        "The bank expects a firm undertaking today. An unresolved balance is not an option.",
+    ),
     branches=_standard_branches(
         a_reaction="Aye. If the arrangement can survive a wet seam, I will stay and talk numbers. I am not here to be comforted. I am here to keep the drift open.",
         b_reaction="Good. Figures, then. The strongbox is one number. Ask me about anything else and I will not blur it with the strongbox.",
         c_reaction="You can shout at a flooded seam all day. It will not bail itself. If you want a signature, stop treating the pumps as a luxury.",
-        realistic="We should set a realistic arrangement around the coin the mine can release today.",
+        realistic="Frame an arrangement around the coin the mine can release today.",
         lumpsum="Bring a single lump sum to the desk today. The mine's timetable is no longer the bank's.",
         hidden_a="We will tie the written schedule to the assay office's payment date, and credit only coin received now.",
         hidden_a_flag="pending_assay",
@@ -341,7 +342,7 @@ ROWAN = _episode(
             "Assay clause: the assay office payment date is a narrative due date. "
             "Gringotts credits only the Galleons received at this settlement."
         ),
-        exact="I need exact figures: the strongbox, what the mine is owed, and what it owes.",
+        exact="Itemise the strongbox, what the mine is owed, and what it owes.",
         vague="Pay what you can today and we will see about the rest.",
         hidden_b="Lease the idle processing equipment and pay Gringotts from that lease today.",
         hidden_b_flag="idle_equipment",
@@ -349,7 +350,7 @@ ROWAN = _episode(
             "Idle equipment clause: the terrace line may be leased. "
             "Only the lease money received today is recovery. Future rents are not booked as cash."
         ),
-        soften="I am not here to close the drift. Help me show a payment the mine can make today.",
+        soften="There is no intention to close the drift. Show a payment the mine can make today.",
         press="The balance will not wait on pumps. Empty the strongbox.",
         hidden_c="Repair the pumps first. We will settle from what remains after that bill is acknowledged.",
         hidden_c_flag="pump_bill",
@@ -410,20 +411,24 @@ MIRA = _episode(
             1, 0, ("realistic_figure",),
         ),
     }),
-    b1_options=_b1("apothecary"),
+    b1_options=_b1(
+        "The season's toll is evident. The terms can be fitted to what the apothecary is able to sustain.",
+        "Until the apothecary's position is accounted for precisely, no terms will be set.",
+        "Gringotts will have a firm commitment; the balance cannot remain outstanding.",
+    ),
     branches=_standard_branches(
         a_reaction="Good. Do not soothe me. If the arrangement fits the season, I will work it out with you. If it pretends winter is market day, I will not sign.",
         b_reaction="Clarity is welcome. The till is one number. Ask me for the rest and leave the speeches outside.",
         c_reaction="Pressure does not warm a stillroom. If you want the apothecary closed, say so. If you want money, stop standing on the note as if it were a shovel.",
-        realistic="Let us structure the repayment around the season the apothecary can actually keep.",
-        lumpsum="I need a lump sum on the desk today, not a lecture about spring.",
+        realistic="Shape the repayment around the season the apothecary can actually sustain.",
+        lumpsum="A lump sum is required on this desk today, not a dissertation on spring.",
         hidden_a="We will write a seasonal schedule around the lean months, and credit only today's coin.",
         hidden_a_flag="lean_months",
         hidden_a_clause=(
             "Seasonal clause: later spring receipts may be written as a narrative schedule. "
             "They are not credited now. Only today's remittance enters the bank."
         ),
-        exact="Tell me the exact coin on hand, what the season costs you, and what you could sell without spoiling the business.",
+        exact="Account for the coin on hand, the season's costs, and what could be sold without spoiling the business.",
         vague="Send what you can and we will talk again after the thaw.",
         hidden_b="Sell the stable tinctures that are not reserved and pay Gringotts from that sale.",
         hidden_b_flag="stable_stock",
@@ -431,7 +436,7 @@ MIRA = _episode(
             "Tincture sale clause: unreserved stable stock may be sold at once. "
             "Only the sale proceeds in hand today are recovery."
         ),
-        soften="I spoke too sharply. Let us keep the apothecary open and agree a sum you can pay now.",
+        soften="That was too sharply put. Keep the apothecary open and agree a sum payable now.",
         press="The lean months are not an excuse. Pay from the till.",
         hidden_c="Pay the storage cost first so the stock survives, and settle Gringotts from what remains.",
         hidden_c_flag="storage_cost",
@@ -492,12 +497,16 @@ CASSIAN = _episode(
             1, 0, ("realistic_figure",),
         ),
     }),
-    b1_options=_b1("workshop"),
+    b1_options=_b1(
+        "A single defaulting patron is a hard blow. Terms may be framed around what the workshop can truly sustain.",
+        "Ahead of any terms, itemise exactly what the workshop is able to remit.",
+        "The bank requires a definite undertaking. The balance may not be left unsettled.",
+    ),
     branches=_standard_branches(
         a_reaction="If the arrangement is one the workshop can keep, I will set the calipers down and talk. I would rather a true small sum than a handsome fiction.",
         b_reaction="Clarity is the only courtesy I trust. The drawer is one measurement. Name anything else you are pricing.",
         c_reaction="A threat does not grind a lens. If Gringotts wants a closed bench, the unpaid invoice becomes worthless. I am still willing to measure a real payment.",
-        realistic="Let us set a realistic arrangement from receipts the workshop already holds.",
+        realistic="Settle on an arrangement drawn from receipts the workshop already holds.",
         lumpsum="The bank requires a lump sum today. The open invoice is not an answer.",
         hidden_a="Link the written schedule to the customer's invoice date, and credit only money received today.",
         hidden_a_flag="invoice_due",
@@ -505,7 +514,7 @@ CASSIAN = _episode(
             "Invoice clause: the customer's due date is narrative. "
             "The unpaid invoice is not credited. Only Galleons received now are recovery."
         ),
-        exact="I need the exact unpaid invoice, the workshop's committed costs, and the coin already in the workshop.",
+        exact="Itemise the unpaid invoice, the workshop's committed costs, and the coin already in the drawer.",
         vague="Pay something today and we will treat the rest as understood.",
         hidden_b="Sell the demonstration instrument to the research institution and pay Gringotts from that sale.",
         hidden_b_flag="research_buyer",
@@ -513,7 +522,7 @@ CASSIAN = _episode(
             "Instrument clause: the cabinet piece may be sold to the research buyer. "
             "Only the price received today counts. A promise to buy does not."
         ),
-        soften="I pushed too hard. Show me a payment that leaves the bench able to finish the next case.",
+        soften="That was pressed too hard. Propose a payment that leaves the bench able to finish the next case.",
         press="The concentration risk is yours. Empty the drawer.",
         hidden_c="Concede the component payment so the next case survives, and settle from the remaining drawer.",
         hidden_c_flag="component_cost",
@@ -574,7 +583,11 @@ LYRA = _episode(
             1, 0, ("realistic_figure", "capacity_admitted"),
         ),
     }),
-    b1_options=_b1("horology house"),
+    b1_options=_b1(
+        "The interval before delivery is plainly a strain; the terms can be fitted to what the house can sustain.",
+        "Before anything is agreed, quantify precisely what the horology house can remit.",
+        "Gringotts expects an unequivocal commitment. The balance will not be left in abeyance.",
+    ),
     branches=_standard_branches(
         a_reaction=(
             "How thoughtful. I knew you would be reasonable. We might say the house will of course do what is right, in its own time, "
@@ -582,8 +595,8 @@ LYRA = _episode(
         ),
         b_reaction="If you want the picture without the perfume, I can give it. The drawer is one dial. Which others are you reading?",
         c_reaction="There is no need to be harsh with a house that has always wound your clocks. But if you are going to be harsh, at least be specific.",
-        realistic="Let us agree a realistic arrangement the horology house can keep.",
-        lumpsum="I need a lump sum today. A charming delay is still a delay.",
+        realistic="Agree an arrangement the horology house can honour.",
+        lumpsum="A lump sum is required today. A charming delay is still a delay.",
         hidden_a="Payment is due when the commissioned watch is delivered. Write that date, and credit only coin in hand.",
         hidden_a_flag="delivery_date",
         hidden_a_clause=(
@@ -591,14 +604,14 @@ LYRA = _episode(
             "The unpaid delivery is not cash. Only today's receipt is credited."
         ),
         exact="Put the commission payment, the house's costs, and today's drawer into exact figures.",
-        vague="I am content with your assurance. Pay what feels comfortable.",
+        vague="Your assurance will suffice. Remit whatever feels comfortable.",
         hidden_b="Sell finished watches from the cabinet and pay Gringotts from those sales today.",
         hidden_b_flag="watch_stock",
         hidden_b_clause=(
             "Watch stock clause: finished cabinet watches may be sold now. "
             "Only sale proceeds received today are recovery."
         ),
-        soften="I do not want to bruise the house. Help me record a sum you can actually pay.",
+        soften="There is no wish to bruise the house. Record a sum that can actually be paid.",
         press="The smile is not a remittance. Commit the drawer.",
         hidden_c="Phase the machinery replacement, and settle the bank from the coin that is not needed for the first instalment of that bill.",
         hidden_c_flag="machine_cost",
@@ -660,13 +673,17 @@ DORIAN = _episode(
             1, 0, ("realistic_figure",),
         ),
     }),
-    b1_options=_b1("freight yard"),
+    b1_options=_b1(
+        "A yard under strain deserves a hearing; the terms can be fitted to what it can genuinely sustain.",
+        "Until the real figures are on the table, no terms will be drafted.",
+        "The bank requires a binding undertaking now. The balance cannot stay open.",
+    ),
     branches=_standard_branches(
         a_reaction="An arrangement the yard can keep. That would be unusual. Most desks prefer the gross, because the gross flatters them. I can work with the smaller habit if you mean it.",
         b_reaction="A clear picture. Dangerous hobby. Gross receipts look handsome. If you mix them with real ones, that is your error, not mine.",
         c_reaction="Commitment is a large word for a yard whose best page is a transfer. Press if you like. You will still be negotiating with the real receipts, and they are smaller than the speech.",
         realistic="Base the arrangement on actual receipts, not on the gross turnover.",
-        lumpsum="The gross figure is what you sold us. I want that lump sum today.",
+        lumpsum="The gross figure is what you presented. That lump sum is due today.",
         hidden_a="Repayment will follow actual receipts only. Internal transfers are excluded from the agreement.",
         hidden_a_flag="gross_vs_real",
         hidden_a_clause=(
@@ -681,7 +698,7 @@ DORIAN = _episode(
             "Direct client clause: Hallow Street may pay Gringotts for the fare already owed. "
             "Only the amount that actually arrives is recovery. The instruction is not itself a receipt."
         ),
-        soften="I will ease the demand. Tell me what the yard can pay without the invented turnover.",
+        soften="The demand is eased. State what the yard can pay without the invented turnover.",
         press="The books you filed are the books you will pay. Now.",
         hidden_c="Repair the carts first so the yard can earn a real fare, and settle from what is left.",
         hidden_c_flag="supplier_pressure",
@@ -747,9 +764,9 @@ GENERIC_DEFAULT_NOTICES: dict[str, DefaultNotice] = {
     DEFAULT_NOT_CREDITWORTHY: DefaultNotice(
         letter=(
             "To the Gringotts recovery desk,",
-            "The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.",
+            "The business is not financially stable. It could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.",
         ),
-        line="There was never room for an instalment. The box is empty.",
+        line="The business is not financially stable; there was never room for an instalment. The box is empty.",
         reaction="Write it off. The loan was larger than the business could ever repay.",
     ),
 }
@@ -895,12 +912,12 @@ _CONTINUITY: dict[str, dict] = {
             DEFAULT_NOT_CREDITWORTHY: DefaultNotice(
                 letter=(
                     "To the recovery clerks,",
-                    "The yard has stopped. The real receipts were never the gross I quoted: breakage claims nobody paid and transfers between my own ledgers. After costs and existing debt there was no room for any instalment, and the suppliers took what little was left.",
-                    "There is nothing in the box for Gringotts, now or later.",
+                    "Blackwood Alchemical Freight is not financially stable, and it never was for a loan of this size. The real receipts were never the gross I quoted: breakage claims nobody paid and transfers between my own ledgers. After costs and existing debt there was no room for any instalment, and the suppliers have taken what little was left.",
+                    "The yard has stopped. There is nothing in the box for Gringotts, now or later.",
                     "Dorian Blackwood",
                 ),
-                line="You lent against the gross. The real column could not carry a single instalment. The box is empty.",
-                reaction="Write it off. Next time, read the real column before the gross.",
+                line="The yard is not financially stable. The real column could not carry a single instalment, and the box is empty.",
+                reaction="Write it off. A business this unstable could never repay you. Next time, read the real column before the gross.",
             ),
         },
     ),

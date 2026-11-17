@@ -12,8 +12,12 @@ import { readUnlockedSlugs } from '../round2-bridge';
 
 export { REQUIRED_BORROWERS, REQUIRED_ASSET_SALES };
 
-export const FINAL_SUBMISSION_STORAGE_KEY = 'r3_final_submission';
-export const VAULT3_UNLOCK_SEEN_KEY = 'r3_vault3_unlock_seen';
+// v2: earlier builds wrote a submission record as soon as assets were sold (the
+// asset desk was completed at sale time), which skipped the vault lock and the
+// ledger ceremony. Those cached records are ignored; real submissions are restored
+// from the backend below.
+export const FINAL_SUBMISSION_STORAGE_KEY = 'r3_final_submission_v2';
+export const VAULT3_UNLOCK_SEEN_KEY = 'r3_vault3_unlock_seen_v2';
 const FINAL_SUBMISSION_CHANGE_EVENT = 'r3_final_submission_changed';
 
 export interface FinalSubmissionRecord {
@@ -187,6 +191,11 @@ export async function hydrateFinalSubmissionFromBackend(
     ]);
     if (!evaluation?.completed) {
       return existing;
+    }
+    // Restore only a genuine submission: the vault must have been unlockable
+    // (every funded borrower settled + the required assets sold).
+    if (!existing && !isFinalUnlocked()) {
+      return null;
     }
     const evalCash = Number(evaluation.total_net_cash_raised ?? NaN);
     const assetProceeds =

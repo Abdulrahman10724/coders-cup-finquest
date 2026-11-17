@@ -445,3 +445,27 @@ def test_unsettled_negotiation_becomes_default_through_explicit_migration():
     migrated = [e for e in run.events if e["event_type"] == "rules_migrated"]
     assert len(migrated) == 1 and migrated[0]["payload"]["after"]["default_reason"] == "restricted_route"
     assert svc.choose("lyra-pendelton", "acknowledge_default")["settlement"]["recovered_amount"] == "0.0000"
+
+
+def test_choices_do_not_open_with_giveaway_phrases():
+    import re
+    tell = re.compile(r"^(I understand|I need|I want|Let us|I am|I do not|I will|I spoke|I pushed)\b")
+    for episode in EPISODES:
+        texts = [o.text for o in episode.b1_options]
+        texts += [o.text for branch in episode.branches.values() for o in branch.options]
+        assert not [t for t in texts if tell.match(t)], episode.borrower_id
+    # Each borrower words its three approaches differently from the others.
+    for option_id in ("b1_empathetic", "b1_clarity", "b1_firm"):
+        wording = {next(o.text for o in e.b1_options if o.option_id == option_id) for e in EPISODES}
+        assert len(wording) == len(EPISODES), option_id
+
+
+def test_dorian_funded_defaults_as_not_financially_stable():
+    run = _run_default("dorian-blackwood", "not_creditworthy", principal="20", rate="15")
+    view = E.public_view(run)
+    assert "not financially stable" in " ".join(view["opening_letter"])
+    assert "not financially stable" in view["dialogue"]["text"]
+    settled = E.public_view(E.choose(run, "acknowledge_default"))
+    assert settled["settlement"]["recovered_amount"] == "0.0000"
+    assert "not financially stable" in settled["settlement"]["contract_clause"]
+    assert settled["settlement"]["remaining_outstanding"] == f"{run.initial_outstanding:.4f}"

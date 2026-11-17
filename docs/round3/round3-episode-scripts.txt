@@ -1,4 +1,4 @@
-Round 3 Episode Scripts — server version episode-script-2026.11.18
+Round 3 Episode Scripts — server version episode-script-2026.11.19
 
 NOTE: The organizer verbatim file was not present in the repository or the task attachment.
 This file is an export of the story the FastAPI engine executes (scripts/export_round3_scripts.py).
@@ -46,11 +46,11 @@ effects: trust +1, pressure +0, flags realistic_figure, silk_deposit
 
 B1
 b1_empathetic -> b2a | trust +1 pressure +0
-I understand. We should look for an arrangement the looms can actually keep.
+Your circumstances are not lost on this desk; let the terms be shaped to what the looms can genuinely sustain.
 b1_clarity -> b2b | trust +0 pressure +0
-Before any terms, I need a clear picture of what the looms can pay.
+Before anything is drafted, set out precisely what the looms are able to remit.
 b1_firm -> b2c | trust +0 pressure +2
-Gringotts needs a commitment. Leaving the balance open is no longer possible.
+Gringotts requires a binding undertaking; an open balance can no longer be tolerated.
 
 B2A REACTION
 That is the first useful thing I have heard since the notice arrived. If we shape this around what Silverleaf can actually keep, I will open the workshop's books to you. I will not dress it up.
@@ -58,12 +58,12 @@ That is the first useful thing I have heard since the notice arrived. If we shap
   + if cause_known: You heard the cause yourself: a late payment, not a failed weave.
 
 b2a_realistic -> good | trust +1 pressure +0
-Let us write a realistic arrangement the looms can keep, paid from coin that is already in hand.
+Draft an arrangement the looms can honour, funded only from coin already in hand.
 Then I will sign a kept promise, not a performance. Take what the chest can release today. The Guild date stays a date, not a deposit in your vault.
   + if realistic_figure: It is the same figure I named when you asked what the looms could keep.
 
 b2a_lumpsum -> middle | trust +0 pressure +1
-Gringotts needs one lump sum today. Liquidate what you must and bring the balance to this desk.
+Gringotts requires a single settlement today. Realise what you must and bring the balance to this desk.
 A lump sum means I cut the warp short. I can bring a smaller chest than you want, and I will not pretend the Guild coin is here.
 
 b2a_hidden HIDDEN requires guild_payment -> good | trust +1 pressure +0
@@ -78,12 +78,12 @@ Then let us be exact. The chest holds operating coin. Tell me what else you want
   + if silk_deposit: The silk deposit stays committed to the merchant; it is not spare coin.
 
 b2b_exact -> good | trust +1 pressure +0
-Give me the exact figures: what is in the chest, what could be sold, and what is still only a Guild promise.
+Itemise the chest, the saleable goods, and whatever remains only a Guild promise.
 Chest, saleable goods, and the unpaid Guild invoice. You may have the first. The second only if it is truly spare. The third is a date.
   + if realistic_figure: It is the same figure I named when you asked what the looms could keep.
 
 b2b_vague -> middle | trust +0 pressure +0
-Remit whatever you can spare and we will revisit the rest later.
+Remit whatever can be spared; the remainder can be revisited in due course.
 Vague terms make vague cloth. I will leave a partial remittance and keep the rest of the workshop standing. Do not call that a full cure.
 
 b2b_hidden HIDDEN requires fabric_stock -> good | trust +1 pressure +0
@@ -119,8 +119,8 @@ On acknowledgement: Write it off. The loss happened when the restricted route wa
 
 DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
 To the Gringotts recovery desk,
-The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
-Line: There was never room for an instalment. The box is empty.
+The business is not financially stable. It could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: The business is not financially stable; there was never room for an instalment. The box is empty.
 On acknowledgement: Write it off. The loan was larger than the business could ever repay.
 
 RANGES {'good': ('0.75', '0.90'), 'middle': ('0.45', '0.60'), 'bad': ('0.15', '0.30')}
@@ -169,11 +169,11 @@ effects: trust +1, pressure +0, flags realistic_figure
 
 B1
 b1_empathetic -> b2a | trust +1 pressure +0
-I understand. We should look for an arrangement the mine can actually keep.
+A flooded seam is no small burden. The bank will entertain terms the mine can honestly bear.
 b1_clarity -> b2b | trust +0 pressure +0
-Before any terms, I need a clear picture of what the mine can pay.
+Prior to any terms, lay out in full what the mine can actually remit.
 b1_firm -> b2c | trust +0 pressure +2
-Gringotts needs a commitment. Leaving the balance open is no longer possible.
+The bank expects a firm undertaking today. An unresolved balance is not an option.
 
 B2A REACTION
 Aye. If the arrangement can survive a wet seam, I will stay and talk numbers. I am not here to be comforted. I am here to keep the drift open.
@@ -182,7 +182,7 @@ Aye. If the arrangement can survive a wet seam, I will stay and talk numbers. I 
   + if cause_known: You know it was water, not a vanished vein.
 
 b2a_realistic -> good | trust +1 pressure +0
-We should set a realistic arrangement around the coin the mine can release today.
+Frame an arrangement around the coin the mine can release today.
 Then I will sign what the strongbox can bear today. Anything the mine is still owed stays a promise on the parchment. It is not gold until it is paid.
   + if realistic_figure: It matches the figure I gave you when you asked what I could keep up.
 
@@ -203,7 +203,7 @@ Good. Figures, then. The strongbox is one number. Ask me about anything else and
   + if idle_equipment: The terrace processing line is idle and could be leased.
 
 b2b_exact -> good | trust +1 pressure +0
-I need exact figures: the strongbox, what the mine is owed, and what it owes.
+Itemise the strongbox, what the mine is owed, and what it owes.
 Strongbox, money owed to us, bills owed by us. Three different things. You can have a true number for each, and only the strongbox moves today.
   + if realistic_figure: It matches the figure I gave you when you asked what I could keep up.
 
@@ -223,7 +223,7 @@ You can shout at a flooded seam all day. It will not bail itself. If you want a 
   + if cause_known: You know the seam flooded; shouting will not drain it.
 
 b2c_soften -> middle | trust +1 pressure +0
-I am not here to close the drift. Help me show a payment the mine can make today.
+There is no intention to close the drift. Show a payment the mine can make today.
 All right. No more shouting. I can release a partial sum without selling the pumps.
 
 b2c_press -> bad | trust +0 pressure +2
@@ -246,8 +246,8 @@ On acknowledgement: Write it off, then. The Council's warning was on the file be
 
 DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
 To the Gringotts recovery desk,
-The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
-Line: There was never room for an instalment. The box is empty.
+The business is not financially stable. It could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: The business is not financially stable; there was never room for an instalment. The box is empty.
 On acknowledgement: Write it off. The loan was larger than the business could ever repay.
 
 EVERY ENDING
@@ -293,11 +293,11 @@ effects: trust +1, pressure +0, flags realistic_figure
 
 B1
 b1_empathetic -> b2a | trust +1 pressure +0
-I understand. We should look for an arrangement the apothecary can actually keep.
+The season's toll is evident. The terms can be fitted to what the apothecary is able to sustain.
 b1_clarity -> b2b | trust +0 pressure +0
-Before any terms, I need a clear picture of what the apothecary can pay.
+Until the apothecary's position is accounted for precisely, no terms will be set.
 b1_firm -> b2c | trust +0 pressure +2
-Gringotts needs a commitment. Leaving the balance open is no longer possible.
+Gringotts will have a firm commitment; the balance cannot remain outstanding.
 
 B2A REACTION
 Good. Do not soothe me. If the arrangement fits the season, I will work it out with you. If it pretends winter is market day, I will not sign.
@@ -305,12 +305,12 @@ Good. Do not soothe me. If the arrangement fits the season, I will work it out w
   + if cause_known: You know it is the season, not a scandal.
 
 b2a_realistic -> good | trust +1 pressure +0
-Let us structure the repayment around the season the apothecary can actually keep.
+Shape the repayment around the season the apothecary can actually sustain.
 A seasonal shape I can keep. Take today's till. Write spring as a season, not as coins you have already counted.
   + if realistic_figure: It is the smaller sum I told you I could keep.
 
 b2a_lumpsum -> middle | trust +0 pressure +1
-I need a lump sum on the desk today, not a lecture about spring.
+A lump sum is required on this desk today, not a dissertation on spring.
 A lump sum in the lean months is a closed shop. I can give you a shorter payment and keep the crocks sealed.
 
 b2a_hidden HIDDEN requires lean_months -> good | trust +1 pressure +0
@@ -325,7 +325,7 @@ Clarity is welcome. The till is one number. Ask me for the rest and leave the sp
   + if stable_stock: The stable tinctures can be sold without touching the spring blends.
 
 b2b_exact -> good | trust +1 pressure +0
-Tell me the exact coin on hand, what the season costs you, and what you could sell without spoiling the business.
+Account for the coin on hand, the season's costs, and what could be sold without spoiling the business.
 Till, the season's costs, saleable goods. You shall have the three numbers. Only the till, or something I actually sell, moves today.
   + if realistic_figure: It is the smaller sum I told you I could keep.
 
@@ -344,7 +344,7 @@ Pressure does not warm a stillroom. If you want the apothecary closed, say so. I
   + if cause_known: You heard it yourself: season, not scandal.
 
 b2c_soften -> middle | trust +1 pressure +0
-I spoke too sharply. Let us keep the apothecary open and agree a sum you can pay now.
+That was too sharply put. Keep the apothecary open and agree a sum payable now.
 Better. I can part with a measured sum and still pay the loft. Do not ask me to be grateful for the scare.
 
 b2c_press -> bad | trust +0 pressure +2
@@ -365,8 +365,8 @@ On acknowledgement: Write it off. The loss happened when the restricted route wa
 
 DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
 To the Gringotts recovery desk,
-The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
-Line: There was never room for an instalment. The box is empty.
+The business is not financially stable. It could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: The business is not financially stable; there was never room for an instalment. The box is empty.
 On acknowledgement: Write it off. The loan was larger than the business could ever repay.
 
 RANGES {'good': ('0.75', '0.90'), 'middle': ('0.45', '0.60'), 'bad': ('0.15', '0.30')}
@@ -409,11 +409,11 @@ effects: trust +1, pressure +0, flags realistic_figure
 
 B1
 b1_empathetic -> b2a | trust +1 pressure +0
-I understand. We should look for an arrangement the workshop can actually keep.
+A single defaulting patron is a hard blow. Terms may be framed around what the workshop can truly sustain.
 b1_clarity -> b2b | trust +0 pressure +0
-Before any terms, I need a clear picture of what the workshop can pay.
+Ahead of any terms, itemise exactly what the workshop is able to remit.
 b1_firm -> b2c | trust +0 pressure +2
-Gringotts needs a commitment. Leaving the balance open is no longer possible.
+The bank requires a definite undertaking. The balance may not be left unsettled.
 
 B2A REACTION
 If the arrangement is one the workshop can keep, I will set the calipers down and talk. I would rather a true small sum than a handsome fiction.
@@ -421,7 +421,7 @@ If the arrangement is one the workshop can keep, I will set the calipers down an
   + if cause_known: You understand this is one customer's delay, not the workshop's craft.
 
 b2a_realistic -> good | trust +1 pressure +0
-Let us set a realistic arrangement from receipts the workshop already holds.
+Settle on an arrangement drawn from receipts the workshop already holds.
 A kept figure. I will pay from the drawer today. The customer's invoice remains a date on paper, not a sum you have collected.
   + if realistic_figure: It is the figure I measured for you when you asked.
 
@@ -441,7 +441,7 @@ Clarity is the only courtesy I trust. The drawer is one measurement. Name anythi
   + if research_buyer: The research institution is a named buyer for the cabinet instrument, not yet a payer.
 
 b2b_exact -> good | trust +1 pressure +0
-I need the exact unpaid invoice, the workshop's committed costs, and the coin already in the workshop.
+Itemise the unpaid invoice, the workshop's committed costs, and the coin already in the drawer.
 Invoice amount, committed costs, drawer. Three measurements. Only the drawer is money.
   + if realistic_figure: It is the figure I measured for you when you asked.
 
@@ -460,7 +460,7 @@ A threat does not grind a lens. If Gringotts wants a closed bench, the unpaid in
   + if cause_known: You know the cause: one late customer.
 
 b2c_soften -> middle | trust +1 pressure +0
-I pushed too hard. Show me a payment that leaves the bench able to finish the next case.
+That was pressed too hard. Propose a payment that leaves the bench able to finish the next case.
 Then we can still finish the case. I will authorize a partial remittance from the drawer.
 
 b2c_press -> bad | trust +0 pressure +2
@@ -481,8 +481,8 @@ On acknowledgement: Write it off. The loss happened when the restricted route wa
 
 DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
 To the Gringotts recovery desk,
-The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
-Line: There was never room for an instalment. The box is empty.
+The business is not financially stable. It could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: The business is not financially stable; there was never room for an instalment. The box is empty.
 On acknowledgement: Write it off. The loan was larger than the business could ever repay.
 
 RANGES {'good': ('0.75', '0.90'), 'middle': ('0.45', '0.60'), 'bad': ('0.15', '0.30')}
@@ -530,11 +530,11 @@ effects: trust +1, pressure +0, flags realistic_figure, capacity_admitted
 
 B1
 b1_empathetic -> b2a | trust +1 pressure +0
-I understand. We should look for an arrangement the horology house can actually keep.
+The interval before delivery is plainly a strain; the terms can be fitted to what the house can sustain.
 b1_clarity -> b2b | trust +0 pressure +0
-Before any terms, I need a clear picture of what the horology house can pay.
+Before anything is agreed, quantify precisely what the horology house can remit.
 b1_firm -> b2c | trust +0 pressure +2
-Gringotts needs a commitment. Leaving the balance open is no longer possible.
+Gringotts expects an unequivocal commitment. The balance will not be left in abeyance.
 
 B2A REACTION
 How thoughtful. I knew you would be reasonable. We might say the house will of course do what is right, in its own time, in a way that feels generous to everyone in the room.
@@ -543,11 +543,11 @@ How thoughtful. I knew you would be reasonable. We might say the house will of c
   + if delivery_date: You know the patron pays on delivery, and the delivery is dated.
 
 b2a_realistic -> middle | trust +1 pressure +0
-Let us agree a realistic arrangement the horology house can keep.
+Agree an arrangement the horology house can honour.
 A realistic arrangement, yes, of course, something civilised and entirely in hand when the moment is right. You will notice I still have not given you a figure you could audit.
 
 b2a_lumpsum -> middle | trust +0 pressure +1
-I need a lump sum today. A charming delay is still a delay.
+A lump sum is required today. A charming delay is still a delay.
 A lump sum is unbecoming, but I can gather a lesser purse without selling the commissioned watch. Do not dress it as the whole debt.
 
 b2a_hidden HIDDEN requires delivery_date -> good | trust +1 pressure +0
@@ -568,7 +568,7 @@ Then here are the numbers without the smile. Drawer, cabinet price, machine esti
   + if realistic_figure: It is the smaller immediate sum I admitted when you asked.
 
 b2b_vague -> middle | trust +0 pressure +0
-I am content with your assurance. Pay what feels comfortable.
+Your assurance will suffice. Remit whatever feels comfortable.
 Comfort is my specialty. If you accept comfort, you will leave with a softer purse than the cabinet could have paid.
 
 b2b_hidden HIDDEN requires watch_stock -> good | trust +1 pressure +0
@@ -584,7 +584,7 @@ There is no need to be harsh with a house that has always wound your clocks. But
   + if cause_known: You know the gap is between disbursement and delivery, not forgetfulness.
 
 b2c_soften -> middle | trust +1 pressure +0
-I do not want to bruise the house. Help me record a sum you can actually pay.
+There is no wish to bruise the house. Record a sum that can actually be paid.
 Since you asked properly, I will drop the performance and authorize a partial sum the house can spare.
 
 b2c_press -> bad | trust +0 pressure +2
@@ -606,8 +606,8 @@ On acknowledgement: Record it as lost. It was lost the moment the endorsement wa
 
 DEFAULT NOTICE (not_creditworthy, generic) — 0 G recovered, full Day-15 balance written off
 To the Gringotts recovery desk,
-The business could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
-Line: There was never room for an instalment. The box is empty.
+The business is not financially stable. It could not carry any repayment, and it has stopped trading. There is no cash left for Gringotts.
+Line: The business is not financially stable; there was never room for an instalment. The box is empty.
 On acknowledgement: Write it off. The loan was larger than the business could ever repay.
 
 EVERY ENDING
@@ -654,11 +654,11 @@ effects: trust +1, pressure +0, flags realistic_figure
 
 B1
 b1_empathetic -> b2a | trust +1 pressure +0
-I understand. We should look for an arrangement the freight yard can actually keep.
+A yard under strain deserves a hearing; the terms can be fitted to what it can genuinely sustain.
 b1_clarity -> b2b | trust +0 pressure +0
-Before any terms, I need a clear picture of what the freight yard can pay.
+Until the real figures are on the table, no terms will be drafted.
 b1_firm -> b2c | trust +0 pressure +2
-Gringotts needs a commitment. Leaving the balance open is no longer possible.
+The bank requires a binding undertaking now. The balance cannot stay open.
 
 B2A REACTION
 An arrangement the yard can keep. That would be unusual. Most desks prefer the gross, because the gross flatters them. I can work with the smaller habit if you mean it.
@@ -672,7 +672,7 @@ Actual receipts, then. Smaller, and harder to applaud. I will pay from those and
   + if realistic_figure: It is the thin figure I named from actual receipts.
 
 b2a_lumpsum -> bad | trust +0 pressure +1
-The gross figure is what you sold us. I want that lump sum today.
+The gross figure is what you presented. That lump sum is due today.
 You want the gross as a lump sum. The gross is not in the yard. Press that and you get a bad afternoon and a thin box.
 
 b2a_hidden HIDDEN requires gross_vs_real -> middle | trust +1 pressure +0
@@ -706,7 +706,7 @@ Commitment is a large word for a yard whose best page is a transfer. Press if yo
   + if gross_vs_real: You heard me admit the real column is smaller than the speech.
 
 b2c_soften -> middle | trust +1 pressure +0
-I will ease the demand. Tell me what the yard can pay without the invented turnover.
+The demand is eased. State what the yard can pay without the invented turnover.
 Soft words after a hard opening. I can offer a modest real sum from actual receipts. Do not expect the gross to reappear because you lowered your voice.
 
 b2c_press -> bad | trust +0 pressure +2
@@ -727,11 +727,11 @@ On acknowledgement: Write it off. The loss happened when the restricted route wa
 
 DEFAULT NOTICE (not_creditworthy, borrower-specific) — 0 G recovered, full Day-15 balance written off
 To the recovery clerks,
-The yard has stopped. The real receipts were never the gross I quoted: breakage claims nobody paid and transfers between my own ledgers. After costs and existing debt there was no room for any instalment, and the suppliers took what little was left.
-There is nothing in the box for Gringotts, now or later.
+Blackwood Alchemical Freight is not financially stable, and it never was for a loan of this size. The real receipts were never the gross I quoted: breakage claims nobody paid and transfers between my own ledgers. After costs and existing debt there was no room for any instalment, and the suppliers have taken what little was left.
+The yard has stopped. There is nothing in the box for Gringotts, now or later.
 Dorian Blackwood
-Line: You lent against the gross. The real column could not carry a single instalment. The box is empty.
-On acknowledgement: Write it off. Next time, read the real column before the gross.
+Line: The yard is not financially stable. The real column could not carry a single instalment, and the box is empty.
+On acknowledgement: Write it off. A business this unstable could never repay you. Next time, read the real column before the gross.
 
 EVERY ENDING
   + if carts_sale: If the yard runs short, the two spare wagons you asked about can go to auction; that is why I am not quoting you the gross.

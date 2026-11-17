@@ -1,5 +1,6 @@
 import { assetLiquidationApi } from '@/lib/api/client';
 import { AUCTION_LOTS } from '../data/auctionLots';
+import { REQUIRED_ASSET_SALES } from '../constants';
 
 export const AUCTION_STATE_STORAGE_KEY = 'r3_auction_state';
 export const ASSET_RESULTS_STORAGE_KEY = 'r3_asset_results';
@@ -190,11 +191,11 @@ export async function confirmSalesOnBackend(
   slugs: string[]
 ): Promise<{ ok: boolean; state: PersistedAuctionState; message?: string }> {
   const unique = sanitizeSlugArray(slugs, MAX_AUCTION_SLOTS);
-  if (unique.length < 1 || unique.length > MAX_AUCTION_SLOTS) {
+  if (unique.length < REQUIRED_ASSET_SALES || unique.length > MAX_AUCTION_SLOTS) {
     return {
       ok: false,
       state: readAuctionState(),
-      message: 'Select between 1 and 3 assets to sell.',
+      message: `Select ${REQUIRED_ASSET_SALES === MAX_AUCTION_SLOTS ? MAX_AUCTION_SLOTS : `between ${REQUIRED_ASSET_SALES} and ${MAX_AUCTION_SLOTS}`} assets to sell.`,
     };
   }
 
@@ -214,14 +215,9 @@ export async function confirmSalesOnBackend(
       await assetLiquidationApi.sell(slug, key);
     }
 
-    // Seal the asset track when the minimum sale count is met. Final treasury
-    // submission may call complete() again (idempotent).
-    try {
-      await assetLiquidationApi.complete();
-    } catch {
-      // complete may already be done — sales still persist in Postgres
-    }
-
+    // Selling does NOT complete the asset track. complete() is called only by the
+    // Final Treasury Submission, so a backend "completed" flag always means the
+    // team really submitted (and the vault lock + ledger ceremony stay intact).
     const state = await hydrateAuctionFromBackend();
     return { ok: true, state };
   } catch (error) {

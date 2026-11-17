@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useFitToViewport } from '../hooks/useFitToViewport';
 import {
   ROUND3_DEADLINE_DURATION_MS,
   ROUND3_DEADLINE_TIMESTAMP,
@@ -119,6 +120,7 @@ export default function BorrowersDeskScreen({
   navigate,
   borrowers: borrowersProp,
 }: BorrowersDeskScreenProps) {
+  const fitToViewport = useFitToViewport<HTMLDivElement>();
   const resultsMap = useBorrowerResults();
   // Never fall back to the static six-borrower catalog — unlock comes from Round 2 only.
   const visibleBorrowers = borrowersProp ?? [];
@@ -336,7 +338,7 @@ export default function BorrowersDeskScreen({
     openingSlug !== null ? visibleBorrowers.find((b) => b.slug === openingSlug) ?? null : null;
 
   return (
-    <div className="r3-borrowers-scope relative h-screen w-full overflow-hidden select-none flex flex-col justify-between">
+    <div ref={fitToViewport} className="r3-borrowers-scope relative w-full overflow-hidden select-none flex flex-col justify-between">
       {/* ====================================================================
           1. BACKGROUND (/images/round3/borrowers.webp + dark warm gradient fallback)
           ==================================================================== */}
