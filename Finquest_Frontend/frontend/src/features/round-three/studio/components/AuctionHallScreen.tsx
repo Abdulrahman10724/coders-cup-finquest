@@ -207,9 +207,8 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
   const [existingReservesGalleons, setExistingReservesGalleons] = useState(0);
   const [catalogError, setCatalogError] = useState('');
 
-  // Focus & touch-first-tap tracking
+  // Track the focused pedestal for keyboard navigation.
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
-  const [touchPreviewSlug, setTouchPreviewSlug] = useState<string | null>(null);
 
   // Confirmation modal & gavel ceremony states
   const [confirmDialogOpen, setConfirmDialogOpen] = useState<boolean>(false);
@@ -465,42 +464,6 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
     [computeFlyVector, isReadOnly, lots, selectedSlugs]
   );
 
-  // Select or return a lot when its pedestal is activated
-  const handleActivateLot = useCallback(
-    (lot: Lot, index: number) => {
-      if (isReadOnly) return;
-      setFocusedIndex(index);
-      if (soldOnServer.has(lot.slug)) {
-        setSaleError('This asset is already sold on the server.');
-        return;
-      }
-
-      const isAlreadySelected = selectedSlugs.includes(lot.slug);
-      if (isAlreadySelected) {
-        handleReturnLot(lot.slug);
-        return;
-      }
-
-      if (selectedSlugs.length >= MAX_AUCTION_SLOTS) {
-        return;
-      }
-
-      const targetSlotIdx = selectedSlugs.length;
-      const vec = computeFlyVector(index, targetSlotIdx);
-      setLotFlyVectors((prev) => ({ ...prev, [lot.slug]: vec }));
-      setLotMotions((prev) => ({ ...prev, [lot.slug]: 'flying-out' }));
-      setSelectedSlugs((prev) => [...prev, lot.slug]);
-
-      window.setTimeout(() => {
-        setLotMotions((prev) => {
-          if (prev[lot.slug] !== 'flying-out') return prev;
-          return { ...prev, [lot.slug]: 'idle' };
-        });
-      }, 500);
-    },
-    [computeFlyVector, handleReturnLot, isReadOnly, selectedSlugs, soldOnServer]
-  );
-
   // Confirm sale: persist to Supabase first, then run gavel ceremony on success.
   const handleConfirmSale = useCallback(() => {
     if (
@@ -613,14 +576,6 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
   return (
     <div
       className="r3-auction-scope relative w-screen h-screen overflow-hidden flex flex-col justify-between select-none"
-      onPointerDown={(e) => {
-        if (e.pointerType === 'touch') {
-          const target = e.target as HTMLElement | null;
-          if (!target?.closest('.r3-pedestal-cell')) {
-            setTouchPreviewSlug(null);
-          }
-        }
-      }}
     >
       {/* FULL-VIEWPORT BACKGROUND (/images/round3/auction.webp + warm dark vignette fallback) */}
       <div
@@ -763,7 +718,7 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
             </p>
           ) : (
             <p className="text-[16px] text-[#f1e4c3]/65">
-              Hover or focus a glass case to inspect its valuation (press R to view record). Click or press Enter to move a lot to the Auction Block.
+              Click or press Enter on an asset to open its record, then mark it for sale there.
             </p>
           )}
         </div>
@@ -778,18 +733,10 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
             const isSelected = selectedSlugs.includes(lot.slug);
             const motionState: LotMotionState = lotMotions[lot.slug] ?? 'idle';
             const flyVec = lotFlyVectors[lot.slug] ?? { x: 0, y: 140 };
-            const isBottomRow = idx >= 5;
-
-            // Lock unselected lots when all 5 slots are full
-            const isLockedByFullBlock = !isSelected && isBlockFull;
-            const isDisabled = isReadOnly || isLockedByFullBlock;
-            const isTouchPreviewed = touchPreviewSlug === lot.slug;
-
             return (
               <div
                 key={lot.slug}
                 role="gridcell"
-                data-active={isTouchPreviewed ? 'true' : 'false'}
                 className="r3-pedestal-cell relative flex flex-col items-center justify-center h-full"
               >
                 <button
@@ -797,30 +744,12 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
                     pedestalRefs.current[idx] = el;
                   }}
                   type="button"
-                  aria-disabled={isDisabled}
                   onFocus={() => setFocusedIndex(idx)}
-                  onPointerDown={(e) => {
-                    if (e.pointerType === 'touch') {
-                      if (touchPreviewSlug !== lot.slug) {
-                        e.preventDefault();
-                        setTouchPreviewSlug(lot.slug);
-                        setFocusedIndex(idx);
-                      }
-                    }
-                  }}
                   onClick={() => {
-                    if (!isDisabled) {
-                      handleActivateLot(lot, idx);
-                    }
+                    navigate(`/round-3/assets/${lot.slug}`);
                   }}
-                  aria-label={`${lot.code}: ${lot.name}. Book value ${lot.bookValue} Galleons, Offer ${lot.offer} Galleons.${
-                    isSelected ? ' Reserved in Auction Block. Click to return.' : ''
-                  } Press R to view record.`}
-                  className={`r3-pedestal-btn group relative flex flex-col items-center justify-end w-full max-w-[210px] py-1 ${
-                    isDisabled && !isSelected
-                      ? 'opacity-40 cursor-not-allowed'
-                      : 'cursor-pointer'
-                  }`}
+                  aria-label={`Open ${lot.code}: ${lot.name} asset details. Book value ${lot.bookValue} Galleons, offer ${lot.offer} Galleons.`}
+                  className="r3-pedestal-btn group relative flex flex-col items-center justify-end w-full max-w-[210px] py-1 cursor-pointer"
                 >
                   {/* Ambient radial case glow */}
                   <div
@@ -926,47 +855,6 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
                   </div>
                 </button>
 
-                {/* Hover / Focus / Tap Valuation Note with invisible bridge padding so pointer moves onto VIEW RECORD > without flicker */}
-                <div
-                  className={`r3-lot-note absolute left-1/2 -translate-x-1/2 z-30 w-[238px] xl:w-[258px] ${
-                    isBottomRow ? 'bottom-[78%] pb-3' : 'top-[78%] pt-3'
-                  }`}
-                >
-                  <div
-                    className="px-3.5 py-2.5 text-left"
-                    style={{
-                      backgroundColor: 'rgba(14, 10, 8, 0.96)',
-                      border: '1px solid var(--r3-gold-hairline)',
-                    }}
-                  >
-                    <div className="font-cinzel text-xs font-bold tracking-[0.08em] uppercase text-[#f1e4c3] truncate">
-                      {lot.name}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 mt-1 text-[16px] leading-snug r3-tabular">
-                      <span className="text-[#f1e4c3]/80">Book value {lot.bookValue} G</span>
-                      <span className="text-[#c9a45c] font-semibold">Offer {lot.offer} G</span>
-                    </div>
-                    <div
-                      className="mt-1.5 pt-1.5 flex items-center justify-end border-t"
-                      style={{ borderColor: 'var(--r3-gold-hairline)' }}
-                    >
-                      <a
-                        href={`/round-3/assets/${lot.slug}`}
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                        }}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          navigate(`/round-3/assets/${lot.slug}`);
-                        }}
-                        className="font-cinzel text-[11px] font-bold tracking-[0.16em] uppercase text-[#c9a45c] hover:text-[#f1e4c3] transition-opacity cursor-pointer focus-visible:outline-1 focus-visible:outline-[#c9a45c]"
-                      >
-                        VIEW RECORD &gt;
-                      </a>
-                    </div>
-                  </div>
-                </div>
               </div>
             );
           })}
