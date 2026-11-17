@@ -26,6 +26,8 @@ import {
 const DEADLINE_STORAGE_KEY = 'gringotts_r3_game_menu_deadline_v2';
 /** Display-only liquidity goal for the auction HUD — not an API sale cap. */
 const TARGET_RESERVES_GALLEONS = 800;
+/** Keyboard Up/Down step across the five-across auction pedestal layout. */
+const AUCTION_GRID_COLUMNS = 5;
 
 function formatGalleons(value: string | number): string {
   const amount = Number(value);
@@ -438,9 +440,10 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
   );
 
   const moveAsset = useCallback(
-    (direction: -1 | 1) => {
+    (delta: number) => {
+      if (!lots.length || delta === 0) return;
       setFocusedIndex((current) => {
-        const next = (current + direction + lots.length) % lots.length;
+        const next = (((current + delta) % lots.length) + lots.length) % lots.length;
         window.requestAnimationFrame(() => pedestalRefs.current[next]?.focus());
         return next;
       });
@@ -555,9 +558,24 @@ export default function AuctionHallScreen({ navigate }: AuctionHallScreenProps) 
         }
       }
 
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        return;
+      }
+
+      if (
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowUp'
+      ) {
         e.preventDefault();
-        moveAsset(e.key === 'ArrowRight' ? 1 : -1);
+        const delta =
+          e.key === 'ArrowRight' ? 1 :
+          e.key === 'ArrowLeft' ? -1 :
+          e.key === 'ArrowDown' ? AUCTION_GRID_COLUMNS :
+          -AUCTION_GRID_COLUMNS;
+        moveAsset(delta);
       }
     };
 
