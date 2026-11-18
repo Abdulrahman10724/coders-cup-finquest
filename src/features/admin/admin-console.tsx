@@ -980,7 +980,7 @@ function RoundOneReview({ value }: { value: unknown }) {
                         </div>
                       </div>
                       <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#60a5fa" }}>
-                        {Number(record(details.code_forensics).points ?? 0).toFixed(1)} / {Number(record(details.code_forensics).max_points ?? 35).toFixed(1)}
+                        {Number(record(details.code_forensics).points ?? 0).toFixed(1)} / {Number(record(details.code_forensics).max_points ?? 30).toFixed(1)}
                       </span>
                     </div>
                   ) : null}
@@ -1005,7 +1005,32 @@ function RoundOneReview({ value }: { value: unknown }) {
                         </div>
                       </div>
                       <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#c084fc" }}>
-                        {Number(record(details.cleaned_evidence).points ?? 0).toFixed(1)} / {Number(record(details.cleaned_evidence).max_points ?? 30).toFixed(1)}
+                        {Number(record(details.cleaned_evidence).points ?? 0).toFixed(1)} / {Number(record(details.cleaned_evidence).max_points ?? 25).toFixed(1)}
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {/* Time-Based Speed Bonus Component */}
+                  {details.time_bonus ? (
+                    <div style={{
+                      background: "rgba(245, 158, 11, 0.1)",
+                      border: "1px solid rgba(245, 158, 11, 0.3)",
+                      borderRadius: "6px",
+                      padding: "0.55rem 0.85rem",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center"
+                    }}>
+                      <div>
+                        <strong style={{ fontSize: "0.82rem", color: "#fcd34d" }}>
+                          Time-Based Marking
+                        </strong>
+                        <div style={{ fontSize: "0.75rem", color: "#94a3b8" }}>
+                          {text(record(details.time_bonus).summary, "0.00 pts")}
+                        </div>
+                      </div>
+                      <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#fbbf24" }}>
+                        {Number(record(details.time_bonus).speed_bonus ?? 0).toFixed(2)} / {Number(record(details.time_bonus).max_bonus ?? 10).toFixed(1)}
                       </span>
                     </div>
                   ) : null}

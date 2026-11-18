@@ -3,6 +3,17 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 
+ROUND1_SCORING_VERSION = "round1-35-30-25-10-v1"
+ROUND1_QUESTIONS_MAX_POINTS = 35.0
+ROUND1_CODE_MAX_POINTS = 30.0
+ROUND1_CODE_STEP_POINTS = 6.0
+ROUND1_EVIDENCE_MAX_POINTS = 25.0
+ROUND1_BASE_MAX_POINTS = (
+    ROUND1_QUESTIONS_MAX_POINTS + ROUND1_CODE_MAX_POINTS + ROUND1_EVIDENCE_MAX_POINTS
+)  # 90.0
+ROUND1_TIME_MAX_POINTS = 10.0
+ROUND1_MAX_TOTAL_POINTS = 100.0
+
 ROUND2_SCORING_VERSION = "round2-40-40-20-benchmark-v1"
 ROUND2_PROFIT_TARGET_GALLEONS = Decimal("40")
 ROUND2_BENCHMARK_MAX_POINTS = Decimal("40")
@@ -222,7 +233,7 @@ def compute_round1_evaluation(
     }
     base_score += q7_points
 
-    # Code Forensics Evaluation (35 pts max)
+    # Code Forensics Evaluation (30 pts max: 5 checks x 6.0 pts)
     # Must NOT award points for empty code or unaltered minimal starter template!
     code_points = 0.0
     code_str = str(code or "").strip()
@@ -239,35 +250,35 @@ def compute_round1_evaluation(
     if len(effective_code) > 50 and not is_starter_template:
         code_lower = effective_code.lower()
         score_steps = 0.0
-        # 1. Deduplication (7 pts)
+        # 1. Deduplication (6 pts)
         if any(kw in code_lower for kw in ["drop_duplicates", "duplicated", "keep="]):
-            score_steps += 7.0
-        # 2. Amount cleaning / null removal (7 pts)
+            score_steps += ROUND1_CODE_STEP_POINTS
+        # 2. Amount cleaning / null removal (6 pts)
         if any(kw in code_lower for kw in ["dropna", "isna", "isnull", "notna", "notnull", "to_numeric", ".strip(", "replace('g'", 'replace("g"', "replace(' g'", 'replace(" g"']):
-            score_steps += 7.0
-        # 3. Non-positive amount filtering (7 pts)
+            score_steps += ROUND1_CODE_STEP_POINTS
+        # 3. Non-positive amount filtering (6 pts)
         if re.search(r"(?:<=|>=|<|>|!=)\s*0\b", code_lower) or ("amount_clean" in code_lower and ">" in code_lower):
-            score_steps += 7.0
-        # 4. Mathematical balance reconciliation (7 pts)
+            score_steps += ROUND1_CODE_STEP_POINTS
+        # 4. Mathematical balance reconciliation (6 pts)
         if any(kw in code_lower for kw in ["balance_before", "balance_after", "deposit", "withdrawal", "discrepancy", "variance", "expected"]):
-            score_steps += 7.0
-        # 5. Entity aggregation / tracing / export (7 pts)
+            score_steps += ROUND1_CODE_STEP_POINTS
+        # 5. Entity aggregation / tracing / export (6 pts)
         if any(kw in code_lower for kw in ["groupby", "morsmordre", "aethelgard", "to_csv"]):
-            score_steps += 7.0
-        code_points = min(35.0, score_steps)
+            score_steps += ROUND1_CODE_STEP_POINTS
+        code_points = min(ROUND1_CODE_MAX_POINTS, score_steps)
 
     details["code_forensics"] = {
         "has_pipeline_code": bool(len(effective_code) > 50 and not is_starter_template),
         "code_length": len(effective_code),
         "points": code_points,
-        "max_points": 35.0,
+        "max_points": ROUND1_CODE_MAX_POINTS,
     }
     base_score += code_points
 
-    # Cleaned Dataset Evidence File Evaluation (30 pts max)
+    # Cleaned Dataset Evidence File Evaluation (25 pts max)
     # The raw uncleaned ledger has 1,067 transactions (~104.8 KB).
     # The true cleaned dataset has 952 rows (~84 KB - 98 KB).
-    # Empty files (< 2 KB) or raw uncleaned files (>= 104 KB) get 0 points!
+    # Empty files (< 2 KB) or raw uncleaned files (>= 104.5 KB) get 0 points!
     file_points = 0.0
     has_evidence = False
     evidence_name = ""
@@ -279,35 +290,39 @@ def compute_round1_evaluation(
         size = int(f.get("size_bytes") or 0)
         # Check if file is a CSV evidence file
         if fname.endswith(".csv") or "clean" in fname or "ledger" in fname:
-            evidence_name = f.get("original_filename", "")
+            candidate_name = f.get("original_filename", "")
             # Verify file is not empty and not the raw uncleaned dataset
             if size == 0 or size < 2000 or size >= 104500:
-                has_evidence = bool(size > 0)
-                file_points = 0.0
+                if size > 0 and not has_evidence:
+                    has_evidence = True
+                    evidence_name = candidate_name
+                candidate_points = 0.0
             elif 80000 <= size <= 100000:
                 has_evidence = True
-                file_points = 30.0
-                break
+                candidate_points = ROUND1_EVIDENCE_MAX_POINTS
             elif 70000 <= size < 80000 or 100000 < size < 104500:
                 has_evidence = True
-                file_points = 15.0
-                break
-            elif 2000 <= size < 70000:
+                candidate_points = 12.5
+            else:
                 has_evidence = True
-                file_points = 10.0
-                break
+                candidate_points = 8.0
+
+            if candidate_points > file_points or (candidate_points == file_points and not evidence_name):
+                file_points = candidate_points
+                evidence_name = candidate_name
 
     details["cleaned_evidence"] = {
         "attached": has_evidence,
         "filename": evidence_name,
         "points": file_points,
-        "max_points": 30.0,
+        "max_points": ROUND1_EVIDENCE_MAX_POINTS,
     }
     base_score += file_points
 
-    # Time-based judging points (Speed bonus up to 20.00 pts for 120-minute competition)
+    # Time-based judging points (Speed bonus up to 10.00 pts inside the 100.00-pt scale)
+    # Total score = Answers (35) + Code (30) + CSV (25) + Time (10) = 100.00 max.
     # CRITICAL: Speed bonus scales with accuracy! An empty or wrong submission (base_score == 0)
-    # earns exactly 0.00 speed bonus!
+    # earns exactly 0.00 speed bonus, and total score can never exceed 100.00.
     if remaining_seconds is None and structured and "remaining_seconds" in structured:
         try:
             remaining_seconds = float(structured["remaining_seconds"])
@@ -321,19 +336,25 @@ def compute_round1_evaluation(
             alloc = float(allocated_seconds) if float(allocated_seconds) > 0 else 7200.0
             if rem > 0 and alloc > 0:
                 time_ratio = min(1.0, max(0.0, rem / alloc))
-                accuracy_ratio = min(1.0, max(0.0, base_score / 100.0))
+                accuracy_ratio = min(1.0, max(0.0, base_score / ROUND1_BASE_MAX_POINTS))
                 # Speed bonus is proportional to time remaining and accuracy
-                speed_bonus = round(min(20.0, time_ratio * 20.0 * accuracy_ratio), 2)
+                speed_bonus = round(
+                    min(ROUND1_TIME_MAX_POINTS, time_ratio * ROUND1_TIME_MAX_POINTS * accuracy_ratio),
+                    2,
+                )
         except (ValueError, TypeError):
             speed_bonus = 0.0
 
-    final_base_score = round(base_score, 2)
-    final_score = round(final_base_score + speed_bonus, 2)
+    final_base_score = round(min(ROUND1_BASE_MAX_POINTS, max(0.0, base_score)), 2)
+    final_score = round(min(ROUND1_MAX_TOTAL_POINTS, max(0.0, final_base_score + speed_bonus)), 2)
 
+    details["scoring_version"] = ROUND1_SCORING_VERSION
     details["base_score"] = final_base_score
+    details["max_base_score"] = ROUND1_BASE_MAX_POINTS
+    details["max_score"] = ROUND1_MAX_TOTAL_POINTS
     details["time_bonus"] = {
         "speed_bonus": speed_bonus,
-        "max_bonus": 20.0,
+        "max_bonus": ROUND1_TIME_MAX_POINTS,
         "remaining_seconds": remaining_seconds,
         "allocated_seconds": allocated_seconds,
         "summary": (

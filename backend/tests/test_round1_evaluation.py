@@ -71,11 +71,86 @@ mors = df.groupby('morsmordre')['amount_clean'].sum()
 df.to_csv('cleaned_ledger.csv')
 """
     clean_files = [{"original_filename": "cleaned_ledger.csv", "size_bytes": 84109}]
-    # 50% time remaining -> +10.00 time bonus
+    # 50% time remaining -> +5.00 time bonus inside the 100-pt scale (35+30+25+10)
     score, details = compute_round1_evaluation(correct_answers, good_code, clean_files, remaining_seconds=3600)
-    assert details["base_score"] == 100.0
+    assert details["base_score"] == 90.0
+    assert details["code_forensics"]["points"] == 30.0
+    assert details["cleaned_evidence"]["points"] == 25.0
+    assert details["time_bonus"]["speed_bonus"] == 5.0
+    assert score == 95.0
+
+
+def test_perfect_instant_submission_never_exceeds_100():
+    correct_answers = {
+        "q1_answer": "45",
+        "q2_answer": "30",
+        "q3_answer": "22",
+        "q4_answer": "4,500",
+        "q5_answer": "MORSMORDRE HOLDINGS",
+        "q5_answer_part2": "3100",
+        "q6_answer": "5",
+        "q6_answer_part2": "VLT-711",
+        "q7_answer": "AETHELGARD ARCANE RESEARCH",
+        "q7_answer_part2": "TX-1950",
+    }
+    good_code = """
+import pandas as pd
+df = pd.read_csv('gringotts_ledger_r1.csv')
+df = df.drop_duplicates(subset=['tx_code'], keep='first')
+df['amount_clean'] = df['amount_galleons'].str.replace('G', '').dropna()
+df = df[df['amount_clean'] > 0]
+df['expected'] = df['balance_before'] + df['amount_clean']
+df = df[(df['expected'] - df['balance_after']).abs() <= 0.01]
+mors = df.groupby('morsmordre')['amount_clean'].sum()
+df.to_csv('cleaned_ledger.csv')
+"""
+    clean_files = [{"original_filename": "cleaned_ledger.csv", "size_bytes": 92000}]
+    score, details = compute_round1_evaluation(correct_answers, good_code, clean_files, remaining_seconds=9000, allocated_seconds=7200)
+    assert details["base_score"] == 90.0
     assert details["time_bonus"]["speed_bonus"] == 10.0
-    assert score == 110.0
+    assert score == 100.0
+
+
+def test_partial_answers_with_full_code_and_csv_scores_under_100():
+    answers = {
+        "q1_answer": "45",
+        "q2_answer": "30",
+        "q3_answer": "22",
+        "q4_answer": "4500",
+        "q5_answer": "MORSMORDRE HOLDINGS",
+        "q5_answer_part2": "3100",
+        "q6_answer": "5",
+        "q6_answer_part2": "SA",
+        "q7_answer": "AETHELGARD ARCANE RESEARCH",
+        "q7_answer_part2": "TX-1950",
+    }
+    good_code = """
+import pandas as pd
+df = pd.read_csv('gringotts_ledger_r1.csv')
+df = df.drop_duplicates(subset=['tx_code'])
+df['amt'] = pd.to_numeric(df['amount_galleons'].str.strip('G'), errors='coerce')
+df = df[df['amt'].notna() & (df['amt'] > 0)]
+df['expected'] = df['balance_before'] + df['amt']
+df.groupby('counterparty_entity')['amt'].sum()
+df.to_csv('cleaned_ledger.csv', index=False)
+"""
+    files = [{"original_filename": "cleaned_ledger.csv", "size_bytes": 98117}]
+    score, details = compute_round1_evaluation(answers, good_code, files, remaining_seconds=4739, allocated_seconds=7200)
+    assert details["base_score"] == 87.5
+    assert details["time_bonus"]["speed_bonus"] == 6.4
+    assert score == 93.9
+    assert score <= 100.0
+
+
+def test_multiple_csv_files_selects_best_valid_cleaned_evidence():
+    files = [
+        {"original_filename": "notes.csv", "size_bytes": 2500},
+        {"original_filename": "cleaned_ledger.csv", "size_bytes": 92000},
+    ]
+    score, details = compute_round1_evaluation({}, None, files, remaining_seconds=0)
+    assert details["cleaned_evidence"]["points"] == 25.0
+    assert details["cleaned_evidence"]["filename"] == "cleaned_ledger.csv"
+    assert score == 25.0
 
 
 def test_workbench_run_does_not_hold_database_connection(monkeypatch):
@@ -230,9 +305,9 @@ df.to_csv('cleaned_ledger.csv', index=False)
 """
     clean_files = [{"original_filename": "cleaned_ledger.csv", "size_bytes": 92763}]
     score, details = compute_round1_evaluation(answers, compact_code, clean_files, remaining_seconds=0)
-    assert details["base_score"] == 100.0
+    assert details["base_score"] == 90.0
     assert details["time_bonus"]["speed_bonus"] == 0.0
-    assert score == 100.0
+    assert score == 90.0
 
 
 def test_server_round1_evaluation_ignores_client_remaining_seconds():
